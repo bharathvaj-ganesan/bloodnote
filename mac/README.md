@@ -164,7 +164,9 @@ They arrive as `Event.UrlOpened(action)`, or `Event.UrlRefused(why)`.
 
 **Any web page can open these URLs.** When `confirm()` gives something, the app must ask the person first. A search with a callback hands the text of notes to another app, so it asks too, which Antinote's manual doesn't mention. After a yes, open `search_reply(callback, json)`.
 
-Choices made where the manual is silent: the answer goes in a parameter called `result`; a callback to a web address or to `bloodnote://` is refused; a parameter given twice, a control character or a `#` refuses the URL; a note id is up to 64 letters, digits and dashes; `+` stays a plus. Before `ReloadDb`, save unsaved typing.
+A callback may only go to an app on the list in `url_action.blood`: Raycast, Alfred, Shortcuts, Obsidian and Bear. `callback_app(callback)` names it for the question. Every other scheme is refused, because many of them can carry notes off the Mac, and so is a callback with an `x-success`, `x-error` or `x-cancel` of its own. A link brings at most `MAX_CONTENT_BYTES` (100,000 bytes) of text. The app must limit how often links act.
+
+Choices made where the manual is silent: the answer goes in a parameter called `result`; a parameter given twice, a control character or a `#` refuses the URL; a note id is up to 64 letters, digits and dashes; `+` stays a plus. Before `ReloadDb`, save unsaved typing.
 
 ### The rest
 

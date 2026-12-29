@@ -253,6 +253,9 @@ legend { padding: 0; margin-bottom: 10px; font-weight: 600; }
 .later li { padding: 5px 0; break-inside: avoid; }
 .later p { color: var(--soft); }
 
+.mac li { padding: 8px 0; }
+.mac + .later { padding-top: 0; }
+
 /* Film */
 .film { padding: 0 0 120px; }
 .film .head { margin-bottom: 36px; }
@@ -310,6 +313,7 @@ details p { padding: 0 40px 24px 0; max-width: 42em; color: var(--soft); }
 .toc a:hover { color: #fff; text-decoration: underline; }
 .manual section { max-width: 800px; padding-bottom: 64px; scroll-margin-top: 32px; }
 .manual h2 { font-size: 36px; margin-bottom: 16px; }
+.manual h3 { margin: 32px 0 12px; }
 .manual section > p { margin: 0 0 16px; color: var(--ink); }
 table { width: 100%; border-collapse: collapse; margin: 20px 0 24px; }
 th, td { text-align: left; vertical-align: top; padding: 13px 20px 13px 0; border-bottom: 1px solid var(--line); }

@@ -19,13 +19,20 @@ An architecture decision record (ADR) says what was decided for Bloodnote, why, 
 | [0011](0011-static-website-in-docs.md) | A static website in `docs/` | Accepted; the details are project defaults |
 | [0012](0012-launch-film-with-hyperframes.md) | Make the launch film with HyperFrames | Accepted; the footage rule is a project default |
 | [0013](0013-pictures-rendered-by-the-app.md) | The app renders its own pictures and footage | Accepted (project default, open to change) |
+| [0020](0020-own-editor-view.md) | The app draws and edits text itself | Accepted |
+| [0021](0021-state-and-effects.md) | One state, changed by messages, with outside work queued | Accepted |
+| [0022](0022-panel-window-and-small-shim.md) | A borderless panel, and a small AppKit shim | Accepted |
+| [0023](0023-films-drawn-by-the-app.md) | The app draws its own films | Accepted |
+| [0024](0024-seam-to-the-engine.md) | One file between the engine and the editor | Accepted |
+| [0025](0025-the-bridge-is-state-and-effects.md) | The Mac bridge is one more message and one more effect | Accepted |
 | [0030](0030-pure-engine-and-analysis-shape.md) | A pure engine that analyses the whole note on every change | Accepted |
 | [0031](0031-numbers-are-doubles-rounded-when-shown.md) | Numbers are 64-bit floats, rounded only when shown | Accepted |
 | [0032](0032-calculations-inside-ordinary-words.md) | Drop the words, but give no answer when what's left is ambiguous | Accepted |
 | [0033](0033-exchange-rate-service.md) | Exchange rates from fawazahmed0/exchange-api | Accepted |
 | [0034](0034-list-state-lives-in-the-text.md) | Checked items and markers live in the note's text | Accepted |
-
-Records from the app and the film are added here as they arrive.
+| [0040](0040-film-story-one-minute-to-midnight.md) | The film tells one party, "One minute to midnight" | Accepted |
+| [0041](0041-film-sound-from-cc0-recordings.md) | The film's sound is cut from CC0 recordings | Accepted |
+| [0042](0042-app-shots-from-frames-the-app-renders.md) | App shots come from frames the app renders, over drawn stand-ins | Accepted |
 
 | Numbers | For |
 |---|---|

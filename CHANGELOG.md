@@ -2,27 +2,47 @@
 
 This file lists what changes in each version of Bloodnote. The version numbers match those on [GitHub Releases](https://github.com/bharathvaj-ganesan/bloodnote/releases).
 
-## 0.1.0 (not released yet)
+## 0.1.0 (2026-12-30)
 
-There is no app to open yet. The parts below are finished, but none of them is connected to a window.
+The first version. Bloodnote is a scratchpad for Macs with Apple silicon and macOS 15 or later.
 
-### Look ([#1](https://github.com/bharathvaj-ganesan/bloodnote/pull/1))
+### Notes and the window
 
-- An app icon, a menu bar icon and a wordmark.
-- 14 colour themes, seven dark and seven light. You can write your own as a JSON file, and a script checks it for missing colours and poor contrast.
+- Option-A shows and hides Bloodnote from any app. You can choose other keys.
+- Swipe between notes with two fingers. Swiping past the newest one starts a new note, and an empty note disappears when you leave it.
+- Checkboxes, bullets, numbered lists and simple Markdown work in any note. Long links are shown short.
+- Pasted text loses its fonts, bullets, numbers and indents. Command-Shift-V pastes it unchanged.
+- Search all notes, or find and replace in one.
+- Deleted notes wait in The Void, where you can bring them back until it is emptied.
+- 14 themes, seven dark and seven light, and five papers. You can write your own theme as a JSON file.
 
-### Working with macOS ([#3](https://github.com/bharathvaj-ganesan/bloodnote/pull/3))
+### Keywords, sums and timers
 
-- Reads the text in a picture you drop or copy. Your Mac does the reading, and the picture isn't sent anywhere.
-- Collects text as you copy it. It skips what a password manager marks as secret.
-- Exports a note as plain text, Markdown or PDF, or sends it to Apple Notes, Obsidian, Bear or another app with its own web-style addresses. Sending to these apps hasn't been tried for real yet.
-- Answers `bloodnote://` addresses from other apps, and marks those that would replace a note or share its text, so that the app can ask you first.
-- Can sit in the Dock, in the menu bar, in both or in neither, and can open when you log in.
+- `list`, `math`, `sum`, `avg`, `count` or `code` on the first line changes what a note does. You can choose other words for them.
+- Sums inside ordinary sentences, with variables, percentages and units.
+- Currencies and cryptocurrencies, with exchange rates downloaded at most once a day and only when a note needs them. You can switch that off.
+- `timer` starts a stopwatch, a countdown or a pomodoro.
 
-### What a note works out ([#5](https://github.com/bharathvaj-ganesan/bloodnote/pull/5))
+### With the rest of your Mac
 
-- `list`, `math`, `sum`, `avg`, `count` or `code` on the first line changes what the note does. You can choose other words for them.
-- Sums inside ordinary sentences, with percentages, variables, units, currencies and cryptocurrencies. Currencies need the day's exchange rates, which nothing downloads yet.
-- Checkboxes, bullets and numbered lists, simple Markdown, and short versions of long links.
-- Stopwatch, countdown and pomodoro timers.
-- Find and replace, and cleaning up text you paste.
+- Bloodnote sits in the Dock, the menu bar, both or neither, or drops down from its menu bar icon. It can open at login.
+- Export a note as plain text, Markdown or PDF, or send it to Apple Notes, Obsidian or Bear.
+- Drop or paste a picture to get the text in it. Your Mac does the reading.
+- Type `paste` and Return to collect what you copy. Copies marked as secret are skipped.
+- Other apps can make, add to, find and open notes with `bloodnote://` links. Bloodnote asks before a link replaces a note or hands notes to another app. Only Raycast, Alfred, Shortcuts, Obsidian and Bear can get them.
+
+### Known gaps
+
+- Sending to Apple Notes, Obsidian and Bear hasn't been tried with the real apps.
+- There are no slotted notes, split screen, automatic backups, extensions or sync.
+- The notes file isn't encrypted. For a backup, copy `~/Library/Application Support/Bloodnote`.
+
+### First open
+
+Apple hasn't checked this app, so your Mac blocks it the first time.
+
+1. Unpack the zip and move Bloodnote to Applications.
+2. Open it, and close the message without moving the app to the Trash.
+3. Go to System Settings, Privacy & Security, and choose Open Anyway.
+
+A Mac managed by your work or school may not allow this.

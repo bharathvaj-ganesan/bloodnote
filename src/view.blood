@@ -54,7 +54,7 @@ priv fn draw_note(s: State, mut v: ui.View<Msg>) {
         }
         let st = v.style(ui.Style { scale: s.zoom, anchor_x: 0.0, anchor_y: 0.0 })
         v.stack("ui", if s.zoom == 1.0 { ui.Box { h: .Fill } } else { ui.Box { w: .Fixed { pt: s.w }, h: .Fixed { pt: s.h }, style: st } }) { mut v =>
-            if note && s.notes[s.cur].a.mode is .Paste { paste_icon(mut v, s, c, x) }
+            if note && (s.notes[s.cur].a.mode is .Paste || s.capturing_here()) { paste_icon(mut v, s, c, x) }
             if s.panel is .Search | .Void { panel(mut v, s, c) }
             if s.panel is .Find { find_bar(mut v, s, c) }
             if s.slash_open() { slash_menu(mut v, s, c) }

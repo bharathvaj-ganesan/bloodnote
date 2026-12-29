@@ -1,0 +1,153 @@
+/// The Mac bridge's part of the state, without a Mac behind it.
+namespace bloodnote.app
+
+priv fn confirms(s: State) -> bool {
+    for f in s.fx { if f is .Mac(.Ask(_)) { return true } }
+    false
+}
+
+test "a short first line is the title, and nothing of the note is lost" {
+    let n = split_title("\n# Big plan\nfirst\n\nlast")
+    assert n.title == "Big plan" && n.body == "first\n\nlast"
+    let item = split_title("- [ ] milk\n- [ ] eggs")
+    assert item.title == "milk" && item.body == "- [ ] milk\n- [ ] eggs"
+    let long = "é".repeat(90)
+    let cut = split_title(long)
+    assert cut.body == long && cut.title.len() == 100
+    assert split_title("").title == "" && split_title("\n\n").title == ""
+}
+
+test "exports hold the answers" {
+    let s = app(["math: Trip\nhotel: 3 x 120 =\nhotel + 10% ="])
+    assert s.whole() == "Trip\nhotel: 3 x 120 = 360.00\nhotel + 10% = 396.00"
+    let money = app(["math\n40 USD to EUR ="])
+    assert money.use_rates("{\"date\":\"2026-12-30\",\"usd\":{\"eur\":0.9,\"gbp\":0.8}}", money.wall)
+    assert money.whole() == "40 USD to EUR = 36.00 EUR"
+    let sum = app(["sum: Shop\nmilk 2\nbread 3"])
+    assert sum.whole() == "Shop\nmilk 2\nbread 3\nTotal: 5.00"
+    let list = app(["list: Shop\nmilk /x\nbread"])
+    assert list.whole() == "Shop\n- [x] milk\n- [ ] bread"
+}
+
+test "exports leave the keyword out and keep the title" {
+    let s = app(["math: Budget & more\nrent: 1200"])
+    assert s.outgoing() == bloodnote_mac.Note { title: "Budget & more", body: "rent: 1200" }
+    assert s.export_url(.Bear)? == "bear://x-callback-url/create?title=Budget%20%26%20more&text=rent%3A%201200"
+    s.mac.vault = " Main "
+    assert s.export_url(.Obsidian)?.starts_with("obsidian://new?vault=Main&name=Budget%20%26%20more&content=Budget%20%26%20more%0A")
+}
+
+test "paste and Return collects what is copied until Esc" {
+    let s = app([""])
+    write(mut s, "paste(, )")
+    press(mut s, .Enter, ui.Mods {})
+    assert s.capturing_here() && s.notes[0].doc.text == ""
+    on(mut s, .Mac(.Copied("one")))
+    on(mut s, .Mac(.Copied("  two  ")))
+    assert s.notes[0].doc.text == "one, two"
+    press(mut s, .Escape, ui.Mods {})
+    assert s.mac.capture is .None
+    on(mut s, .Mac(.Copied("three")))
+    assert s.notes[0].doc.text == "one, two"
+}
+
+test "AutoPaste stays with its note, and ends when that is gone" {
+    let s = app(["old", "paste"])
+    press(mut s, .Down, ui.Mods { cmd: true })
+    press(mut s, .Enter, ui.Mods {})
+    let id = s.notes[1].id
+    on(mut s, .Text("x"))
+    on(mut s, .Do(.Previous))
+    on(mut s, .Mac(.Copied("kept")))
+    assert s.notes[0].doc.text == "old" && s.notes[1].doc.text == "x\nkept"
+    on(mut s, .Confirmed { what: .Delete(id), quiet: false })
+    on(mut s, .Mac(.Copied("lost")))
+    assert s.mac.capture is .None && s.notes[0].doc.text == "old"
+}
+
+test "text from an image goes to the note it was given to" {
+    let s = app(["old", "new"])
+    let id = s.notes[0].id
+    on(mut s, .Mac(.ImageText { id, text: "seen " }))
+    assert s.notes[0].doc.text.contains("seen ") && s.notes[1].doc.text == "new"
+}
+
+test "links make, extend and open notes" {
+    let s = app(["one", "two"])
+    on(mut s, .Mac(.Url(.CreateNote { content: "three" })))
+    assert s.notes.len() == 3 && s.notes[s.cur].doc.text == "three"
+    on(mut s, .Mac(.Url(.AppendToCurrent { content: "four" })))
+    assert s.notes[s.cur].doc.text == "three\nfour"
+    let id = "${s.notes[0].id}"
+    on(mut s, .Mac(.Url(.PromoteAndOpen { note_id: id })))
+    assert s.notes[s.cur].doc.text == "one" && s.cur == 2
+    on(mut s, .Mac(.Url(.Search { term: "tw", callback: .None })))
+    assert s.panel is .Search && s.search.hits.len() == 1
+}
+
+test "a link from an empty note leaves nothing empty behind" {
+    let s = app(["one", ""])
+    on(mut s, .Mac(.Url(.CreateNote { content: "two" })))
+    assert s.notes.len() == 2 && s.notes[s.cur].doc.text == "two"
+    let first = app([""])
+    on(mut first, .Mac(.Url(.CreateNote { content: "only" })))
+    assert first.notes.len() == 1 && first.notes[0].doc.text == "only"
+}
+
+test "a link that replaces or shares asks first" {
+    let s = app(["mine"])
+    let a = bloodnote_mac.Action.OverwriteCurrent { content: "theirs" }
+    on(mut s, .Mac(.Url(a.clone())))
+    assert confirms(s) && s.notes[0].doc.text == "mine"
+    s.fx.clear()
+    on(mut s, .Mac(.Url(.Search { term: "mine", callback: .Some("bear://x") })))
+    assert confirms(s) && s.fx.len() == 1
+    on(mut s, .Mac(.Agreed(a)))
+    assert s.notes[0].doc.text == "theirs"
+    let _ = s.notes[0].doc.undo_step()
+    assert s.notes[0].doc.text == "mine"
+}
+
+test "the question names the app that gets the notes" {
+    let (title, body, _) = question(.Search { term: "", callback: .Some("raycast://x") })
+    assert title == "Share notes with Raycast?" && body.contains("all your notes")
+}
+
+test "links can't flood the notes or the person" {
+    let s = app(["mine"])
+    for i in 0..50u64 { on(mut s, .Mac(.Url(.CreateNote { content: "spam $i" }))) }
+    assert s.notes.len() == 1 + MOST_LINKS
+    s.fx.clear()
+    on(mut s, .Mac(.Url(.AppendToCurrent { content: "more" })))
+    on(mut s, .Mac(.Url(.OverwriteCurrent { content: "more" })))
+    assert !confirms(s) && s.notes[s.cur].doc.text == "spam 9"
+    s.now += 60_000_000_000
+    on(mut s, .Mac(.Url(.AppendToCurrent { content: "later" })))
+    assert s.notes[s.cur].doc.text == "spam 9\nlater"
+}
+
+test "the answer to a search is JSON" {
+    let s = app(["say \"hi\"\n", "other"])
+    assert s.found_json("HI") == r#"[{"id":"1","content":"say \"hi\"\n","lastModified":1800000000}]"#
+}
+
+test "reloading takes storage's notes and keeps the one on screen" {
+    let s = app(["one", "two"])
+    write(mut s, "x")
+    let saved: Vec<bloodnote.store.Saved> = []
+    for i in 0..2u64 { saved.push(bloodnote.store.Saved { id: s.notes[i].id, body: s.notes[i].doc.text.clone(), created: 0, modified: 0, caret: 0, deleted: 0 }) }
+    saved.push(bloodnote.store.Saved { id: 9, body: "from outside", created: 0, modified: 0, caret: 0, deleted: 0 })
+    let was = s.notes[1].doc.text.clone()
+    on(mut s, .Mac(.Reloaded(saved)))
+    assert s.notes.len() == 3 && s.notes[s.cur].doc.text == was && s.next_id == 10
+    assert s.notes[s.cur].doc.undo_step()
+}
+
+test "the bridge's settings come back" {
+    let b = Bridge { place: 4, vault: "My = vault" }
+    let c = Bridge {}
+    c.decode(b.encode())
+    assert c.place == 4 && c.vault == "My = vault"
+    c.decode("place=99\nnew=1")
+    assert c.place == 4
+}
