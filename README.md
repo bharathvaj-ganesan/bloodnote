@@ -57,7 +57,7 @@ It also does this:
 ### With the rest of your Mac
 
 - **Dock and menu bar:** Bloodnote starts in both. In Settings, General you can choose one, neither, or a note that drops down from the menu bar icon. Click the icon to show or hide the note, or right-click it for a menu.
-- **Export:** the File menu saves a note as plain text, Markdown or PDF, or sends it to Apple Notes, Obsidian or Bear. **Sending to those three apps hasn't been tried with the real apps yet.**
+- **Export:** the File menu saves a note as plain text, Markdown or PDF, or sends it to Apple Notes, Obsidian or Bear. Answers and totals are included. **Sending to those three apps hasn't been tried with the real apps yet.**
 - **Text from images:** drop a JPG, PNG or still GIF on a note, or paste a picture. Your Mac reads the text in it, and the picture isn't sent anywhere.
 - **AutoPaste:** type `paste` and Return, and whatever you copy next is added to the note. `paste(, )` puts a comma between the copies instead of a new line. Esc stops it. Copies that a password manager marks as secret are skipped, but a password from an app that doesn't mark it lands in the note.
 - **Open at login:** a switch in Settings, General.

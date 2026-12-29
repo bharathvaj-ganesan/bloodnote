@@ -17,6 +17,15 @@ test "a short first line is the title, and nothing of the note is lost" {
     assert split_title("").title == "" && split_title("\n\n").title == ""
 }
 
+test "exports hold the answers" {
+    let s = app(["math: Trip\nhotel: 3 x 120 =\nhotel + 10% ="])
+    assert s.whole() == "Trip\nhotel: 3 x 120 = 360.00\nhotel + 10% = 396.00"
+    let sum = app(["sum: Shop\nmilk 2\nbread 3"])
+    assert sum.whole() == "Shop\nmilk 2\nbread 3\nTotal: 5.00"
+    let list = app(["list: Shop\nmilk /x\nbread"])
+    assert list.whole() == "Shop\n- [x] milk\n- [ ] bread"
+}
+
 test "exports leave the keyword out and keep the title" {
     let s = app(["math: Budget & more\nrent: 1200"])
     assert s.outgoing() == bloodnote_mac.Note { title: "Budget & more", body: "rent: 1200" }

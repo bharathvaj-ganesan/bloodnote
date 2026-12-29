@@ -134,10 +134,12 @@ priv fn State.put(mut s: State, id: i64, text: str) {
     }
 }
 
-/// The current note without its keyword, as text.
+/// The current note without its keyword, as text, with its answers written in: another app can't
+/// work them out.
 fn State.whole(s: State) -> str {
     let d = s.notes[s.cur].doc
-    bloodnote_engine.copy_text(d.text, 0, d.text.len(), s.options, bloodnote_engine.CopyOptions { skip_keyword: s.prefs.copy_bare })
+    let text = bloodnote_engine.text_with_results(d.text, bloodnote_engine.analyze(d.text, bloodnote_engine.NO_CARET, s.options))
+    bloodnote_engine.copy_text(text, 0, text.len(), s.options, bloodnote_engine.CopyOptions { skip_keyword: s.prefs.copy_bare })
 }
 
 /// The longest first line that serves as a title, in bytes.
