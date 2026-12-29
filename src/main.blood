@@ -67,6 +67,8 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>, quiet: bool, script: bool) {
         }
         theme
     })
+    // The card has no close button, so only quitting the app asks it to close.
+    sh.on_close(.Quit)
     if s.settings {
         sh.window_with(.Settings, "Bloodnote Settings", ui.app.WindowSpec {
             kind: .Standard { initial_size: ui.app.Size.new(620.0, 560.0), min: .Some(ui.app.Size.new(560.0, 360.0)) }, theme
@@ -214,10 +216,8 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
             match ev[0].to_u64() {
                 1 => tell(mut r, mut s, .Scroll { bits: a.to_u32(), dx: ev[2].to_f32(), dy: ev[3].to_f32() })
                 2 => {
-                    if a == QUIT { ending = true } else {
-                        let all = bloodnote.command.table()
-                        if a > 0 && a.to_u64() <= all.len() { tell(mut r, mut s, .Do(all[a.to_u64() - 1].command)) }
-                    }
+                    let all = bloodnote.command.table()
+                    if a > 0 && a.to_u64() <= all.len() { tell(mut r, mut s, .Do(all[a.to_u64() - 1].command)) }
                 }
                 3 => tell(mut r, mut s, .Dark(a == 1))
                 5 => tell(mut r, mut s, .Active(a == 1))
@@ -254,8 +254,6 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
     r.close()
     code
 }
-
-const QUIT: i64 = 900
 
 /// Sends `msg` through the app the way an event would.
 fn tell(mut r: ui.app.Runner<Win, Msg>, mut s: State, move msg: Msg) needs { ui.WindowHost } {

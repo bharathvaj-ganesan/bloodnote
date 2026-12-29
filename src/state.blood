@@ -222,6 +222,7 @@ pub enum Msg {
     FindHow(FindHow)
     Replace { all: bool }
     CloseSettings
+    Quit
     Tab(u64)
     Set(Setting)
     Recorded { key: ui.KeyIn, mods: ui.Mods }
@@ -1148,6 +1149,7 @@ pub fn on(mut s: State, move msg: Msg) {
     let button = from_button(msg)
     match move msg {
         .Wake => {}
+        .Quit => { s.fx.push(.Quit) }
         .Frame => { s.settle() }
         .Blink => {
             s.blink_on = !s.blink_on
