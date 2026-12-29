@@ -731,8 +731,8 @@ priv fn State.time_passes(mut s: State) {
     s.timer = .Some(u)
     match event {
         .Some(.Finished) => {
+            // The clock stays at zero until a click, Esc or another timer.
             s.say("$name: time is up")
-            s.timer = .None
         }
         .Some(.WorkEnded) => { s.say("$name: rest now") }
         .Some(.RestEnded) => { s.say("$name: back to work") }
@@ -1191,9 +1191,8 @@ priv fn State.down(mut s: State, x: f32, y: f32, clicks: u32, m: ui.Mods) {
         } else { s.fx.push(.Open(url)) }
         return
     }
-    if s.timer is .Some(_) && x < 32.0 && y < 60.0 {
-        s.pause_timer()
-        if clicks == 2 { s.timer = .None }
+    if s.timer is .Some(t) && x < 32.0 && y < 60.0 {
+        if clicks == 2 || t.finished { s.timer = .None } else { s.pause_timer() }
         return
     }
     let (row, tx, ty) = s.at(x, y)

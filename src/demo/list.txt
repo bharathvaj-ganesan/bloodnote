@@ -1,4 +1,5 @@
 # Film shot: three items checked by clicks.
+theme Bloodnote Dark
 window 326 373
 notes
 list: Before sunrise

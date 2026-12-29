@@ -1,4 +1,5 @@
 # Film shot: three swipes back through the notes.
+theme Bloodnote Dark
 window 326 176
 notes
 Party at midnight.
@@ -21,10 +22,10 @@ Uninvite the sun /x
 end
 caret none
 start
-wait 420
+wait 400
 swipe right
-wait 420
+wait 428
 swipe right
-wait 420
+wait 428
 swipe right
-wait 420
+wait 528

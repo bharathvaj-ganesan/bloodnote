@@ -1,4 +1,5 @@
 # Film shot: a minute in 2.375 seconds, after a still of 0.375.
+theme Bloodnote Dark
 window 240 176
 text XL
 notes

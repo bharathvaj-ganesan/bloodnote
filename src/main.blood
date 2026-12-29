@@ -80,12 +80,17 @@ pub fn read_flags(args: [str]) -> Result<Flags, str> {
     .Ok(f)
 }
 
-/// Demo notes, front note last.
+/// The notes of a `--demo` file, front note last.
 pub fn split_demo(text: str) -> Vec<str> {
-    let out: Vec<str> = []
-    let cur: Vec<str> = []
     let lines = text.split("\n")
     if lines.len() > 1 && lines[lines.len() - 1].is_empty() { lines.truncate(lines.len() - 1) }
+    split_notes(lines)
+}
+
+/// Notes from lines, with a line of `---` between two notes.
+pub fn split_notes(lines: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur: Vec<str> = []
     for l in lines {
         if l == "---" {
             out.push(std.text.join(cur, "\n"))

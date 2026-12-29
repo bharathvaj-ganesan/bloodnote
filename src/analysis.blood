@@ -92,7 +92,9 @@ pub fn analyze(s: str, caret: Option<u64>, o: bloodnote_engine.Options) -> Analy
             .Comment => .Comment, .Dimmed => .Dimmed, .Bold => .Bold, .Italic => .Italic, .Underline => .Underline, .Strike => .Strike
             .Heading => match e.lines[no].kind { .Heading(level) => if level == 1 { .Heading1 } else if level == 2 { .Heading2 } else { .Heading3 }, _ => .Heading3 }
         }
-        a.spans.push(Span { lo: p.start, hi: p.end, role })
+        // The colon after the keyword belongs to it.
+        let hi = if role is .Keyword && p.start == 0 && p.end < s.len() && s.byte(p.end) == ':' { p.end + 1 } else { p.end }
+        a.spans.push(Span { lo: p.start, hi, role })
     }
     for v in e.virtuals {
         let role: Role = if v.role is .Result { .Result } else { .Dimmed }

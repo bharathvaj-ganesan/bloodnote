@@ -1,4 +1,5 @@
 # Film shot: writing the invitation.
+theme Bloodnote Dark
 window 268 160
 text XL
 start

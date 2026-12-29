@@ -454,7 +454,9 @@ test "a timer runs from its line, pauses, and ends" {
     on(mut s, .Down { x: 18.0, y: 45.0, clicks: 1, mods: ui.Mods {}, right: false })
     s.now += 31_000_000_000
     on(mut s, .Second)
-    assert s.timer is .None && s.toast == "Tea: time is up"
+    assert s.toast == "Tea: time is up"
+    on(mut s, .Down { x: 18.0, y: 45.0, clicks: 1, mods: ui.Mods {}, right: false })
+    assert s.timer is .None
 }
 
 test "every example film can be read" {
