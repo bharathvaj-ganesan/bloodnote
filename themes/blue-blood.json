@@ -1,0 +1,18 @@
+{
+  "name": "Blue Blood",
+  "appearance": "light",
+  "card": "#D9E6FA",
+  "text": "#0F1F45",
+  "keyword": "#1F3FC4",
+  "caret": "#C01733",
+  "result": "#B01030",
+  "variable": "#3D5A94",
+  "operator": "#5A3FB0",
+  "link": "#006080",
+  "dimmed": "#6379A6",
+  "accent": "#1F3FC4",
+  "selection": "#A9C6F7",
+  "checkbox": "#1F3FC4",
+  "paper": "#C6D7F0",
+  "scrollbar": "#93ACD6"
+}

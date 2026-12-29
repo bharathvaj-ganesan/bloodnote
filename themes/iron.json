@@ -1,0 +1,18 @@
+{
+  "name": "Iron",
+  "appearance": "dark",
+  "card": "#2B2D30",
+  "text": "#E6E4DF",
+  "keyword": "#FF8D66",
+  "caret": "#FF8D66",
+  "result": "#F2CF6B",
+  "variable": "#B4B9BF",
+  "operator": "#D9A78F",
+  "link": "#A9C7DB",
+  "dimmed": "#8A8E94",
+  "accent": "#D9603B",
+  "selection": "#55423A",
+  "checkbox": "#FF8D66",
+  "paper": "#383B3F",
+  "scrollbar": "#5C6066"
+}

@@ -1,0 +1,363 @@
+/// The bridge itself. `Host.Live` talks to macOS; `Host.Off` is for tests and headless runs.
+///
+/// Call it from the main thread. Nothing here waits for slow work: such a call returns a `Job`, and
+/// its outcome comes later as `Event.Finished`. The descriptor that `Host.start` returns is readable
+/// while events wait, so `ui.app.Shell.fd` can wake the app for them.
+namespace bloodnote_mac
+
+/// Why a call or a job didn't work.
+@derive(Eq, Show)
+pub enum Error {
+    /// `Host.Off`, or not macOS.
+    Unsupported,
+    WrongThread,
+    /// `Host.start` hasn't been called.
+    NotStarted,
+    /// An argument was refused: a relative path, a NUL byte, an empty menu title.
+    InvalidInput { message: str },
+    /// The clipboard or the drop holds no image.
+    NoImage,
+    /// The image is damaged or of a kind that isn't read.
+    BadImage { message: str },
+    /// The image was read, and there is no text in it.
+    NoText,
+    TooLarge { message: str },
+    /// The person, or a missing Info.plist key or entitlement, forbids it. See README.md.
+    NotPermitted { message: str },
+    /// No installed app takes this.
+    NoApp { message: str },
+    /// Reading or writing the file failed.
+    File { message: str },
+    /// Only works in an app bundle with a bundle id.
+    NoBundle,
+    /// No window, no menu bar item, or no room for it in the menu bar.
+    NoWindow,
+    Failed { message: str },
+}
+
+/// A slow call that has started.
+@derive(Copy, Eq, Show, Hash)
+pub struct Job { priv id: u64 }
+
+/// How a job ended well.
+@derive(Eq, Show)
+pub enum Output {
+    /// The recognized text, or the description that `describe_notes_request` asked for.
+    Text { text: str },
+    Saved { path: str },
+    /// Apple Notes has the note.
+    Sent,
+    /// macOS handed the URL to an app. What that app did with it isn't known.
+    Opened,
+    LoginItem(LoginItem),
+}
+
+@derive(Copy, Eq, Show)
+pub enum LoginItem {
+    Off,
+    On,
+    /// The person turned it off in System Settings > General > Login Items, and has to allow it there.
+    NeedsApproval,
+    /// macOS doesn't know this app, for instance before it was first turned on.
+    Unknown,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Button { Left, Right }
+
+/// Why AutoPaste passed over something that was copied.
+@derive(Copy, Eq, Show)
+pub enum Skipped {
+    /// Marked concealed, transient or generated: a password, or a tool's passing copy.
+    Secret,
+    /// No text, or a file.
+    NotText,
+    /// Over 1 MB.
+    TooLarge,
+}
+
+@derive(Eq, Show)
+pub enum Event {
+    /// A click on the menu bar item. `Right` only comes when there is no menu to open.
+    StatusClicked(Button),
+    MenuChosen { id: u32 },
+    /// While `watch_clipboard` is on: text that was copied, without its styling.
+    Copied { text: str },
+    CopySkipped(Skipped),
+    /// Another app opened a `bloodnote://` URL. Ask first when `Action.confirm` says so.
+    UrlOpened(Action),
+    UrlRefused(UrlError),
+    AppearanceChanged { dark: bool },
+    /// An image is being dragged over the window.
+    ImageOver,
+    ImageLeft,
+    /// An image was dropped; its text comes as the outcome of `job`.
+    ImageDropped { job: Job },
+    Finished { job: Job, result: Result<Output, Error> },
+}
+
+/// The picture of the menu bar item. Only its shape counts: macOS picks the colour.
+@derive(Eq, Show)
+pub enum StatusImage {
+    /// PNG or PDF bytes, drawn 18 points high.
+    Bytes { bytes: Vec<u8> },
+    /// An SF Symbol such as `drop.fill`.
+    Symbol { name: str },
+}
+
+@derive(Eq, Show)
+pub enum MenuItem {
+    Entry { id: u32, title: str, enabled: bool = true, checked: bool = false },
+    Separator,
+}
+
+pub service Host {
+    /// Starts the bridge; call it first in `main`, before the first window opens, or the URL that
+    /// started the app is lost. Returns the descriptor for `ui.app.Shell.fd`.
+    fn start() -> i32 fails { Error }
+    /// Takes away the menu bar item and all watching.
+    fn stop()
+    /// The oldest event that waits. Call it until `.None`.
+    fn next_event() -> Option<Event>
+
+    /// Reads the text in a JPG, PNG or still GIF file on this Mac. Gives `Output.Text`.
+    fn recognize_file(path: str) -> Job fails { Error }
+    /// The same for the image, or the copied image file, on the clipboard.
+    fn recognize_clipboard(board: str) -> Job fails { Error }
+    /// Lets images be dropped on the open windows. Call it again after opening another one.
+    fn accept_image_drops() fails { Error }
+
+    /// Starts or stops reporting what is copied from now on.
+    fn watch_clipboard(on: bool, board: str) fails { Error }
+    /// Passes over what is on the clipboard now: call it after the app itself copied something.
+    fn skip_clipboard() fails { Error }
+
+    /// In the Dock with a menu bar, or neither.
+    fn set_in_dock(on: bool) fails { Error }
+    /// Shows or changes the menu bar item. The menu opens on a right click or Control-click.
+    fn show_status_item(image: StatusImage, tooltip: str, menu: [MenuItem]) fails { Error }
+    fn hide_status_item() fails { Error }
+    fn status_frame() -> StatusFrame fails { Error }
+
+    /// Writes a file in one step: the old one stays whole if that fails. Gives `Output.Saved`.
+    fn write_file(path: str, bytes: [u8]) -> Job fails { Error }
+    /// Writes a paged PDF with selectable text. Gives `Output.Saved`.
+    fn write_pdf(path: str, note: Note) -> Job fails { Error }
+    /// Makes a note in Apple Notes. The first time, macOS asks the person. Gives `Output.Sent`.
+    fn send_to_apple_notes(note: Note) -> Job fails { Error }
+    /// Describes the request that `send_to_apple_notes` would send, without sending it.
+    fn describe_notes_request(note: Note) -> Job fails { Error }
+    /// Hands a URL to its app. Only give it what this package built or checked: `web_link`,
+    /// `obsidian_url`, `bear_url`, `custom_url` or `search_reply`. Gives `Output.Opened`.
+    fn open_url(url: str) -> Job fails { Error }
+
+    /// Gives `Output.LoginItem`, as do the changes.
+    fn login_item() -> Job fails { Error }
+    fn set_login_item(on: bool) -> Job fails { Error }
+    fn is_dark() -> bool fails { Error }
+}
+
+/// The person's clipboard, for `recognize_clipboard` and `watch_clipboard`. Tests name their own.
+pub const CLIPBOARD: str = ""
+
+/// Moves the app to where `placement` says: Dock and menu bar item in one call.
+pub fn place(placement: Placement, image: StatusImage, tooltip: str, menu: [MenuItem]) needs { Host } fails { Error } {
+    // The item first, so that the app is never in neither place on its way.
+    if placement.has_status_item() { Host.show_status_item(image, tooltip, menu)? }
+    Host.set_in_dock(placement.in_dock())?
+    if !placement.has_status_item() { Host.hide_status_item()? }
+}
+
+@repr(C) @derive(Copy)
+pub struct RawEvent {
+    priv kind: u32
+    priv code: i32
+    priv id: u64
+    priv value: u64
+    priv aux: u64
+    priv text_len: u64
+}
+
+/// shim/bloodnote_mac.h
+pub extern service Sys {
+    fn start() -> i32 = "bloodnote_mac_start"
+    fn stop() = "bloodnote_mac_stop"
+    fn next(mut event: RawEvent) -> i32 = "bloodnote_mac_next"
+    fn text(mut out: [u8]) -> u64 = "bloodnote_mac_text"
+    fn recognize_file(path: [u8]) -> u64 = "bloodnote_mac_recognize_file"
+    fn recognize_clipboard(board: [u8]) -> u64 = "bloodnote_mac_recognize_clipboard"
+    fn accept_drops() -> i32 = "bloodnote_mac_accept_drops"
+    fn watch_clipboard(on: u32, board: [u8]) -> i32 = "bloodnote_mac_watch_clipboard"
+    fn skip_clipboard() -> i32 = "bloodnote_mac_skip_clipboard"
+    fn set_policy(in_dock: u32) -> i32 = "bloodnote_mac_set_policy"
+    fn menu_clear() -> i32 = "bloodnote_mac_menu_clear"
+    fn menu_add(id: u32, title: [u8], flags: u32) -> i32 = "bloodnote_mac_menu_add"
+    fn status_show(image: [u8], symbol: [u8], tip: [u8]) -> i32 = "bloodnote_mac_status_show"
+    fn status_hide() -> i32 = "bloodnote_mac_status_hide"
+    fn status_frame(mut out: [f64]) -> i32 = "bloodnote_mac_status_frame"
+    fn write_file(path: [u8], bytes: [u8]) -> u64 = "bloodnote_mac_write_file"
+    fn write_pdf(path: [u8], title: [u8], text: [u8]) -> u64 = "bloodnote_mac_write_pdf"
+    fn send_to_notes(title: [u8], html: [u8], describe_only: u32) -> u64 = "bloodnote_mac_send_to_notes"
+    fn open_url(url: [u8]) -> u64 = "bloodnote_mac_open_url"
+    fn login_item(change: u32) -> u64 = "bloodnote_mac_login_item"
+    fn is_dark() -> i32 = "bloodnote_mac_is_dark"
+}
+
+/// The `BN_ERR_*` numbers of shim/bloodnote_mac.h.
+priv fn error_from(code: i32, move message: str) -> Error {
+    match code {
+        -1 => .WrongThread
+        -2 => .NotStarted
+        -3 => .InvalidInput { message }
+        -4 => .NoImage
+        -5 => .BadImage { message }
+        -6 => .NoText
+        -7 => .TooLarge { message }
+        -8 => .NotPermitted { message }
+        -9 => .NoApp { message }
+        -10 => .File { message }
+        -11 => .NoBundle
+        -12 => .NoWindow
+        _ => .Failed { message }
+    }
+}
+
+priv fn check(code: i32) fails { Error } {
+    if code < 0 { fail error_from(code, "refused by macOS") }
+}
+
+priv fn output_from(raw: RawEvent, move text: str) -> Output {
+    match raw.value {
+        1 => .Text { text }
+        2 => .Saved { path: text }
+        3 => .Sent
+        4 => .Opened
+        _ => .LoginItem(match raw.aux {
+            0 => .Off
+            1 => .On
+            2 => .NeedsApproval
+            _ => .Unknown
+        })
+    }
+}
+
+/// `.None` for a kind this version doesn't know.
+priv fn event_from(raw: RawEvent, move text: str) -> Option<Event> {
+    let job = Job { id: raw.id }
+    match raw.kind {
+        1 => .Some(.StatusClicked(if raw.value == 0 { .Left } else { .Right }))
+        2 => .Some(.MenuChosen { id: raw.id.to_u32() })
+        3 => .Some(.Copied { text })
+        4 => .Some(.CopySkipped(match raw.value { 0 => .Secret, 1 => .NotText, _ => .TooLarge }))
+        5 => {
+            if raw.code != 0 { return .Some(.UrlRefused(.TooLong)) }
+            .Some(match try parse_url(text) {
+                .Ok(action) => .UrlOpened(action)
+                .Err(why) => .UrlRefused(why)
+            })
+        }
+        6 => .Some(.AppearanceChanged { dark: raw.value == 1 })
+        7 => .Some(.ImageOver)
+        8 => .Some(.ImageLeft)
+        9 => .Some(.ImageDropped { job })
+        10 => {
+            let result: Result<Output, Error> = if raw.code == 0 { .Ok(output_from(raw, text)) } else { .Err(error_from(raw.code, text)) }
+            .Some(.Finished { job, result: move result })
+        }
+        _ => .None
+    }
+}
+
+pub layer Host.Live: Host needs { Sys } {
+    fn start() -> i32 fails { Error } {
+        let fd = Sys.start()
+        check(fd)?
+        fd
+    }
+
+    fn stop() { Sys.stop() }
+
+    fn next_event() -> Option<Event> {
+        let raw = RawEvent { kind: 0, code: 0, id: 0, value: 0, aux: 0, text_len: 0 }
+        if Sys.next(mut raw) == 0 { return .None }
+        let bytes: Vec<u8> = Vec.filled(raw.text_len, 0)
+        let _ = Sys.text(mut bytes.view_of_mut())
+        event_from(raw, std.text.from_utf8_lossy(bytes))
+    }
+
+    fn recognize_file(path: str) -> Job fails { Error } { Job { id: Sys.recognize_file(path) } }
+    fn recognize_clipboard(board: str) -> Job fails { Error } { Job { id: Sys.recognize_clipboard(board) } }
+    fn accept_image_drops() fails { Error } { check(Sys.accept_drops())? }
+
+    fn watch_clipboard(on: bool, board: str) fails { Error } { check(Sys.watch_clipboard(if on { 1 } else { 0 }, board))? }
+    fn skip_clipboard() fails { Error } { check(Sys.skip_clipboard())? }
+
+    fn set_in_dock(on: bool) fails { Error } { check(Sys.set_policy(if on { 1 } else { 0 }))? }
+
+    fn show_status_item(image: StatusImage, tooltip: str, menu: [MenuItem]) fails { Error } {
+        check(Sys.menu_clear())?
+        for item in menu {
+            match item {
+                .Entry { id, title, enabled, checked } => {
+                    let flags = (if enabled { 0u32 } else { 1u32 }) | (if checked { 2u32 } else { 0u32 })
+                    check(Sys.menu_add(id, title, flags))?
+                }
+                .Separator => check(Sys.menu_add(0, "", 4))?
+            }
+        }
+        match image {
+            .Bytes { bytes } => check(Sys.status_show(bytes, "", tooltip))?
+            .Symbol { name } => check(Sys.status_show("", name, tooltip))?
+        }
+    }
+
+    fn hide_status_item() fails { Error } { check(Sys.status_hide())? }
+
+    fn status_frame() -> StatusFrame fails { Error } {
+        let out: Vec<f64> = Vec.filled(8, 0.0)
+        check(Sys.status_frame(mut out.view_of_mut()))?
+        StatusFrame {
+            item: ScreenRect { x: out[0], y: out[1], w: out[2], h: out[3] }
+            screen: ScreenRect { x: out[4], y: out[5], w: out[6], h: out[7] }
+        }
+    }
+
+    fn write_file(path: str, bytes: [u8]) -> Job fails { Error } { Job { id: Sys.write_file(path, bytes) } }
+    fn write_pdf(path: str, note: Note) -> Job fails { Error } { Job { id: Sys.write_pdf(path, note.title, note.body) } }
+    fn send_to_apple_notes(note: Note) -> Job fails { Error } { Job { id: Sys.send_to_notes(note.title, notes_html(note.body), 0) } }
+    fn describe_notes_request(note: Note) -> Job fails { Error } { Job { id: Sys.send_to_notes(note.title, notes_html(note.body), 1) } }
+    fn open_url(url: str) -> Job fails { Error } { Job { id: Sys.open_url(url) } }
+
+    fn login_item() -> Job fails { Error } { Job { id: Sys.login_item(0) } }
+    fn set_login_item(on: bool) -> Job fails { Error } { Job { id: Sys.login_item(if on { 1 } else { 2 }) } }
+
+    fn is_dark() -> bool fails { Error } {
+        let dark = Sys.is_dark()
+        check(dark)?
+        dark == 1
+    }
+}
+
+/// No Mac behind it: no events, and every call fails `Unsupported`.
+pub layer Host.Off: Host {
+    fn start() -> i32 fails { Error } { fail .Unsupported }
+    fn stop() {}
+    fn next_event() -> Option<Event> { .None }
+    fn recognize_file(path: str) -> Job fails { Error } { fail .Unsupported }
+    fn recognize_clipboard(board: str) -> Job fails { Error } { fail .Unsupported }
+    fn accept_image_drops() fails { Error } { fail .Unsupported }
+    fn watch_clipboard(on: bool, board: str) fails { Error } { fail .Unsupported }
+    fn skip_clipboard() fails { Error } { fail .Unsupported }
+    fn set_in_dock(on: bool) fails { Error } { fail .Unsupported }
+    fn show_status_item(image: StatusImage, tooltip: str, menu: [MenuItem]) fails { Error } { fail .Unsupported }
+    fn hide_status_item() fails { Error } { fail .Unsupported }
+    fn status_frame() -> StatusFrame fails { Error } { fail .Unsupported }
+    fn write_file(path: str, bytes: [u8]) -> Job fails { Error } { fail .Unsupported }
+    fn write_pdf(path: str, note: Note) -> Job fails { Error } { fail .Unsupported }
+    fn send_to_apple_notes(note: Note) -> Job fails { Error } { fail .Unsupported }
+    fn describe_notes_request(note: Note) -> Job fails { Error } { fail .Unsupported }
+    fn open_url(url: str) -> Job fails { Error } { fail .Unsupported }
+    fn login_item() -> Job fails { Error } { fail .Unsupported }
+    fn set_login_item(on: bool) -> Job fails { Error } { fail .Unsupported }
+    fn is_dark() -> bool fails { Error } { fail .Unsupported }
+}

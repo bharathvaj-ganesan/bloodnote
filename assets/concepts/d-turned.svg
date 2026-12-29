@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Card turned on its sharp corner">
+<defs>
+<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3A1418"/><stop offset="1" stop-color="#150809"/></linearGradient>
+<linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF9F3"/><stop offset="1" stop-color="#F3DDD2"/></linearGradient>
+<linearGradient id="red" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF4D5A"/><stop offset="1" stop-color="#B00E23"/></linearGradient>
+</defs>
+<path d="M424.08 100.00 L599.92 100.00 C693.24 100.00 739.90 100.00 790.12 115.88 C844.96 135.84 888.16 179.04 908.12 233.88 C924.00 284.10 924.00 330.76 924.00 424.08 L924.00 599.92 C924.00 693.24 924.00 739.90 908.12 790.12 C888.16 844.96 844.96 888.16 790.12 908.12 C739.90 924.00 693.24 924.00 599.92 924.00 L424.08 924.00 C330.76 924.00 284.10 924.00 233.88 908.12 C179.04 888.16 135.84 844.96 115.88 790.12 C100.00 739.90 100.00 693.24 100.00 599.92 L100.00 424.08 C100.00 330.76 100.00 284.10 115.88 233.88 C135.84 179.04 179.04 135.84 233.88 115.88 C284.10 100.00 330.76 100.00 424.08 100.00Z" fill="url(#tile)"/>
+<path transform="translate(512 552) rotate(-45)" d="M-44.0 -220.0H220.0V44.0A176 176 0 0 1 44.0 220.0H-44.0A176 176 0 0 1 -220.0 44.0V-44.0A176 176 0 0 1 -44.0 -220.0Z" fill="url(#red)"/><rect x="392" y="530" width="240" height="38" rx="19.0" fill="#FFF1E8"/><rect x="392" y="618" width="150" height="38" rx="19.0" fill="#FFF1E8"/>
+</svg>

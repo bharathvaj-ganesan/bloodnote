@@ -1,0 +1,114 @@
+namespace bloodnote_mac.url_action_tests
+
+/// The action, or what was wrong, as text.
+priv fn read(url: str) -> str {
+    match try bloodnote_mac.parse_url(url) { .Ok(a) => "$a", .Err(e) => "$e" }
+}
+
+priv fn refused(url: str, why: bloodnote_mac.UrlError) -> bool {
+    match try bloodnote_mac.parse_url(url) { .Ok(_) => false, .Err(e) => e == why }
+}
+
+test "every action in the manual is read" {
+    let base = "bloodnote://x-callback-url/"
+    assert bloodnote_mac.parse_url("bloodnote://")? == .Open
+    assert bloodnote_mac.parse_url("${base}createNote?content=My%20Note")? == .CreateNote { content: "My Note" }
+    assert bloodnote_mac.parse_url("${base}appendToCurrent?content=My%20Note")? == .AppendToCurrent { content: "My Note" }
+    assert bloodnote_mac.parse_url("${base}overwriteCurrent?content=My%20Note")? == .OverwriteCurrent { content: "My Note" }
+    assert bloodnote_mac.parse_url("${base}promoteAndOpen?noteId=123")? == .PromoteAndOpen { note_id: "123" }
+    assert bloodnote_mac.parse_url("${base}togglePin")? == .TogglePin
+    assert bloodnote_mac.parse_url("${base}hotkey")? == .Hotkey
+    assert bloodnote_mac.parse_url("${base}search?searchTerm=My%20Term&x-success=raycast%3A%2F%2Fgot%3Fa%3D1")?
+        == .Search { term: "My Term", callback: .Some("raycast://got?a=1") }
+    assert bloodnote_mac.parse_url("${base}search?searchTerm=x")? == .Search { term: "x", callback: .None }
+    assert bloodnote_mac.parse_url("${base}reloadDB")? == .ReloadDb
+}
+
+test "scheme and host ignore case, actions don't" {
+    assert bloodnote_mac.parse_url("BloodNote://X-Callback-URL/togglePin")? == .TogglePin
+    assert refused("bloodnote://x-callback-url/TogglePin", .UnknownAction { name: "TogglePin" })
+}
+
+test "text is decoded once, and plus stays plus" {
+    let at = "bloodnote://x-callback-url/createNote?content="
+    assert bloodnote_mac.parse_url("${at}1+1%0A%2520%26x%3D%C3%A9%F0%9F%A9%B8")? == .CreateNote { content: "1+1\n%20&x=é🩸" }
+    assert bloodnote_mac.parse_url("bloodnote://x-callback-url/createNote")? == .CreateNote { content: "" }
+}
+
+test "only overwriting and sharing need a yes" {
+    let overwrite = bloodnote_mac.parse_url("bloodnote://x-callback-url/overwriteCurrent?content=")?
+    assert overwrite.confirm() == .Some(.ReplacesNote)
+    let share = bloodnote_mac.parse_url("bloodnote://x-callback-url/search?searchTerm=a&x-success=other%3A%2F%2Fx")?
+    assert share.confirm() == .Some(.SharesNotes)
+    let search = bloodnote_mac.parse_url("bloodnote://x-callback-url/search?searchTerm=a")?
+    assert search.confirm() == .None
+    assert bloodnote_mac.Action.AppendToCurrent { content: "a" }.confirm() == .None
+}
+
+test "what isn't ours is refused" {
+    for url in ["", "bloodnote", "bloodnote:", "antinote://x-callback-url/togglePin", "https://bloodnote://", " bloodnote://", "bloodnotes://"] {
+        assert refused(url, .NotOurs)
+    }
+    assert refused("bloodnote://togglePin", .UnknownAction { name: "togglePin" })
+    assert refused("bloodnote://evil/togglePin", .UnknownAction { name: "evil/togglePin" })
+    assert refused("bloodnote://x-callback-url/", .UnknownAction { name: "" })
+    assert refused("bloodnote://x-callback-url/togglePin/../deleteAll", .UnknownAction { name: "togglePin/../deleteAll" })
+}
+
+test "missing, doubled and broken parameters are refused" {
+    let base = "bloodnote://x-callback-url/"
+    assert refused("${base}overwriteCurrent", .Missing { name: "content" })
+    assert refused("${base}overwriteCurrent?Content=a", .Missing { name: "content" })
+    assert refused("${base}overwriteCurrent?content=a&content=b", .Repeated { name: "content" })
+    assert refused("${base}createNote?content=%zz", .Invalid { name: "content" })
+    assert refused("${base}createNote?content=%", .Invalid { name: "content" })
+    assert refused("${base}createNote?content=%ff", .Invalid { name: "content" })
+    assert refused("${base}createNote?content=a%00b", .Invalid { name: "content" })
+    assert refused("${base}createNote?content=%1b%5b31m", .Invalid { name: "content" })
+    assert refused("${base}createNote?content=a#b", .Invalid { name: "#" })
+    assert bloodnote_mac.parse_url("${base}togglePin?x-source=Raycast")? == .TogglePin
+}
+
+test "a note id is a number or a UUID" {
+    let at = "bloodnote://x-callback-url/promoteAndOpen?noteId="
+    let id = "3F2504E0-4F89-11D3-9A0C-0305E82C3301"
+    assert bloodnote_mac.parse_url("$at$id")? == .PromoteAndOpen { note_id: id }
+    for bad in ["", "..%2F..%2Fetc", "1%27%20OR%201%3D1", "a%20b"] { assert refused("$at$bad", .Invalid { name: "noteId" }) }
+}
+
+test "a search answers only another app" {
+    let at = "bloodnote://x-callback-url/search?searchTerm=a&x-success="
+    for bad in [
+        "", "nothing", "https%3A%2F%2Fevil.example%2F%3Fq%3D", "HTTP%3A%2F%2Fevil.example", "file%3A%2F%2F%2Ftmp%2Fx",
+        "javascript%3Aalert(1)", "bloodnote%3A%2F%2Fx-callback-url%2FtogglePin", "a%3A%2F%2Fb%0Ac", "a%3A%2F%2Fb%23c",
+    ] { assert refused("$at$bad", .Invalid { name: "x-success" }) }
+}
+
+test "the search answer can't add a parameter" {
+    let json = "[{\"content\":\"a&delete=1#x\"}]"
+    let want = "result=%5B%7B%22content%22%3A%22a%26delete%3D1%23x%22%7D%5D"
+    assert bloodnote_mac.search_reply("app://got", json)? == "app://got?$want"
+    assert bloodnote_mac.search_reply("app://got?a=1", json)? == "app://got?a=1&$want"
+    assert bloodnote_mac.search_reply("app://got?", json)? == "app://got?$want"
+}
+
+test "a URL that is too long is refused before it is read" {
+    let long = "bloodnote://x-callback-url/createNote?content="
+    long.push(std.text.repeat("a", bloodnote_mac.MAX_URL_BYTES))
+    assert refused(long, .TooLong)
+}
+
+test "no bytes make the parser trap" (seed: u64) {
+    // Pieces of real URLs in a random order reach further into the parser than random bytes.
+    let pieces = ["bloodnote://", "x-callback-url", "/", "?", "&", "=", "%", "%2", "%41", "%c3", "é", "content", "createNote", "search", "searchTerm", "x-success", "#", "+", ":", "🩸"]
+    let state = seed * 104729 + 1
+    for _ in 0..300 {
+        let url = "bloodnote://x-callback-url/"
+        for _ in 0..8 {
+            state = (state * 1103515245 + 12345) % 2147483648
+            url.push(pieces[(state / 65536) % pieces.len()])
+        }
+        assert !read(url).is_empty()
+        assert !read(url["bloodnote:".len()..]).is_empty()
+    }
+}

@@ -1,0 +1,170 @@
+/// What a `bloodnote://` URL asks for.
+///
+/// Any web page or app can open such a URL, so nothing in it is trusted: a URL is refused unless it
+/// is exactly one of the forms below, and `Action.confirm` names the ones that the app must ask the
+/// person about before it does them.
+namespace bloodnote_mac
+
+/// Longest URL that is read, in bytes. The shim stops at the same length.
+pub const MAX_URL_BYTES: u64 = 1048576
+
+/// One request from another app. Text is already percent-decoded.
+@derive(Eq, Show)
+pub enum Action {
+    /// `bloodnote://`
+    Open,
+    /// `bloodnote://x-callback-url/createNote?content=`
+    CreateNote { content: str },
+    /// `bloodnote://x-callback-url/appendToCurrent?content=`
+    AppendToCurrent { content: str },
+    /// `bloodnote://x-callback-url/overwriteCurrent?content=`
+    OverwriteCurrent { content: str },
+    /// `bloodnote://x-callback-url/promoteAndOpen?noteId=`
+    PromoteAndOpen { note_id: str },
+    /// `bloodnote://x-callback-url/togglePin`
+    TogglePin,
+    /// `bloodnote://x-callback-url/hotkey`
+    Hotkey,
+    /// `bloodnote://x-callback-url/search?searchTerm=&x-success=`. Without a callback the app shows
+    /// the search itself. With one, answer with `search_reply`.
+    Search { term: str, callback: Option<str> },
+    /// `bloodnote://x-callback-url/reloadDB`. Save unsaved typing first, or reloading loses it.
+    ReloadDb,
+}
+
+/// Why the person has to agree first.
+@derive(Copy, Eq, Show)
+pub enum Confirm {
+    /// The text of the current note would be replaced.
+    ReplacesNote,
+    /// The text of notes would be handed to the app that opens the callback URL.
+    SharesNotes,
+}
+
+/// Why a URL was refused.
+@derive(Eq, Show)
+pub enum UrlError {
+    /// Not a `bloodnote://` URL.
+    NotOurs,
+    /// Longer than `MAX_URL_BYTES`.
+    TooLong,
+    /// No such action.
+    UnknownAction { name: str },
+    /// The action needs this parameter.
+    Missing { name: str },
+    /// The parameter is there twice, so it isn't clear which one counts.
+    Repeated { name: str },
+    /// The parameter isn't valid percent-encoded UTF-8, holds a control character, or its value isn't allowed.
+    Invalid { name: str },
+}
+
+/// Whether the app must ask before doing `a`.
+pub fn Action.confirm(a: Action) -> Option<Confirm> {
+    match a {
+        .OverwriteCurrent { .. } => .Some(.ReplacesNote)
+        .Search { callback: .Some(_), .. } => .Some(.SharesNotes)
+        .Search { .. } => .None
+        .Open | .TogglePin | .Hotkey | .ReloadDb => .None
+        .CreateNote { .. } | .AppendToCurrent { .. } | .PromoteAndOpen { .. } => .None
+    }
+}
+
+/// Reads a URL as macOS delivered it.
+pub fn parse_url(url: str) -> Action fails { UrlError } {
+    if url.len() > MAX_URL_BYTES { fail .TooLong }
+    let mark = url.find("://") catch { NotFound { .. } => fail .NotOurs }
+    if !std.text.eq_ignore_ascii_case(url[..mark], "bloodnote") { fail .NotOurs }
+    let rest: view str = url[mark + 3..]
+    if rest.contains("#") { fail .Invalid { name: "#" } }
+    let split = rest.find("?") ?? rest.len()
+    let place: view str = rest[..split]
+    let query: view str = if split < rest.len() { rest[split + 1..] } else { "" }
+    if place.is_empty() || place == "/" { return .Open }
+
+    let slash = place.find("/") ?? place.len()
+    if !std.text.eq_ignore_ascii_case(place[..slash], "x-callback-url") || slash == place.len() {
+        fail .UnknownAction { name: place.to_owned() }
+    }
+    let name: view str = place[slash + 1..]
+    if name == "createNote" {
+        return .CreateNote { content: param(query, "content")? ?? "" }
+    }
+    if name == "appendToCurrent" { return .AppendToCurrent { content: required(query, "content")? } }
+    if name == "overwriteCurrent" { return .OverwriteCurrent { content: required(query, "content")? } }
+    if name == "promoteAndOpen" {
+        let note_id = required(query, "noteId")?
+        if !is_note_id(note_id) { fail .Invalid { name: "noteId" } }
+        return .PromoteAndOpen { note_id }
+    }
+    if name == "togglePin" { return .TogglePin }
+    if name == "hotkey" { return .Hotkey }
+    if name == "search" {
+        let term = required(query, "searchTerm")?
+        let callback = param(query, "x-success")?
+        if callback is .Some(target) {
+            if !is_callback(target) { fail .Invalid { name: "x-success" } }
+        }
+        return .Search { term, callback: move callback }
+    }
+    if name == "reloadDB" { return .ReloadDb }
+    fail .UnknownAction { name: name.to_owned() }
+}
+
+/// The URL that answers a confirmed search: `callback` with the found notes as one extra parameter,
+/// `result`. `json` is `[{"id": ..., "content": ..., "lastModified": ...}]`.
+pub fn search_reply(callback: str, json: str) -> str fails { UrlError } {
+    if !is_callback(callback) { fail .Invalid { name: "x-success" } }
+    let out = callback.clone()
+    let joint = if !callback.contains("?") { "?" } else if callback.ends_with("?") || callback.ends_with("&") { "" } else { "&" }
+    out.push(joint)
+    out.push("result=")
+    std.url.encode_component(mut out, json)
+    out
+}
+
+/// The value of `name`, decoded once. Parameters that nobody asked for (`x-source` and such) are ignored.
+priv fn param(query: str, name: str) -> Option<str> fails { UrlError } {
+    let found: Option<str> = .None
+    for part in std.text.split_views(query, "&") {
+        let eq = part.find("=") ?? part.len()
+        if part[..eq] != name { continue }
+        if found is .Some(_) { fail .Repeated { name: name.clone() } }
+        let raw: view str = if eq < part.len() { part[eq + 1..] } else { "" }
+        let value = ""
+        // `+` stays a plus: the manual asks for percent-encoding, and `1+1` is common in a note.
+        std.url.decode_segment(raw, mut value) catch { std.Malformed { .. } => fail .Invalid { name: name.clone() } }
+        if has_control(value) { fail .Invalid { name: name.clone() } }
+        found = .Some(value)
+    }
+    found
+}
+
+priv fn required(query: str, name: str) -> str fails { UrlError } {
+    param(query, name)? ?? fail .Missing { name: name.clone() }
+}
+
+/// Control characters other than tab and line ends.
+priv fn has_control(s: str) -> bool {
+    for c in s.chars() {
+        if (c < 32 && c != '\n' && c != '\t' && c != '\r') || (c >= 127 && c < 160) { return true }
+    }
+    false
+}
+
+/// A number or a UUID: nothing that means something to a file system or to SQL.
+priv fn is_note_id(s: str) -> bool {
+    if s.is_empty() || s.len() > 64 { return false }
+    for b in std.bytes.of_str(s) {
+        if !(std.text.is_ascii_alnum(b) || b == '-') { return false }
+    }
+    true
+}
+
+/// A callback goes to another app on this Mac. A web address would send notes to a server, and our
+/// own scheme could answer itself forever.
+priv fn is_callback(url: str) -> bool {
+    if url.len() > 2048 || url.contains("#") { return false }
+    let scheme = scheme_of(url) ?? return false
+    if std.text.eq_ignore_ascii_case(scheme, "http") || std.text.eq_ignore_ascii_case(scheme, "https") { return false }
+    may_open(scheme) && is_plain_url(url)
+}
