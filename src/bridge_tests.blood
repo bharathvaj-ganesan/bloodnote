@@ -77,6 +77,9 @@ test "a link from an empty note leaves nothing empty behind" {
     let s = app(["one", ""])
     on(mut s, .Mac(.Url(.CreateNote { content: "two" })))
     assert s.notes.len() == 2 && s.notes[s.cur].doc.text == "two"
+    let first = app([""])
+    on(mut first, .Mac(.Url(.CreateNote { content: "only" })))
+    assert first.notes.len() == 1 && first.notes[0].doc.text == "only"
 }
 
 test "a link that replaces or shares asks first" {

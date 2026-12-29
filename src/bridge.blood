@@ -224,11 +224,15 @@ priv fn State.do_url(mut s: State, move a: bloodnote_mac.Action) {
         .CreateNote { content } => {
             s.close_panel()
             if content.is_empty() { s.command(.New) } else {
-                let gone = s.leave()
-                let from = s.cur
-                s.add_note(content.replace("\r\n", "\n"))
-                if gone { s.drop_note(from) }
-                s.arrange(s.cur)
+                // An empty note takes the text, as at a start by this link.
+                if s.notes[s.cur].is_empty() { s.promote([s.notes[s.cur].id]) } else {
+                    let _ = s.leave()
+                    s.add_note("")
+                }
+                let n = s.notes[s.cur].doc.text.len()
+                s.notes[s.cur].doc.replace(0, n, content.replace("\r\n", "\n"), false)
+                s.entered = true
+                s.follow()
             }
         }
         .AppendToCurrent { content } => {
