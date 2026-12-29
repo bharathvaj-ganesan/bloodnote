@@ -375,3 +375,11 @@ test "typing in a long note stays quick" {
     // 100 kB, unoptimized test build.
     assert each < 120_000_000
 }
+
+test "scripts are read, and a wrong line is named" {
+    let .Ok(s) = bloodnote.script.parse("# hello\nwait 20\ntype a b\\nc\nkey cmd+shift+1\nswipe left\nclick 10 20 2 cmd\nshot settings /x.png\nquit") else { assert false }
+    assert s.steps.len() > 20
+    let .Err(why) = bloodnote.script.parse("wait 1\nfly") else { assert false }
+    assert why == "line 2: unknown step fly"
+    assert bloodnote.script.parse("key cmd+nope") is .Err(_)
+}

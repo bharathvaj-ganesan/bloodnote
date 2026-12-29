@@ -18,6 +18,17 @@ priv fn face_of(flags: u8) -> u8 {
 
 priv fn box_at(x: f32, y: f32, w: f32, h: f32) -> ui.Rect { ui.Rect.new(x, y, std.num.max(w, 0.0), std.num.max(h, 0.0)) }
 
+priv fn zoomed(r: ui.Rect, z: f32) -> ui.Rect { ui.Rect.new(r.x * z, r.y * z, r.w * z, r.h * z) }
+
+/// Paints on the open group, `z` times larger. Text is set at its real size, so a film stays sharp.
+priv fn rect(mut v: ui.View<Msg>, z: f32, p: ui.PaintRect) {
+    let _ = v.paint_rect(ui.PaintRect { at: zoomed(p.at, z), radius: p.radius * z, border_w: p.border_w * z, ..p })
+}
+
+priv fn text(mut v: ui.View<Msg>, z: f32, t: str, p: ui.PaintText) {
+    let _ = v.paint_text(t, ui.PaintText { at: zoomed(p.at, z), font: ui.Font { size_pt: p.font.size_pt * z, ..p.font }, ..p })
+}
+
 pub fn draw(win: Win, s: State, mut v: ui.View<Msg>) {
     match win { .Note => draw_note(s, mut v), .Settings => draw_settings(s, mut v) }
 }
@@ -29,7 +40,8 @@ priv fn draw_note(s: State, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
         paint_paper(mut v, s, c)
         let x = s.slide.x
-        if s.panel is .None | .Find {
+        let note = s.panel is .None | .Find
+        if note {
             paint_page(mut v, s, c, s.cur, x)
             if x > 0.0 && s.cur > 0 { paint_page(mut v, s, c, s.cur - 1, x - s.w) }
             if x < 0.0 && s.cur + 1 < s.notes.len() { paint_page(mut v, s, c, s.cur + 1, x + s.w) }
@@ -39,18 +51,21 @@ priv fn draw_note(s: State, mut v: ui.View<Msg>) {
                 if x < 0.0 && s.cur + 1 < s.notes.len() { paint_over(mut v, s, c, s.cur + 1, x + s.w) }
             }
             v.decorative()
-            if s.notes[s.cur].a.gutter.paste { paste_icon(mut v, s, c, x) }
         }
-        if s.panel is .Search | .Void { panel(mut v, s, c) }
-        if s.panel is .Find { find_bar(mut v, s, c) }
-        if s.slash_open() { slash_menu(mut v, s, c) }
-        bars(mut v, s, c)
-        tip(mut v, s, c)
-        toast(mut v, s, c)
+        let st = v.style(ui.Style { scale: s.zoom, anchor_x: 0.0, anchor_y: 0.0 })
+        v.stack("ui", if s.zoom == 1.0 { ui.Box { h: .Fill } } else { ui.Box { w: .Fixed { pt: s.w }, h: .Fixed { pt: s.h }, style: st } }) { mut v =>
+            if note && s.notes[s.cur].a.gutter.paste { paste_icon(mut v, s, c, x) }
+            if s.panel is .Search | .Void { panel(mut v, s, c) }
+            if s.panel is .Find { find_bar(mut v, s, c) }
+            if s.slash_open() { slash_menu(mut v, s, c) }
+            bars(mut v, s, c)
+            tip(mut v, s, c)
+            toast(mut v, s, c)
+        }
     }
     v.describe(0, s.notes[s.cur].doc.text)
     v.on_input() { move e =>
-        let (x, y) = (e.x, e.y)
+        let (x, y) = (e.x / s.zoom, e.y / s.zoom)
         match move e.kind {
             .Down { button, clicks } => .Send(.Down { x, y, clicks, mods: e.mods, right: !(button is .Left) })
             .Move => .Send(if s.selecting || s.grip is .Some(_) { Msg.Drag { x, y } } else { Msg.Hover { x, y } })
@@ -78,7 +93,7 @@ priv fn paint_paper(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
         .Lines => {
             let y = TOP + (if s.notes[s.cur].a.mode is .List { row - m.list_gap * 0.5 } else { row + 1.0 }) - rest(scroll, row)
             while y < s.h {
-                if y > TOP - 2.0 { paper_line(mut v, box_at(0.0, y, s.w, 1.0), color) }
+                if y > TOP - 2.0 { paper_line(mut v, s.zoom, box_at(0.0, y, s.w, 1.0), color) }
                 y += row
             }
         }
@@ -87,7 +102,7 @@ priv fn paint_paper(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
             while y < s.h {
                 let x: f32 = rest(PAD_LEFT, m.row)
                 while x < s.w {
-                    let _ = v.paint_rect(ui.PaintRect { at: box_at(x - 0.8, y - 0.8, 1.6, 1.6), fill: ui.Color.over_srgb(color, c.text, 0.12), radius: 0.8 })
+                    rect(mut v, s.zoom, ui.PaintRect { at: box_at(x - 0.8, y - 0.8, 1.6, 1.6), fill: ui.Color.over_srgb(color, c.text, 0.12), radius: 0.8 })
                     x += m.row
                 }
                 y += m.row
@@ -98,19 +113,19 @@ priv fn paint_paper(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
             let y = TOP + 1.0 - rest(scroll, step)
             while y > 0.0 { y -= step }
             while y < s.h {
-                paper_line(mut v, box_at(0.0, y, s.w, 0.5), color)
+                paper_line(mut v, s.zoom, box_at(0.0, y, s.w, 0.5), color)
                 y += step
             }
             let x = rest(PAD_LEFT, step)
             while x < s.w {
-                paper_line(mut v, box_at(x, 0.0, 0.5, s.h), color)
+                paper_line(mut v, s.zoom, box_at(x, 0.0, 0.5, s.h), color)
                 x += step
             }
         }
     }
 }
 
-priv fn paper_line(mut v: ui.View<Msg>, at: ui.Rect, fill: ui.Color) { let _ = v.paint_rect(ui.PaintRect { at, fill }) }
+priv fn paper_line(mut v: ui.View<Msg>, zoom: f32, at: ui.Rect, fill: ui.Color) { rect(mut v, zoom, ui.PaintRect { at, fill }) }
 
 priv fn rest(x: f32, step: f32) -> f32 { x - std.f32.floor(x / step) * step }
 
@@ -132,7 +147,7 @@ priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: 
             if top + w.y > s.h || top + w.y + w.h < 0.0 { continue }
             let from = if lo <= w.lo { 0.0 } else { n.l.x_of(r, lo) }
             let to = if hi > w.hi || (hi == w.hi && !w.ends) { m.width } else { n.l.x_of(r, hi) }
-            let _ = v.paint_rect(ui.PaintRect { at: box_at(left + from, top + w.y, to - from, w.h + w.gap), fill: c.selection })
+            rect(mut v, s.zoom, ui.PaintRect { at: box_at(left + from, top + w.y, to - from, w.h + w.gap), fill: c.selection })
         }
     }
     for h in s.find.hits {
@@ -141,7 +156,7 @@ priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: 
         let w = n.l.rows[r]
         let x = n.l.x_of(r, h.0)
         let to = if h.1 > w.hi { m.width } else { n.l.x_of(r, h.1) }
-        let _ = v.paint_rect(ui.PaintRect { at: box_at(left + x, top + w.y + 1.0, to - x, w.h - 1.0), fill: c.accent.with_alpha(0.28), radius: 2.0 })
+        rect(mut v, s.zoom, ui.PaintRect { at: box_at(left + x, top + w.y + 1.0, to - x, w.h - 1.0), fill: c.accent.with_alpha(0.28), radius: 2.0 })
     }
     for mark in n.l.marks {
         let w = n.l.rows[mark.row]
@@ -154,15 +169,15 @@ priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: 
                 let e = 12.0 * k
                 let at = box_at(x - 22.2 * k, y - e * 0.5, e, e)
                 let ink = if g.checked { c.checkbox.with_alpha(0.6) } else { c.text }
-                let _ = v.paint_rect(ui.PaintRect { at, fill: ui.Color.clear(), radius: 2.4 * k, border_w: 1.1, border_color: ink })
+                rect(mut v, s.zoom, ui.PaintRect { at, fill: ui.Color.clear(), radius: 2.4 * k, border_w: 1.1, border_color: ink })
             }
             .Bullet => {
                 let e = 4.6 * k
-                let _ = v.paint_rect(ui.PaintRect { at: box_at(x - 16.0 * k, y - e * 0.5, e, e), fill: c.keyword, radius: e * 0.5 })
+                rect(mut v, s.zoom, ui.PaintRect { at: box_at(x - 16.0 * k, y - e * 0.5, e, e), fill: c.keyword, radius: e * 0.5 })
             }
             .Number => {
                 let font = ui.Font { align: .Right, ..mono(m.size) }
-                let _ = v.paint_text(g.label, ui.PaintText { at: box_at(x - 42.0 * k, top + w.y + drop, 34.0 * k, w.h), color: c.keyword, font })
+                text(mut v, s.zoom, g.label, ui.PaintText { at: box_at(x - 42.0 * k, top + w.y + drop, 34.0 * k, w.h), color: c.keyword, font })
             }
         }
     }
@@ -181,15 +196,15 @@ priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: 
             let wide = b.x + b.w - a.x
             // Checked lines fade as in the reference: strike and text share one pale colour.
             let ink = if look.role is .Dimmed { color.with_alpha(0.75) } else { color }
-            let _ = v.paint_text(n.l.shown[a.at..b.at + b.len], ui.PaintText {
+            text(mut v, s.zoom, n.l.shown[a.at..b.at + b.len], ui.PaintText {
                 at: box_at(x, y + drop, wide + 40.0, w.h), color: ink, font: ui.Font { size_pt: m.size * look.size, face: face_of(look.flags), explicit_face: true }
             })
             let base = y + drop + w.h * 0.5
-            if look.flags & bloodnote.layout.UNDERLINE != 0 { let _ = v.paint_rect(ui.PaintRect { at: box_at(x, base + 6.5 * k, wide, 1.0), fill: color }) }
+            if look.flags & bloodnote.layout.UNDERLINE != 0 { rect(mut v, s.zoom, ui.PaintRect { at: box_at(x, base + 6.5 * k, wide, 1.0), fill: color }) }
             if look.role is .Link {
                 let d = x
                 while d < x + wide {
-                    let _ = v.paint_rect(ui.PaintRect { at: box_at(d, base + 6.8 * k, std.num.min(2.0, x + wide - d), 0.8), fill: color.with_alpha(0.6) })
+                    rect(mut v, s.zoom, ui.PaintRect { at: box_at(d, base + 6.8 * k, std.num.min(2.0, x + wide - d), 0.8), fill: color.with_alpha(0.6) })
                     d += 4.0
                 }
             }
@@ -200,7 +215,7 @@ priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: 
     if far > 0.0 {
         let whole = s.h + far
         let h = s.h * s.h / whole
-        let _ = v.paint_rect(ui.PaintRect { at: box_at(dx + s.w - 4.0, (s.h - h) * n.scroll / far, 4.0, h), fill: c.scrollbar, radius: 2.0 })
+        rect(mut v, s.zoom, ui.PaintRect { at: box_at(dx + s.w - 4.0, (s.h - h) * n.scroll / far, 4.0, h), fill: c.scrollbar, radius: 2.0 })
     }
     if n.a.gutter.timer is .Some(t) { paint_timer(mut v, s, c, t, dx) }
     else if i == s.cur && s.timer is .Some(t) { paint_timer(mut v, s, c, t, dx) }
@@ -210,14 +225,14 @@ priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: 
 priv fn paint_timer(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, t: bloodnote.analysis.Timer, dx: f32) {
     let ink = if t.paused { c.dimmed.with_alpha(0.5) } else { c.dimmed }
     let font = ui.Font { align: .Center, ..mono(9.0) }
-    let _ = v.paint_text(t.top, ui.PaintText { at: box_at(dx + 6.0, 32.0, 23.0, 14.0), color: ink, font })
-    let _ = v.paint_text(t.bottom, ui.PaintText { at: box_at(dx + 6.0, 42.5, 23.0, 14.0), color: ink, font })
+    text(mut v, s.zoom, t.top, ui.PaintText { at: box_at(dx + 6.0, 32.0, 23.0, 14.0), color: ink, font })
+    text(mut v, s.zoom, t.bottom, ui.PaintText { at: box_at(dx + 6.0, 42.5, 23.0, 14.0), color: ink, font })
     let from: f32 = 66.0
     let count = std.num.max((s.h - 46.0 - from) / 4.63, 0.0).to_u64()
     let lit = std.f32.round(count.to_f32() * ui.clamp01(t.progress)).to_u64()
     for i in 0..count {
         let fill = if i < lit { c.keyword } else { c.dimmed.with_alpha(0.32) }
-        let _ = v.paint_rect(ui.PaintRect { at: box_at(dx + 16.2, from + i.to_f32() * 4.63, 2.7, 2.7), fill, radius: 1.35 })
+        rect(mut v, s.zoom, ui.PaintRect { at: box_at(dx + 16.2, from + i.to_f32() * 4.63, 2.7, 2.7), fill, radius: 1.35 })
     }
 }
 
@@ -245,7 +260,7 @@ priv fn paint_over(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, pag
                 let a = n.l.cells[from]
                 let b = n.l.cells[to - 1]
                 let color = if a.look.role is .Dimmed { c.dimmed.with_alpha(0.75) } else { c.of(a.look.role) }
-                let _ = v.paint_rect(ui.PaintRect { at: box_at(left + w.x + a.x, y + drop + w.h * 0.5 + 0.5, b.x + b.w - a.x, 1.0), fill: color })
+                rect(mut v, s.zoom, ui.PaintRect { at: box_at(left + w.x + a.x, y + drop + w.h * 0.5 + 0.5, b.x + b.w - a.x, 1.0), fill: color })
             }
             from = to
         }
@@ -256,7 +271,7 @@ priv fn paint_over(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, pag
         let w = n.l.rows[mark.row]
         let y = top + w.y + w.h * 0.5 + drop
         let font = ui.Font { size_pt: 9.0 * k, face: 2, explicit_face: true, align: .Center }
-        let _ = v.paint_text("✓", ui.PaintText { at: box_at(left + w.x - 22.2 * k, y - 7.0 * k, 12.0 * k, 14.0 * k), color: c.checkbox.with_alpha(0.8), font })
+        text(mut v, s.zoom, "✓", ui.PaintText { at: box_at(left + w.x - 22.2 * k, y - 7.0 * k, 12.0 * k, 14.0 * k), color: c.checkbox.with_alpha(0.8), font })
     }
     if page != s.cur { return }
     let caret = s.entered && s.focused && s.blink_on && !n.doc.has_selection() && s.slide.x == 0.0 && !n.l.rows.is_empty()
@@ -265,14 +280,14 @@ priv fn paint_over(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, pag
         let w = n.l.rows[row]
         let x = left + n.l.x_of(row, n.doc.caret)
         let y = top + w.y + drop + w.h * 0.5 - 8.5 * k
-        if s.marked.is_empty() { let _ = v.paint_rect(ui.PaintRect { at: box_at(x - 0.5, y, 1.5, 17.0 * k), fill: c.caret }) }
+        if s.marked.is_empty() { rect(mut v, s.zoom, ui.PaintRect { at: box_at(x - 0.5, y, 1.5, 17.0 * k), fill: c.caret }) }
         else {
             // Text an input method is still composing, over the note until it is committed.
             let wide: f32 = 0.0
             for ch in s.marked.chars() { wide += if ch < 128 { m.advance } else { m.advance * 1.67 } }
-            let _ = v.paint_rect(ui.PaintRect { at: box_at(x, y, wide, 17.0 * k), fill: c.card })
-            let _ = v.paint_text(s.marked, ui.PaintText { at: box_at(x, top + w.y + drop, wide + 60.0, w.h), color: c.text, font: mono(m.size) })
-            let _ = v.paint_rect(ui.PaintRect { at: box_at(x, y + 16.0 * k, wide, 1.0), fill: c.caret })
+            rect(mut v, s.zoom, ui.PaintRect { at: box_at(x, y, wide, 17.0 * k), fill: c.card })
+            text(mut v, s.zoom, s.marked, ui.PaintText { at: box_at(x, top + w.y + drop, wide + 60.0, w.h), color: c.text, font: mono(m.size) })
+            rect(mut v, s.zoom, ui.PaintRect { at: box_at(x, y + 16.0 * k, wide, 1.0), fill: c.caret })
         }
     }
 }

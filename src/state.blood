@@ -130,6 +130,10 @@ pub struct State {
     system_dark: bool = true
     w: f32 = 326.0
     h: f32 = 373.0
+    /// Everything drawn this many times larger, for filming. The note still lays out at `w` by `h`.
+    zoom: f32 = 1.0
+    /// A film's own time, while one is taken.
+    film_now: Option<u64> = .None
     /// Width of one ASCII character at 1 pt.
     advance: f32 = 0.60205
     widths: bloodnote.layout.Widths = bloodnote.layout.Widths {}
@@ -1132,8 +1136,8 @@ priv fn from_button(m: Msg) -> bool {
 /// Where typing belongs right now.
 priv fn State.typing_place(s: State) -> ui.Id {
     match s.panel {
-        .Search => ui.key("root").child("panel").child("query")
-        .Find => ui.key("root").child("find").child("line").child(if s.find.replacing { "with" } else { "query" })
+        .Search => ui.key("root").child("ui").child("panel").child("query")
+        .Find => ui.key("root").child("ui").child("find").child("line").child(if s.find.replacing { "with" } else { "query" })
         _ => page_id()
     }
 }

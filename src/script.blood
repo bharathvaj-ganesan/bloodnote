@@ -8,15 +8,18 @@
 ///   timer TOP BOTTOM SHARE   shows the gutter timer, SHARE of its dots lit
 ///   ime TEXT            commit TEXT         hotkey              log
 ///   shot PATH           shot settings PATH  light | dark        tab N      drop      quit
+///   film DIR            cut
+/// `film` writes DIR/00001.png and on, one picture for every 1/60 s of a clock of its own, so the
+/// film runs smoothly however long a picture takes to write. `cut` ends it.
 /// `swipe right` is fingers moving right: the older note. `pull` drags the page and holds it.
 namespace bloodnote.script
 
 enum Act {
     Wait(u64), Text(str), Paste(str), Key { code: i32, mods: u32 }, Mouse { kind: u32, x: f32, y: f32, mods: u32 }
-    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Ime { text: str, commit: bool }, Hotkey, Log, Timer { top: str, bottom: str, share: f32 }, Size { w: f32, h: f32 }, Dark(bool), Quit
+    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Ime { text: str, commit: bool }, Hotkey, Log, Film(str), Cut, Timer { top: str, bottom: str, share: f32 }, Size { w: f32, h: f32 }, Dark(bool), Quit
 }
 
-pub struct Script { steps: Vec<Act> = [], next: u64 = 0, due: u64 = 0 }
+pub struct Script { steps: Vec<Act> = [], next: u64 = 0, due: u64 = 0, film: str = "", frame: u64 = 0 }
 
 priv fn number(s: str) -> f32 { (std.num.parse_f64(s) ?? 0.0).to_f32() }
 
@@ -135,6 +138,8 @@ pub fn parse(text: str) -> Result<Script, str> {
             "commit" => out.push(.Ime { text: rest, commit: true })
             "hotkey" => out.push(.Hotkey)
             "log" => out.push(.Log)
+            "film" => out.push(.Film(rest))
+            "cut" => out.push(.Cut)
             "timer" => {
                 if a.len() < 3 { return .Err("line $no: timer TOP BOTTOM SHARE") }
                 out.push(.Timer { top: a[0].clone(), bottom: a[1].clone(), share: number(a[2]) })
@@ -150,8 +155,20 @@ pub fn parse(text: str) -> Result<Script, str> {
 }
 
 /// Plays what is due. False when the script says to quit.
-pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodnote.app.Msg>, mut s: bloodnote.app.State, host: u64, live: bool, now: u64) -> bool
-    needs { ui.WindowHost, bloodnote.native.Mac } {
+pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodnote.app.Msg>, mut s: bloodnote.app.State, host: u64, live: bool, at: u64) -> bool
+    needs { std.sys.Fs, ui.WindowHost, bloodnote.native.Mac } {
+    let now = at
+    if !c.film.is_empty() {
+        c.frame += 1
+        let no = "${100_000 + c.frame}"
+        let _ = ui.WindowHost.screenshot(host, "${c.film}/${no[1..6]}.png")
+        now += 16_666_667
+        s.film_now = .Some(now)
+        s.now = now
+        if s.slide.moving || s.slide.down { bloodnote.app.tell(mut r, mut s, .Frame) }
+        if now >= s.blink_at { bloodnote.app.tell(mut r, mut s, .Blink) }
+        r.invalidate_all()
+    }
     if c.due == 0 { c.due = now + 300_000_000 }
     while c.next < c.steps.len() && now >= c.due {
         let step = c.steps[c.next].clone()
@@ -182,6 +199,16 @@ pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodn
                     bloodnote.native.Mac.fake_scroll(host, dx.to_f64(), dy.to_f64(), phase, 0)
                 } else { bloodnote.app.tell(mut r, mut s, .Scroll { bits, dx, dy }) }
             }
+            .Film(dir) => {
+                let _ = try std.sys.Fs.make_dir_all(dir)
+                c.film = dir.clone()
+                s.film_now = .Some(now)
+            }
+            .Cut => {
+                c.film = ""
+                s.film_now = .None
+                c.due = 0
+            }
             .Timer { top, bottom, share } => { bloodnote.app.tell(mut r, mut s, .Timer(.Some(bloodnote.analysis.Timer { top: top.clone(), bottom: bottom.clone(), progress: share }))) }
             .Tab(n) => { bloodnote.app.tell(mut r, mut s, .Tab(n)) }
             .Shot { path, settings } => {
@@ -193,7 +220,7 @@ pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodn
                     let f: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
                     let _ = bloodnote.native.Mac.frame(host, mut f)
                     bloodnote.native.Mac.set_frame(host, f[0], f[1] + f[3] - h.to_f64(), w.to_f64(), h.to_f64(), 0)
-                } else { ui.WindowHost.set_logical_size(host, w.to_u32(), h.to_u32()) }
+                } else { ui.WindowHost.set_logical_size(host, std.f32.round(w * s.zoom).to_u32(), std.f32.round(h * s.zoom).to_u32()) }
             }
             .Dark(on) => { bloodnote.app.tell(mut r, mut s, .Set(.Look(if on { .Dark } else { .Light }))) }
             .Quit => return false

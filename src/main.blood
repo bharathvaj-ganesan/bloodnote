@@ -5,6 +5,7 @@
 ///   --demo FILE       shows the notes in FILE (split by lines of `---`, front note last) and saves nothing
 ///   --script FILE     plays input from FILE, see src/script.blood
 ///   --headless        draws without opening a window
+///   --zoom N          with --headless: pictures N times larger
 ///   --no-focus        opens the window without taking the keyboard from the app in front
 namespace bloodnote.app
 
@@ -14,6 +15,7 @@ pub struct Flags {
     script: Option<str> = .None
     headless: bool = false
     quiet: bool = false
+    zoom: f32 = 1.0
 }
 
 /// `.None` with something to say when a flag isn't known or lacks its value.
@@ -23,15 +25,20 @@ pub fn read_flags(args: [str]) -> Result<Flags, str> {
     while i < args.len() {
         let a = args[i].clone()
         i += 1
-        if a == "--headless" { f.headless = true } else if a == "--no-focus" { f.quiet = true } else if a == "--data-dir" || a == "--demo" || a == "--script" {
-            if i >= args.len() { return .Err("$a needs a path") }
+        if a == "--headless" { f.headless = true } else if a == "--no-focus" { f.quiet = true } else if a == "--data-dir" || a == "--demo" || a == "--script" || a == "--zoom" {
+            if i >= args.len() { return .Err("$a needs a value") }
             let v: Option<str> = .Some(args[i].clone())
             i += 1
+            if a == "--zoom" {
+                f.zoom = std.num.clamp((std.num.parse_f64(args[i - 1]) ?? 1.0).to_f32(), 1.0, 8.0)
+                continue
+            }
             if a == "--data-dir" { f.data = v } else if a == "--demo" { f.demo = v } else { f.script = v }
         } else if a.starts_with("-psn_") {
             // Old launchers add this.
         } else { return .Err("unknown option $a") }
     }
+    if f.zoom != 1.0 && !f.headless { return .Err("--zoom works only with --headless") }
     .Ok(f)
 }
 
@@ -55,7 +62,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>, quiet: bool, script: bool) {
     let theme: ui.tokens.Theme = if s.dark() { .Dark } else { .Light }
     sh.window_with(.Note, "Bloodnote", ui.app.WindowSpec {
         kind: .FloatingPanel {
-            size: ui.app.Size.new(s.w, s.h), min: .Some(ui.app.Size.new(220.0, 160.0))
+            size: ui.app.Size.new(s.w * s.zoom, s.h * s.zoom), min: .Some(ui.app.Size.new(220.0, 160.0))
             focus: if quiet { .NoKey } else { .Activating }, visible: s.visible
         }
         theme
@@ -165,6 +172,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
     let r = if live { ui.app.Runner.open<Win, Msg>() } else { ui.app.Runner.open_headless<Win, Msg>() }
     r.set_quit_policy(.Explicit)
     for (face, name) in [(FACE, "Menlo-Regular"), (FACE_BOLD, "Menlo-Bold"), (FACE_ITALIC, "Menlo-Italic"), (FACE_BOTH, "Menlo-BoldItalic")] { r.font(face, name) }
+    s.zoom = flags.zoom
     s.pinned = s.prefs.pinned && s.prefs.restore_pin
     if s.prefs.frame is .Some(f) && live {
         s.w = f[2].to_f32()
@@ -179,14 +187,14 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
     let code: u8 = 0
     let ending = false
     while !ending && r.next(mut s, { s, mut sh => shell(s, mut sh, quiet, playing) }, draw, { mut s, move msg, mut cmds =>
-        s.now = std.perf.now_ns()
+        s.now = s.film_now ?? std.perf.now_ns()
         on(mut s, move msg)
         if s.want_focus is .Some(id) {
             cmds.focus(id)
             s.want_focus = .None
         }
     }) {
-        s.now = std.perf.now_ns()
+        s.now = s.film_now ?? std.perf.now_ns()
         s.wall = std.sys.Clock.wall().ns / 1_000_000_000
         if host == 0 {
             host = r.window_handle(.Note)
@@ -217,7 +225,9 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
             }
         }
         if r.window(.Note) is .Some(w) {
-            if w.w != s.w || w.h != s.h { tell(mut r, mut s, .Resized { w: w.w, h: w.h }) }
+            let (ww, wh) = (w.w / s.zoom, w.h / s.zoom)
+            // A zoomed window is a whole number of points, which the note's size needn't be.
+            if std.f32.abs(ww - s.w) > 0.5 || std.f32.abs(wh - s.h) > 0.5 { tell(mut r, mut s, .Resized { w: ww, h: wh }) }
             let key = w.focused || !live || (quiet && playing)
             if key != s.focused { tell(mut r, mut s, .Focused(key)) }
         }
