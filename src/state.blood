@@ -1,0 +1,1440 @@
+/// The whole app as data. `on` changes it for one message and never touches the system: what must
+/// happen outside (saving, clipboard, the window) is queued in `State.fx`, which `main` carries out
+/// after every turn. That is why all of it can be tested without a window.
+namespace bloodnote.app
+
+pub const PAD_LEFT: f32 = 42.0
+pub const PAD_RIGHT: f32 = 36.0
+pub const TOP: f32 = 29.0
+pub const TOP_BAR: f32 = 27.0
+pub const BOTTOM_BAR: f32 = 36.0
+/// Room left under the last line when a note is scrolled to its end.
+pub const TAIL: f32 = 44.0
+const EDGE: f32 = 5.0
+const BLINK_NS: u64 = 530_000_000
+
+pub struct Note {
+    id: i64
+    doc: bloodnote.editor.Doc
+    created: i64 = 0
+    modified: i64 = 0
+    /// `doc.rev` that storage has.
+    saved: u64 = 0
+    scroll: f32 = 0.0
+    expanded: Vec<u64> = []
+    a: bloodnote.analysis.Analysis = bloodnote.analysis.Analysis {}
+    l: bloodnote.layout.Layout = bloodnote.layout.Layout {}
+    fresh: Option<Fresh> = .None
+}
+
+/// What a layout was made from.
+@derive(Copy, Eq)
+struct Fresh { rev: u64, m: bloodnote.layout.Metrics, rules: u64, caret: u64, open: u64, known: u64 }
+
+/// A swipe between notes. The page of the current note stands `x` points right of its place.
+@derive(Copy)
+pub struct Slide {
+    x: f32 = 0.0
+    v: f32 = 0.0
+    /// 0 undecided, 1 sideways, 2 up and down.
+    axis: u8 = 0
+    down: bool = false
+    sx: f32 = 0.0
+    sy: f32 = 0.0
+    /// Distance the fingers went, before the edge's resistance.
+    pull: f32 = 0.0
+    at: u64 = 0
+    moving: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Panel { None, Search, Void, Find }
+
+pub struct Search {
+    query: str = ""
+    at: u64 = 0
+    /// Note ids of the results, front note first.
+    hits: Vec<i64> = []
+    selecting: bool = false
+    picked: Vec<i64> = []
+    /// The note being dragged, how far, and the row it would land on.
+    drag: Option<Drag> = .None
+}
+
+@derive(Copy)
+pub struct Drag { id: i64, dy: f32 = 0.0, to: u64 = 0, live: bool = false }
+
+@derive(Copy, Eq, Show)
+pub enum FindHow { Contains, Word, Starts, Ends, Regex }
+
+pub struct Find {
+    query: str = ""
+    with: str = ""
+    any_case: bool = true
+    how: FindHow = .Contains
+    replacing: bool = false
+    hits: Vec<(u64, u64)> = []
+    at: u64 = 0
+    bad: bool = false
+}
+
+/// How results are laid out, so a drag knows which place it is over.
+@derive(Copy)
+pub struct Grid { cols: u64 = 1, w: f32 = 1.0, h: f32 = 46.0 }
+
+@derive(Copy)
+pub struct Grip { edge: u8, x: f64, y: f64, frame: [f64; 4] }
+
+@derive(Copy, Eq) pub enum Cursor { Arrow, Text, Hand, Wide, Tall, Falling, Rising }
+
+pub enum Ask { Delete(i64), DeleteMany, EmptyVoid, Destroy(i64), Sweep }
+
+/// Something for `main` to do outside.
+pub enum Fx {
+    Add { id: i64, body: str }
+    Save { id: i64 }
+    SaveCaret { id: i64, caret: u64 }
+    Banish { id: i64 }
+    Restore { id: i64 }
+    Destroy { id: i64 }
+    Order
+    Prefs
+    LoadVoid
+    Open(str)
+    Copy(str)
+    Paste { plain: bool }
+    Show
+    Hide
+    Pin
+    Grip
+    Confirm(Ask)
+    Hotkey
+    Themes
+    Folder
+    Minimize
+    Zoom
+    Quit
+}
+
+pub struct State {
+    notes: Vec<Note> = []
+    cur: u64 = 0
+    /// The caret is in the note. False after a swipe until an arrow key, a click or typing.
+    entered: bool = true
+    next_id: i64 = 1
+    prefs: bloodnote.prefs.Prefs = bloodnote.prefs.Prefs {}
+    /// Goes up when a setting changes how notes read.
+    rules: u64 = 0
+    options: bloodnote.analysis.Options = bloodnote.analysis.Options {}
+    themes: Vec<bloodnote.theme.Theme> = [bloodnote.theme.dark(), bloodnote.theme.light()]
+    system_dark: bool = true
+    w: f32 = 326.0
+    h: f32 = 373.0
+    /// Width of one ASCII character at 1 pt.
+    advance: f32 = 0.60205
+    widths: bloodnote.layout.Widths = bloodnote.layout.Widths {}
+    slide: Slide = Slide {}
+    panel: Panel = .None
+    search: Search = Search {}
+    find: Find = Find {}
+    void: Vec<bloodnote.store.Saved> = []
+    settings: bool = false
+    tab: u64 = 0
+    recording: bool = false
+    toast: str = ""
+    toast_until: u64 = 0
+    /// Bars show while the pointer moves over the note, and until this time after it stops.
+    chrome_until: u64 = 0
+    over_bar: bool = false
+    blink_on: bool = true
+    blink_at: u64 = 0
+    selecting: bool = false
+    drag_from: u64 = 0
+    grip: Option<Grip> = .None
+    cursor: Cursor = .Arrow
+    hover_link: Option<(u64, u64)> = .None
+    slash_at: u64 = 0
+    slash_off: bool = false
+    marked: str = ""
+    visible: bool = true
+    focused: bool = false
+    /// Wall-clock seconds when the window lost the keyboard; 0 while it has it.
+    away_since: i64 = 0
+    pinned: bool = false
+    /// Monotonic and wall time and local offset, stamped by `main` before each message.
+    now: u64 = 0
+    wall: i64 = 0
+    zone: i64 = 0
+    want_focus: Option<ui.Id> = .None
+    fx: Vec<Fx> = []
+    timer: Option<bloodnote.analysis.Timer> = .None
+}
+
+pub enum Msg {
+    Wake, Frame, Blink, Tidy
+    Key { key: ui.KeyIn, mods: ui.Mods }
+    Text(str)
+    Marked(str)
+    Down { x: f32, y: f32, clicks: u32, mods: ui.Mods, right: bool }
+    Drag { x: f32, y: f32 }
+    Hover { x: f32, y: f32 }
+    Up, Leave
+    Scroll { bits: u32, dx: f32, dy: f32 }
+    Resized { w: f32, h: f32 }
+    Focused(bool)
+    Active(bool)
+    Dark(bool)
+    Do(bloodnote.command.Command)
+    Pasted { text: str, plain: bool }
+    Confirmed { what: Ask, quiet: bool }
+    VoidLoaded(Vec<bloodnote.store.Saved>)
+    ThemesLoaded(Vec<bloodnote.theme.Theme>)
+    Slash(u64)
+    Query(str)
+    Hit(i64)
+    HitKey(ui.KeyIn, ui.Mods)
+    PromoteHit(i64)
+    DeleteHit(i64)
+    PickHit(i64)
+    SelectMode
+    PromotePicked
+    Cards
+    RowDrag { id: i64, ev: ui.DragEvent, grid: Grid }
+    ClosePanel
+    Restore(i64)
+    Destroy(i64)
+    FindText(str)
+    WithText(str)
+    FindKey(ui.KeyIn, ui.Mods)
+    FindCase
+    FindHow(FindHow)
+    Replace { all: bool }
+    CloseSettings
+    Tab(u64)
+    Set(Setting)
+    CopyNote
+}
+
+/// One change made in Settings.
+pub enum Setting {
+    Look(bloodnote.prefs.Look), Theme { name: str, dark: bool }, Size(u64), Double, Paper(u64), Ink(u64), Translucent, Opacity(u64)
+    StartNew, NewAfter(u64), DeleteAfter(u64), EmptyAfter(u64), Count, RestorePin, HideUnfocused, AskDelete, KeywordsOn
+    Words { mode: bloodnote.analysis.Mode, text: str }, CheckWord(str), Links, Shorten, Checkboxes, Bullets, Numbers, CopyBare
+    PasteSpaces, PasteNumbers, PasteBullets, PasteMarkdown, PasteEmpty, Record, Folder, Reload, Sweep
+}
+
+pub fn Note.of(s: bloodnote.store.Saved) -> Note {
+    let d = bloodnote.editor.Doc.new(s.body.clone())
+    let at = std.num.min(std.num.max(s.caret, 0).to_u64(), d.text.len())
+    d.place(d.text.floor_char_boundary(at), false)
+    Note {
+        id:
+        s.id, doc: move d, created:
+        s.created, modified:
+        s.modified
+    }
+}
+
+priv fn Note.go(mut n: Note, how: bloodnote.editor.Move, extend: bool, page: u64) { n.doc.go(n.l, how, extend, page) }
+priv fn Note.erase(mut n: Note, right: bool, unit: ui.CaretUnit) { n.doc.erase(n.l, n.a, right, unit) }
+priv fn Note.set_keyword(mut n: Note, word: str) { n.doc.set_keyword(n.a, word) }
+
+pub fn Note.is_empty(n: Note) -> bool { bloodnote.text.is_blank(n.doc.text) }
+
+pub fn State.dark(s: State) -> bool {
+    match
+    s.prefs.look { .System => s.system_dark, .Dark => true, .Light => false }
+}
+
+pub fn State.colors(s: State) -> bloodnote.theme.Colors {
+    let dark = s.dark()
+    let want = if dark { s.prefs.theme_dark } else { s.prefs.theme_light }
+    for t in s.themes { if t.name == want { return t.colors } }
+    if dark { bloodnote.theme.dark().colors } else { bloodnote.theme.light().colors }
+}
+
+pub fn State.metrics(s: State) -> bloodnote.layout.Metrics {
+    let size = s.prefs.points()
+    let k = size / 13.0
+    bloodnote.layout.Metrics {
+        size, advance: s.advance * size, row: 21.0 * k, list_row: 18.0 * k, list_gap: 8.4 * k
+        width: std.num.max(s.w - PAD_LEFT - PAD_RIGHT, 60.0)
+    }
+}
+
+/// Brings note `i`'s analysis and rows up to date.
+pub fn State.arrange(mut s: State, i: u64) {
+    if i >= s.notes.len() { return }
+    let m = s.metrics()
+    // A link being typed stays whole until the caret leaves it.
+    let caret = if i == s.cur && s.entered && s.notes[i].doc.typing { s.notes[i].doc.caret } else { std.u64.MAX }
+    let expand_all = i == s.cur && s.panel is .Find
+    let open = if expand_all { std.u64.MAX } else { s.notes[i].expanded.len() }
+    let key = Fresh {
+        rev:
+        s.notes[i].doc.rev, m, rules:
+        s.rules, caret, open, known:
+        s.widths.known.len()
+    }
+    if s.notes[i].fresh == .Some(key) { return }
+    let at: Option<u64> = if caret == std.u64.MAX { .None } else { .Some(caret) }
+    let a = if expand_all {
+        let o = s.prefs.options()
+        o.shorten = false
+        bloodnote.analysis.analyze(s.notes[i].doc.text, at, o, [])
+    } else { bloodnote.analysis.analyze(s.notes[i].doc.text, at, s.options, s.notes[i].expanded.view_of()) }
+    let l = bloodnote.layout.build(s.notes[i].doc.text, a, m, s.widths)
+    s.notes[i].a = move a
+    s.notes[i].l = move l
+    s.notes[i].fresh = .Some(key)
+    s.notes[i].scroll = std.num.clamp(s.notes[i].scroll, 0.0, s.furthest(i))
+}
+
+/// The pages that can be on screen: the note, and the one a swipe uncovers.
+pub fn State.arrange_all(mut s: State) {
+    s.arrange(s.cur)
+    if s.slide.x > 0.0 && s.cur > 0 { s.arrange(s.cur - 1) }
+    if s.slide.x < 0.0 { s.arrange(s.cur + 1) }
+}
+
+pub fn State.furthest(s: State, i: u64) -> f32 {
+    std.num.max(TOP + s.notes[i].l.height + TAIL - s.h, 0.0)
+}
+
+pub fn State.say(mut s: State, what: str) {
+    s.toast = what.clone()
+    s.toast_until = s.now + 1_600_000_000
+}
+
+priv fn State.solid_caret(mut s: State) {
+    s.blink_on = true
+    s.blink_at = s.now + BLINK_NS
+}
+
+/// Scrolls so the caret is on screen.
+priv fn State.follow(mut s: State) {
+    s.arrange(s.cur)
+    let i = s.cur
+    if s.notes[i].l.rows.is_empty() { return }
+    let r = s.notes[i].l.rows[s.notes[i].l.row_of(s.notes[i].doc.caret, s.notes[i].doc.up)]
+    let y = TOP + r.y - s.notes[i].scroll
+    let low = s.h - 24.0
+    if y < TOP - 4.0 { s.notes[i].scroll = if r.y <= 1.0 { 0.0 } else { r.y - 4.0 } }
+    else if y + r.h > low { s.notes[i].scroll += y + r.h - low }
+    s.notes[i].scroll = std.num.clamp(s.notes[i].scroll, 0.0, s.furthest(i))
+    s.solid_caret()
+}
+
+pub fn State.start(mut s: State) {
+    if s.notes.is_empty() { s.add_note("") }
+    s.cur = s.notes.len() - 1
+    s.options = s.prefs.options()
+    if s.prefs.start_new && !s.notes[s.cur].is_empty() { s.add_note("") }
+    s.arrange(s.cur)
+    s.want_focus = .Some(page_id())
+}
+
+/// The note takes keys and pointer through the window's outermost group, so moving over a button
+/// still counts as being over the note.
+pub fn page_id() -> ui.Id { ui.key("root") }
+
+/// A new note in front, shown.
+priv fn State.add_note(mut s: State, body: str) {
+    let id = s.next_id
+    s.next_id += 1
+    let d = bloodnote.editor.Doc.new(body.clone())
+    d.place(d.text.len(), false)
+    s.notes.push(Note {
+        id, doc: move d, created:
+        s.wall, modified:
+        s.wall
+    })
+    s.fx.push(.Add { id, body: body.clone() })
+    s.cur = s.notes.len() - 1
+    s.entered = true
+    s.solid_caret()
+}
+
+priv fn take_out(mut notes: Vec<Note>, i: u64) {
+    let kept: Vec<Note> = []
+    let at: u64 = 0
+    for n in move std.mem.take(mut notes) {
+        if at != i { kept.push(n) }
+        at += 1
+    }
+    notes = move kept
+}
+
+priv fn State.index_of(s: State, id: i64) -> Option<u64> {
+    for i in 0..s.notes.len() { if s.notes[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// Takes note `i` out of the stack. The current note stays current, or its older neighbour is.
+priv fn State.drop_note(mut s: State, i: u64) {
+    take_out(mut s.notes, i)
+    if s.notes.is_empty() {
+        s.add_note("")
+        return
+    }
+    if s.cur > i || s.cur >= s.notes.len() { s.cur -= 1 }
+}
+
+/// Leaves the current note: an empty one goes away. Returns whether it did.
+priv fn State.leave(mut s: State) -> bool {
+    s.marked = ""
+    s.slash_off = false
+    let i = s.cur
+    if s.notes[i].is_empty() && s.notes.len() > 1 {
+        s.fx.push(.Destroy {
+            id:
+            s.notes[i].id
+        })
+        s.say("Empty note deleted")
+        return true
+    }
+    s.fx.push(.SaveCaret {
+        id:
+        s.notes[i].id, caret:
+        s.notes[i].doc.caret
+    })
+    s.notes[i].doc.typing = false
+    false
+}
+
+/// Shows note `to`, or a new one when `to` is past the front. The page slides from the side it is on.
+priv fn State.visit(mut s: State, to: u64) {
+    let from = s.cur
+    if to == from && to < s.notes.len() { return }
+    let fresh = to >= s.notes.len()
+    if fresh && s.notes[from].is_empty() { return }
+    let gone = s.leave()
+    let older = to < from
+    if fresh { s.add_note("") } else {
+        s.cur = to
+        s.entered = false
+    }
+    if gone {
+        take_out(mut s.notes, from)
+        if from < s.cur { s.cur -= 1 }
+    }
+    s.slide = Slide {
+        x:
+        s.slide.x + (if older { 0.0 - s.w } else { s.w }), v:
+        s.slide.v, down:
+        s.slide.down, at:
+        s.now, moving: true
+    }
+    s.arrange(s.cur)
+}
+
+/// Lets go of a swipe: on to the neighbour, or back.
+priv fn State.release(mut s: State) {
+    let x = s.slide.x
+    let v = s.slide.v
+    let far = s.w * 0.38
+    s.slide.down = false
+    if (x > far && v > -200.0) || (x > 6.0 && v > 260.0) { if s.cur > 0 { s.visit(s.cur - 1) } }
+    else if (x < 0.0 - far && v < 200.0) || (x < -6.0 && v < -260.0) { s.visit(s.cur + 1) }
+    s.slide.at = s.now
+    s.slide.moving = true
+    s.slide.axis = 0
+    s.slide.pull = 0.0
+}
+
+/// Moves a settling page. Critically damped, so it never swings past its place.
+priv fn State.settle(mut s: State) {
+    if !s.slide.moving { return }
+    let t = std.num.min((s.now - std.num.min(s.slide.at, s.now)).to_f32() / 1_000_000_000.0, 0.05)
+    s.slide.at = s.now
+    let k: f32 = 24.0
+    let c = s.slide.v + k * s.slide.x
+    let e = std.f32.exp(0.0 - k * t)
+    let x = (s.slide.x + c * t) * e
+    s.slide.v = (s.slide.v - k * c * t) * e
+    // Fast fingers must not carry the page past its place.
+    s.slide.x = if x * s.slide.x < 0.0 { 0.0 } else { x }
+    if std.f32.abs(s.slide.x) < 0.4 { s.slide = Slide {
+        down:
+        s.slide.down
+    } }
+}
+
+priv fn State.scroll_by(mut s: State, dy: f32) {
+    let i = s.cur
+    s.notes[i].scroll = std.num.clamp(s.notes[i].scroll - dy, 0.0, s.furthest(i))
+}
+
+/// `bits`: 1 began, 2 changed, 4 ended, 8 may begin; the same times 16 for the glide after the
+/// fingers have left; 256 for a trackpad.
+priv fn State.scrolled(mut s: State, bits: u32, dx: f32, dy: f32) {
+    if s.panel is .Search | .Void { return }
+    if bits & 256 == 0 {
+        s.scroll_by(dy)
+        return
+    }
+    if bits & 0xf0 != 0 {
+        if s.slide.axis == 2 { s.scroll_by(dy) }
+        return
+    }
+    if bits & 9 != 0 {
+        s.slide.axis = 0
+        s.slide.sx = 0.0
+        s.slide.sy = 0.0
+        s.slide.pull = s.slide.x
+        s.slide.down = true
+        s.slide.at = s.now
+        if bits & 1 != 0 { s.slide.moving = false }
+    }
+    s.slide.sx += dx
+    s.slide.sy += dy
+    if s.slide.axis == 0 && std.f32.abs(s.slide.sx) + std.f32.abs(s.slide.sy) > 3.0 {
+        s.slide.axis = if std.f32.abs(s.slide.sx) > std.f32.abs(s.slide.sy) { 1 } else { 2 }
+        if s.slide.axis == 1 { s.slide.pull += s.slide.sx - dx }
+    }
+    if s.slide.axis == 2 { s.scroll_by(dy) }
+    if s.slide.axis == 1 && (dx != 0.0 || dy != 0.0) {
+        let dt = std.num.max((s.now - std.num.min(s.slide.at, s.now)).to_f32() / 1_000_000_000.0, 0.004)
+        s.slide.v = s.slide.v * 0.4 + dx / dt * 0.6
+        s.slide.at = s.now
+        s.slide.pull += dx
+        let x = std.num.clamp(s.slide.pull, 0.0 - s.w, s.w)
+        let stuck = (x > 0.0 && s.cur == 0) || (x < 0.0 && s.cur + 1 == s.notes.len() && s.notes[s.cur].is_empty())
+        s.slide.x = if stuck { x * 0.28 } else { x }
+        s.arrange_all()
+    }
+    if bits & 4 != 0 {
+        // Fingers that rested before lifting throw nothing.
+        if s.now - std.num.min(s.slide.at, s.now) > 90_000_000 { s.slide.v = 0.0 }
+        if s.slide.axis == 1 || s.slide.x != 0.0 { s.release() } else { s.slide.down = false }
+    }
+}
+
+/// The caret comes in after a swipe: at the start or the end of the note.
+priv fn State.enter(mut s: State, end: bool) {
+    s.entered = true
+    let i = s.cur
+    s.arrange(i)
+    s.notes[i].go(if end { .Bottom } else { .Top }, false, 1)
+    s.follow()
+}
+
+/// `/` alone on a line opens the keyword menu.
+pub fn State.slash_open(s: State) -> bool {
+    if !s.entered || s.slash_off || !s.prefs.keywords_on || !(s.panel is .None) { return false }
+    let d = s.notes[s.cur].doc
+    let lo = bloodnote.text.line_start(d.text, d.caret)
+    !d.has_selection() && d.caret == lo + 1 && bloodnote.text.line_end(d.text, d.caret) == lo + 1 && d.text.byte(lo) == '/'
+}
+
+priv fn State.typed(mut s: State, t: str) {
+    if !s.entered { s.enter(true) }
+    let i = s.cur
+    s.notes[i].doc.insert(t, true)
+    if t != "/" { s.slash_off = false }
+    s.slash_at = 0
+    s.chrome_until = 0
+    s.follow()
+}
+
+priv fn State.choose_slash(mut s: State, at: u64) {
+    if at >= s.prefs.words.len() || s.prefs.words[at].words.is_empty() { return }
+    let word = s.prefs.words[at].words[0].clone()
+    let i = s.cur
+    s.arrange(i)
+    s.notes[i].set_keyword(word)
+    s.slash_at = 0
+    s.follow()
+}
+
+priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
+    if s.recording { return }
+    if bloodnote.command.of_key(key, m) is .Some(c) {
+        s.command(c)
+        return
+    }
+    if s.slash_open() {
+        let n = s.prefs.words.len()
+        match key {
+            .Down => {
+                s.slash_at = (s.slash_at + 1) % n
+                return
+            }
+            .Up => {
+                s.slash_at = (s.slash_at + n - 1) % n
+                return
+            }
+            .Enter | .Tab => {
+                s.choose_slash(s.slash_at)
+                return
+            }
+            .Escape => {
+                s.slash_off = true
+                return
+            }
+            _ => {}
+        }
+    }
+    let i = s.cur
+    if !s.entered {
+        match key {
+            .Down | .Right => {
+                s.enter(false)
+                return
+            }
+            .Up | .Left => {
+                s.enter(true)
+                return
+            }
+            _ => {}
+        }
+    }
+    s.arrange(i)
+    match key {
+        .Escape => {
+            if !(s.panel is .None) { s.close_panel() } else if s.notes[i].doc.has_selection() { s.notes[i].doc.place(s.notes[i].doc.caret, false) }
+            return
+        }
+        .Space => {
+            if !m.cmd && !m.ctrl { s.typed(" ") }
+            return
+        }
+        .Enter => {
+            if m.cmd || m.ctrl { return }
+            if !s.entered { s.enter(true) }
+            s.arrange(i)
+            let d = s.notes[i].doc
+            let c = if d.has_selection() || m.shift { Option<bloodnote.analysis.Change>.None } else { bloodnote.analysis.newline(d.text, d.caret, s.options) }
+            match move c {
+                .Some(change) => { s.notes[i].doc.apply(change) }
+                .None => { s.notes[i].doc.insert("\n", false) }
+            }
+            s.follow()
+            return
+        }
+        .Tab => {
+            if s.notes[i].a.markers.is_empty() && !m.shift && !s.notes[i].doc.has_selection() { s.typed("  ") }
+            else { s.notes[i].doc.indent(m.shift) }
+            s.follow()
+            return
+        }
+        _ => {}
+    }
+    let page = (s.h / s.metrics().row).to_u64()
+    let how: Option<bloodnote.editor.Move> = match key {
+        .Up => .Some(if m.cmd { .Top } else { .Up })
+        .Down => .Some(if m.cmd { .Bottom } else { .Down })
+        .Home => .Some(.Top)
+        .End => .Some(.Bottom)
+        .PageUp => .Some(.PageUp)
+        .PageDown => .Some(.PageDown)
+        _ => .None
+    }
+    if how is .Some(h) {
+        s.entered = true
+        s.notes[i].go(h, m.shift, page)
+        s.follow()
+        return
+    }
+    match ui.edit_key(key, m) {
+        .Move { unit, right, extend } => {
+            s.entered = true
+            let h: bloodnote.editor.Move = match unit {
+                .Grapheme => if right { .Right } else { .Left }
+                .Word => if right { .WordRight } else { .WordLeft }
+                .Line => if right { .RowEnd } else { .RowStart }
+            }
+            s.notes[i].go(h, extend, page)
+        }
+        .Delete { unit, right } => {
+            if !s.entered { s.enter(true) }
+            s.notes[i].erase(right, unit)
+        }
+        .SelectAll => {
+            s.entered = true
+            s.notes[i].doc.select(0, s.notes[i].doc.text.len())
+            s.solid_caret()
+            return
+        }
+        .Copy => {
+            s.copy_out()
+            return
+        }
+        .Cut => {
+            if !s.notes[i].doc.has_selection() {
+                let d = s.notes[i].doc
+                let hi = std.num.min(bloodnote.text.line_end(d.text, d.caret) + 1, d.text.len())
+                s.notes[i].doc.select(bloodnote.text.line_start(d.text, d.caret), hi)
+            }
+            if s.notes[i].doc.has_selection() {
+                s.fx.push(.Copy(s.notes[i].doc.selected()))
+                s.notes[i].doc.insert("", false)
+            }
+        }
+        .Paste => {
+            s.fx.push(.Paste { plain: false })
+            return
+        }
+        .Undo => { let _ = s.notes[i].doc.undo_step() }
+        .Redo => { let _ = s.notes[i].doc.redo_step() }
+        .Pass => { return }
+    }
+    s.follow()
+}
+
+/// The selection, or the whole note without its keyword.
+priv fn State.copy_out(mut s: State) {
+    let d = s.notes[s.cur].doc
+    if d.has_selection() && s.entered { s.fx.push(.Copy(d.selected())) } else {
+        s.fx.push(.Copy(bloodnote.analysis.copy_text(d.text, s.options, s.prefs.copy_bare)))
+        s.say("Note copied")
+    }
+}
+
+priv fn State.apply(mut s: State, c: Option<bloodnote.analysis.Change>) {
+    let .Some(change) = c else { return }
+    let i = s.cur
+    let was = s.notes[i].doc.caret
+    let grew = change.text.len().to_i64() - (change.hi - change.lo).to_i64()
+    s.notes[i].doc.apply(change)
+    // The caret keeps its place in its own line.
+    let at = if was >= change.hi { (was.to_i64() + grew).to_u64() } else { was }
+    s.notes[i].doc.place(s.notes[i].doc.text.floor_char_boundary(std.num.min(at, s.notes[i].doc.text.len())), false)
+    s.arrange(i)
+}
+
+pub fn State.command(mut s: State, c: bloodnote.command.Command) {
+    let i = s.cur
+    match c {
+        .New => {
+            s.close_panel()
+            if s.notes[s.cur].is_empty() && s.cur + 1 == s.notes.len() { s.entered = true } else { s.visit(s.notes.len()) }
+        }
+        .Close => {
+            s.visible = false
+            s.fx.push(.Hide)
+        }
+        .Delete => {
+            if s.notes[i].is_empty() {
+                if s.notes.len() > 1 {
+                    s.fx.push(.Destroy {
+                        id:
+                        s.notes[i].id
+                    })
+                    s.remove_shown(i)
+                    s.say("Empty note deleted")
+                }
+            } else if s.prefs.ask_delete { s.fx.push(.Confirm(.Delete(s.notes[i].id))) } else { s.banish(s.notes[i].id) }
+        }
+        .Recover => { s.open_panel(.Void) }
+        .EmptyVoid => { s.fx.push(.Confirm(.EmptyVoid)) }
+        .PasteAsIs => { s.fx.push(.Paste { plain: true }) }
+        .Search => { if s.panel is .Search { s.close_panel() } else { s.open_panel(.Search) } }
+        .Find => { if s.panel is .Find { s.close_panel() } else { s.open_panel(.Find) } }
+        .Pin => {
+            s.pinned = !s.pinned
+            s.prefs.pinned = s.pinned
+            s.fx.push(.Pin)
+            s.fx.push(.Prefs)
+            s.say(if s.pinned { "Pinned to top" } else { "Unpinned" })
+        }
+        .Toggle => { if s.visible && s.focused { s.fx.push(.Hide) } else {
+            s.visible = true
+            s.fx.push(.Show)
+        } }
+        .Bigger => { if s.prefs.size < 4 {
+            s.prefs.size += 1
+            s.fx.push(.Prefs)
+        } }
+        .Smaller => { if s.prefs.size > 0 {
+            s.prefs.size -= 1
+            s.fx.push(.Prefs)
+        } }
+        .Previous => { if s.cur > 0 {
+            s.close_panel()
+            s.visit(s.cur - 1)
+        } }
+        .Next => {
+            s.close_panel()
+            s.visit(s.cur + 1)
+        }
+        .Front => {
+            s.close_panel()
+            s.visit(s.notes.len() - 1)
+        }
+        .Promote => {
+            s.promote([s.notes[i].id])
+            s.say("Moved to front")
+        }
+        .Settings => { s.settings = true }
+        .Minimize => { s.fx.push(.Minimize) }
+        .OpenLink => {
+            let d = s.notes[i].doc
+            if bloodnote.analysis.link_at(d.text, d.caret) is .Some((lo, hi)) { s.fx.push(.Open(d.text[lo..hi].clone())) }
+        }
+        _ => {
+            if !s.entered { s.enter(true) }
+            match c {
+                .Bold => { s.notes[i].doc.toggle_mark("**") }
+                .Italic => { s.notes[i].doc.toggle_mark("*") }
+                .Underline => { s.notes[i].doc.toggle_mark("__") }
+                .Strike => { s.notes[i].doc.toggle_mark("~~") }
+                .Heading => { s.notes[i].doc.cycle_heading() }
+                .Comment => { s.notes[i].doc.toggle_comment() }
+                .Marker => { s.notes[i].doc.cycle_marker() }
+                .LineUp => { s.notes[i].doc.move_lines(false) }
+                .LineDown => { s.notes[i].doc.move_lines(true) }
+                .Check => { s.apply(bloodnote.analysis.toggle_check(s.notes[i].doc.text, s.notes[i].doc.caret, s.options)) }
+                _ => {}
+            }
+            s.follow()
+        }
+    }
+}
+
+/// Drops note `i`, sliding its older neighbour in.
+priv fn State.remove_shown(mut s: State, i: u64) {
+    let shown = i == s.cur
+    s.drop_note(i)
+    if shown {
+        s.entered = s.notes[s.cur].is_empty()
+        s.slide = Slide {
+            x: 0.0 - s.w, at:
+            s.now, moving: true
+        }
+        s.arrange(s.cur)
+    }
+}
+
+priv fn State.banish(mut s: State, id: i64) {
+    let .Some(i) = s.index_of(id) else { return }
+    s.fx.push(.Banish { id })
+    s.remove_shown(i)
+    s.say("Note sent to The Void")
+    if s.panel is .Search { s.look_up() }
+}
+
+/// Moves notes to the front, keeping their order.
+priv fn State.promote(mut s: State, ids: Vec<i64>) {
+    let shown = s.notes[s.cur].id
+    let kept: Vec<Note> = []
+    let moved: Vec<Note> = []
+    let all = std.mem.take(mut s.notes)
+    for n in move all { if ids.contains(n.id) { moved.push(n) } else { kept.push(n) } }
+    for n in move moved { kept.push(n) }
+    s.notes = move kept
+    s.cur = s.index_of(shown) ?? 0
+    s.fx.push(.Order)
+}
+
+priv fn State.open_panel(mut s: State, p: Panel) {
+    s.panel = p
+    s.slide = Slide {}
+    s.marked = ""
+    match p {
+        .Search => {
+            s.search = Search {}
+            s.look_up()
+            s.want_focus = .Some(ui.key("root").child("panel").child("query"))
+        }
+        .Void => {
+            s.fx.push(.LoadVoid)
+            s.want_focus = .Some(page_id())
+        }
+        .Find => {
+            let d = s.notes[s.cur].doc
+            if d.has_selection() && !d.selected().contains("\n") { s.find.query = d.selected() }
+            s.find.replacing = false
+            s.arrange(s.cur)
+            s.seek()
+            s.want_focus = .Some(ui.key("root").child("find").child("line").child("query"))
+        }
+        .None => {}
+    }
+}
+
+priv fn State.close_panel(mut s: State) {
+    if s.panel is .None { return }
+    s.panel = .None
+    s.search = Search {}
+    s.want_focus = .Some(page_id())
+    s.arrange(s.cur)
+}
+
+/// Fills the results, front note first.
+priv fn State.look_up(mut s: State) {
+    let out: Vec<i64> = []
+    let i = s.notes.len()
+    while i > 0 {
+        i -= 1
+        if s.search.query.is_empty() || !bloodnote.text.find_all(s.notes[i].doc.text, s.search.query, true).is_empty() { out.push(s.notes[i].id) }
+    }
+    s.search.hits = move out
+    s.search.at = std.num.min(s.search.at, if s.search.hits.is_empty() { 0 } else { s.search.hits.len() - 1 })
+}
+
+priv fn State.open_hit(mut s: State, id: i64) {
+    let .Some(i) = s.index_of(id) else { return }
+    s.close_panel()
+    if i != s.cur {
+        let gone = s.leave()
+        let from = s.cur
+        s.cur = i
+        if gone {
+            take_out(mut s.notes, from)
+            if from < s.cur { s.cur -= 1 }
+        }
+    }
+    s.entered = false
+    s.arrange(s.cur)
+}
+
+/// Finds every match of the find bar in the note and goes to the first after the caret.
+pub fn State.seek(mut s: State) {
+    let text = s.notes[s.cur].doc.text.clone()
+    s.find.bad = false
+    s.find.hits = matches(text, s.find.query, s.find.any_case, s.find.how, mut s.find.bad)
+    s.find.at = 0
+    let from = s.notes[s.cur].doc.lo()
+    for i in 0..s.find.hits.len() { if s.find.hits[i].0 >= from {
+        s.find.at = i
+        break
+    } }
+    s.show_hit()
+}
+
+pub fn matches(text: str, query: str, any_case: bool, how: FindHow, mut bad: bool) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    if query.is_empty() { return out }
+    if how is .Regex {
+        let m = try { regex.Matcher.compile(if any_case { "(?im)$query" } else { "(?m)$query" }, regex.CompileOptions {})? } catch { _ => {
+            bad = true
+            return out
+        } }
+        let at: u64 = 0
+        while at <= text.len() {
+            let .Some(hit) = m.find_bytes_at(std.bytes.of_str(text), at) else { break }
+            if hit.hi > hit.lo { out.push((hit.lo, hit.hi)) }
+            at = std.num.max(hit.hi, at + 1)
+            while at < text.len() && !text.is_char_boundary(at) { at += 1 }
+        }
+        return out
+    }
+    for (lo, hi) in move bloodnote.text.find_all(text, query, any_case) {
+        let ok = match how {
+            .Word => (lo == 0 || !bloodnote.text.is_word(text.byte(lo - 1))) && (hi == text.len() || !bloodnote.text.is_word(text.byte(hi)))
+            .Starts => lo == bloodnote.text.line_start(text, lo)
+            .Ends => hi == bloodnote.text.line_end(text, hi)
+            _ => true
+        }
+        if ok { out.push((lo, hi)) }
+    }
+    out
+}
+
+priv fn State.show_hit(mut s: State) {
+    if s.find.at >= s.find.hits.len() { return }
+    let (lo, hi) = s.find.hits[s.find.at]
+    s.notes[s.cur].doc.select(lo, hi)
+    s.follow()
+}
+
+priv fn State.next_hit(mut s: State, back: bool) {
+    let n = s.find.hits.len()
+    if n == 0 { return }
+    s.find.at = if back { (s.find.at + n - 1) % n } else { (s.find.at + 1) % n }
+    s.show_hit()
+}
+
+priv fn State.replace(mut s: State, all: bool) {
+    if s.find.hits.is_empty() { return }
+    let i = s.cur
+    let with = s.find.with.clone()
+    if all {
+        let n = s.find.hits.len()
+        let text = s.notes[i].doc.text.clone()
+        let out = ""
+        let from: u64 = 0
+        for (lo, hi) in s.find.hits {
+            out.push(text[from..lo])
+            out.push(with)
+            from = hi
+        }
+        out.push(text[from..text.len()])
+        s.notes[i].doc.replace(0, text.len(), out, false)
+        s.say(if n == 1 { "1 replaced" } else { "$n replaced" })
+    } else {
+        let (lo, hi) = s.find.hits[s.find.at]
+        s.notes[i].doc.replace(lo, hi, with, false)
+    }
+    s.arrange(i)
+    s.seek()
+}
+
+/// Which window edge `x, y` is on: 1 left, 2 right, 4 top, 8 bottom, added up at corners.
+priv fn State.edge(s: State, x: f32, y: f32) -> u8 {
+    let e: u8 = 0
+    if x < EDGE { e += 1 } else if x > s.w - EDGE { e += 2 }
+    if y < EDGE { e += 4 } else if y > s.h - EDGE { e += 8 }
+    // Corners are easier to hit than edges.
+    if e != 0 && e < 4 { if y < 14.0 { e += 4 } else if y > s.h - 14.0 { e += 8 } }
+    else if e == 4 || e == 8 { if x < 14.0 { e += 1 } else if x > s.w - 14.0 { e += 2 } }
+    e
+}
+
+/// Row under the pointer and the pointer's place in the text.
+priv fn State.at(s: State, x: f32, y: f32) -> (u64, f32, f32) {
+    let n = s.notes[s.cur]
+    let ty = y - TOP + n.scroll
+    (n.l.row_at(ty), x - PAD_LEFT, ty)
+}
+
+priv fn State.link_under(s: State, x: f32, y: f32) -> Option<(u64, u64)> {
+    let n = s.notes[s.cur]
+    if n.l.rows.is_empty() { return .None }
+    let (row, tx, ty) = s.at(x, y)
+    let r = n.l.rows[row]
+    if ty < r.y || ty > r.y + r.h { return .None }
+    for i in r.first..r.last {
+        let c = n.l.cells[i]
+        if c.look.role is .Link && tx >= r.x + c.x && tx < r.x + c.x + c.w { return bloodnote.analysis.link_at(n.doc.text, c.lo) }
+    }
+    .None
+}
+
+priv fn State.down(mut s: State, x: f32, y: f32, clicks: u32, m: ui.Mods) {
+    let e = s.edge(x, y)
+    if e != 0 || y < TOP_BAR - 2.0 {
+        // 0 moves the window.
+        s.selecting = false
+        s.grip = .Some(Grip { edge: e, x: x.to_f64(), y: y.to_f64(), frame: [0.0, 0.0, 0.0, 0.0] })
+        s.fx.push(.Grip)
+        return
+    }
+    if s.panel is .Search | .Void { return }
+    let i = s.cur
+    s.arrange(i)
+    s.chrome_until = 0
+    if s.slide.x != 0.0 { return }
+    if s.link_under(x, y) is .Some((lo, hi)) && m.cmd {
+        if m.shift {
+            let kept: Vec<u64> = []
+            let was = false
+            for o in s.notes[i].expanded { if o == lo { was = true } else { kept.push(o) } }
+            if !was { kept.push(lo) }
+            s.notes[i].expanded = move kept
+            s.notes[i].fresh = .None
+            s.arrange(i)
+        } else { s.fx.push(.Open(s.notes[i].doc.text[lo..hi].clone())) }
+        return
+    }
+    let (row, tx, ty) = s.at(x, y)
+    if tx < 0.0 {
+        for k in s.notes[i].l.marks {
+            let r = s.notes[i].l.rows[k.row]
+            if ty >= r.y - 3.0 && ty < r.y + r.h + 3.0 && s.notes[i].a.markers[k.marker].kind is .Checkbox && tx > r.x - 28.0 {
+                let line = s.notes[i].a.markers[k.marker].line
+                s.apply(bloodnote.analysis.toggle_check(s.notes[i].doc.text, line, s.options))
+                return
+            }
+        }
+    }
+    if s.result_under(tx, ty) is .Some(text) {
+        s.fx.push(.Copy(text))
+        s.say("Copied")
+        return
+    }
+    s.entered = true
+    let (at, up) = s.notes[i].l.byte_at(row, tx)
+    if m.shift { s.notes[i].doc.place(at, true) } else { s.notes[i].doc.pick(at, clicks) }
+    s.notes[i].doc.up = up && clicks < 2
+    s.selecting = true
+    s.drag_from = s.notes[i].doc.anchor
+    s.solid_caret()
+}
+
+/// A shown answer, without its label: clicking `Total: 37.25` copies `37.25`.
+priv fn State.result_under(s: State, tx: f32, ty: f32) -> Option<str> {
+    let n = s.notes[s.cur]
+    for r in n.l.rows {
+        if ty < r.y || ty >= r.y + r.h { continue }
+        let text = ""
+        let hit = false
+        for i in r.first..r.last {
+            let c = n.l.cells[i]
+            if !(c.look.role is .Result) || c.hi > c.lo { continue }
+            text.push(n.l.shown[c.at..c.at + c.len])
+            if tx >= r.x + c.x && tx < r.x + c.x + c.w { hit = true }
+        }
+        if hit {
+            let from = try { text.find(": ")? + 2 } catch { NotFound { .. } => 0 }
+            return .Some(text[from..text.len()].trim())
+        }
+    }
+    .None
+}
+
+priv fn State.dragged(mut s: State, x: f32, y: f32) {
+    if s.grip is .Some(_) {
+        s.fx.push(.Grip)
+        return
+    }
+    if !s.selecting { return }
+    let i = s.cur
+    if y < TOP { s.scroll_by(8.0) } else if y > s.h - 14.0 { s.scroll_by(-8.0) }
+    let (row, tx, _) = s.at(x, y)
+    let (at, up) = s.notes[i].l.byte_at(row, tx)
+    s.notes[i].doc.place(at, true)
+    s.notes[i].doc.anchor = s.drag_from
+    s.notes[i].doc.up = up
+    s.solid_caret()
+}
+
+priv fn State.hovered(mut s: State, x: f32, y: f32) {
+    s.chrome_until = s.now + 1_400_000_000
+    s.over_bar = y < TOP_BAR || y > s.h - BOTTOM_BAR
+    let e = s.edge(x, y)
+    s.hover_link = if s.panel is .None { s.link_under(x, y) } else { .None }
+    s.cursor = match e {
+        1 | 2 => .Wide
+        4 | 8 => .Tall
+        5 | 10 => .Falling
+        6 | 9 => .Rising
+        _ => if y < TOP_BAR || x < PAD_LEFT - 6.0 || !(s.panel is .None) { .Arrow } else { .Text }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg) {
+    match move msg {
+        .Wake => {}
+        .Frame => { s.settle() }
+        .Blink => {
+            s.blink_on = !s.blink_on
+            s.blink_at = s.now + BLINK_NS
+        }
+        .Tidy => {}
+        .Key { key, mods } => { s.key(key, mods) }
+        .Text(t) => {
+            s.marked = ""
+            if s.slash_open() && t.len() == 1 && t.byte(0) >= '1' && t.byte(0) <= '9' { s.choose_slash((t.byte(0) - '1').to_u64()) }
+            else { s.typed(t) }
+        }
+        .Marked(t) => {
+            if !s.entered { s.enter(true) }
+            if !t.is_empty() && s.notes[s.cur].doc.has_selection() { s.notes[s.cur].doc.insert("", false) }
+            s.marked = t
+            s.follow()
+        }
+        .Down { x, y, clicks, mods, right } => { if !right { s.down(x, y, clicks, mods) } }
+        .Drag { x, y } => { s.dragged(x, y) }
+        .Hover { x, y } => { s.hovered(x, y) }
+        .Up => {
+            s.selecting = false
+            if s.grip is .Some(_) {
+                s.grip = .None
+                s.fx.push(.Prefs)
+            }
+        }
+        .Leave => {
+            s.chrome_until = std.num.min(s.chrome_until, s.now + 250_000_000)
+            s.over_bar = false
+            s.hover_link = .None
+        }
+        .Scroll { bits, dx, dy } => { s.scrolled(bits, dx, dy) }
+        .Resized { w, h } => {
+            if w != s.w || h != s.h {
+                s.w = w
+                s.h = h
+                s.arrange_all()
+            }
+        }
+        .Focused(on) => {
+            s.focused = on
+            if on {
+                s.visible = true
+                s.solid_caret()
+                let away = s.wall - s.away_since
+                let after = s.prefs.new_after_s()
+                if s.away_since > 0 && after is .Some(limit) && away >= limit && s.panel is .None && !s.notes[s.cur].is_empty() { s.visit(s.notes.len()) }
+                s.away_since = 0
+            } else {
+                s.away_since = s.wall
+                s.selecting = false
+                s.fx.push(.SaveCaret {
+                    id:
+                    s.notes[s.cur].id, caret:
+                    s.notes[s.cur].doc.caret
+                })
+            }
+        }
+        .Active(on) => {
+            if on && !s.visible {
+                s.visible = true
+                s.fx.push(.Show)
+            }
+            if !on && s.prefs.hide_unfocused && !s.pinned && s.visible && !s.settings { s.visible = false }
+        }
+        .Dark(on) => { s.system_dark = on }
+        .Do(c) => { s.command(c) }
+        .Pasted { text, plain } => {
+            if !s.entered { s.enter(true) }
+            let t = if plain { text.replace("\r\n", "\n").replace("\r", "\n") } else { bloodnote.analysis.clean_paste(text, s.prefs.paste) }
+            s.notes[s.cur].doc.insert(t, false)
+            s.follow()
+        }
+        .Confirmed { what, quiet } => {
+            if quiet {
+                s.prefs.ask_delete = false
+                s.fx.push(.Prefs)
+            }
+            match move what {
+                .Delete(id) => { s.banish(id) }
+                .DeleteMany => {
+                    for id in s.search.picked.clone() { s.banish(id) }
+                    s.search.picked.clear()
+                    s.search.selecting = false
+                    s.look_up()
+                }
+                .EmptyVoid => {
+                    for v in s.void { s.fx.push(.Destroy {
+                        id:
+                        v.id
+                    }) }
+                    s.void.clear()
+                    s.say("The Void is empty")
+                }
+                .Destroy(id) => {
+                    s.fx.push(.Destroy { id })
+                    s.void.retain({ v => v.id != id })
+                }
+                .Sweep => { s.sweep(true) }
+            }
+        }
+        .VoidLoaded(v) => { s.void = v }
+        .ThemesLoaded(t) => { s.themes = t }
+        .Slash(i) => { s.choose_slash(i) }
+        .Query(q) => {
+            s.search.query = q
+            s.search.at = 0
+            s.look_up()
+        }
+        .Hit(id) => { if s.search.selecting { s.pick(id) } else { s.open_hit(id) } }
+        .HitKey(k, m) => { s.search_key(k, m) }
+        .PromoteHit(id) => {
+            s.promote([id])
+            s.look_up()
+        }
+        .DeleteHit(id) => { if s.prefs.ask_delete { s.fx.push(.Confirm(.Delete(id))) } else { s.banish(id) } }
+        .PickHit(id) => { s.pick(id) }
+        .SelectMode => {
+            s.search.selecting = !s.search.selecting
+            s.search.picked.clear()
+        }
+        .PromotePicked => {
+            s.promote(s.search.picked.clone())
+            s.search.selecting = false
+            s.search.picked.clear()
+            s.look_up()
+        }
+        .Cards => {
+            s.prefs.cards = !s.prefs.cards
+            s.fx.push(.Prefs)
+        }
+        .RowDrag { id, ev, grid } => { s.row_drag(id, ev, grid) }
+        .ClosePanel => { s.close_panel() }
+        .Restore(id) => {
+            for v in s.void { if v.id == id { s.notes.push(Note.of(v)) } }
+            s.void.retain({ v => v.id != id })
+            s.fx.push(.Restore { id })
+            s.say("Note recovered")
+        }
+        .Destroy(id) => { s.fx.push(.Confirm(.Destroy(id))) }
+        .FindText(q) => {
+            s.find.query = q
+            s.seek()
+        }
+        .WithText(w) => { s.find.with = w }
+        .FindKey(k, m) => {
+            match k {
+                .Enter => { if s.find.replacing { s.replace(m.shift) } else { s.next_hit(m.shift) } }
+                .Tab => {
+                    s.find.replacing = !s.find.replacing
+                    s.want_focus = .Some(ui.key("root").child("find").child("line").child(if s.find.replacing { "with" } else { "query" }))
+                }
+                .Escape => { s.close_panel() }
+                _ => {}
+            }
+        }
+        .FindCase => {
+            s.find.any_case = !s.find.any_case
+            s.seek()
+        }
+        .FindHow(h) => {
+            s.find.how = h
+            s.seek()
+        }
+        .Replace { all } => { s.replace(all) }
+        .CloseSettings => {
+            s.settings = false
+            s.recording = false
+        }
+        .Tab(t) => {
+            s.tab = t
+            s.recording = false
+        }
+        .Set(x) => { s.set(move x) }
+        .CopyNote => { s.copy_out() }
+    }
+    s.arrange_all()
+}
+
+priv fn State.pick(mut s: State, id: i64) {
+    if s.search.picked.contains(id) { s.search.picked.retain({ x => x != id }) } else { s.search.picked.push(id) }
+}
+
+priv fn State.search_key(mut s: State, k: ui.KeyIn, m: ui.Mods) {
+    let n = s.search.hits.len()
+    match k {
+        .Down => { if n > 0 { s.search.at = std.num.min(s.search.at + 1, n - 1) } }
+        .Up => { if s.search.at > 0 { s.search.at -= 1 } }
+        .Enter => {
+            if n == 0 {
+                let q = s.search.query.clone()
+                s.close_panel()
+                if !q.is_empty() { s.add_note(q) }
+            } else {
+                let id = s.search.hits[s.search.at]
+                if m.shift {
+                    s.promote([id])
+                    s.look_up()
+                } else { s.open_hit(id) }
+            }
+        }
+        .Escape => {
+            if !s.search.query.is_empty() {
+                s.search.query = ""
+                s.look_up()
+            }
+            else if s.search.selecting {
+                s.search.selecting = false
+                s.search.picked.clear()
+            }
+            else { s.close_panel() }
+        }
+        _ => {}
+    }
+}
+
+/// Moves a result up or down the stack. A ticked one takes the whole selection along.
+priv fn State.row_drag(mut s: State, id: i64, ev: ui.DragEvent, g: Grid) {
+    if !s.search.query.is_empty() { return }
+    let from: u64 = 0
+    for i in 0..s.search.hits.len() { if s.search.hits[i] == id { from = i } }
+    let steps = std.f32.round(ev.dy / g.h).to_i64() * g.cols.to_i64() + (if g.cols > 1 { std.f32.round(ev.dx / g.w).to_i64() } else { 0 })
+    let to = std.num.clamp(from.to_i64() + steps, 0, s.search.hits.len().to_i64() - 1).to_u64()
+    match ev.kind {
+        .Start => {}
+        .Move => { if std.f32.abs(ev.dy) + (if g.cols > 1 { std.f32.abs(ev.dx) } else { 0.0 }) > 4.0 || (s.search.drag is .Some(d) && d.live) { s.search.drag = .Some(Drag { id, dy: ev.dy, to, live: true }) } }
+        .Cancel => { s.search.drag = .None }
+        .End => {
+            let was = s.search.drag
+            s.search.drag = .None
+            if !(was is .Some(d) && d.live) {
+                // A press without a drag is a click.
+                if s.search.selecting { s.pick(id) } else { s.open_hit(id) }
+                return
+            }
+            if to == from { return }
+            let ids: Vec<i64> = if s.search.picked.contains(id) { s.search.picked.clone() } else { [id] }
+            let target = s.search.hits[to]
+            if ids.contains(target) { return }
+            let order: Vec<i64> = []
+            for h in s.search.hits {
+                if h == target && to < from { for x in s.search.hits { if ids.contains(x) { order.push(x) } } }
+                if !ids.contains(h) { order.push(h) }
+                if h == target && to > from { for x in s.search.hits { if ids.contains(x) { order.push(x) } } }
+            }
+            let shown = s.notes[s.cur].id
+            let all = std.mem.take(mut s.notes)
+            let sorted: Vec<Note> = []
+            let k = order.len()
+            while k > 0 {
+                k -= 1
+                for i in 0..all.len() { if all[i].id == order[k] {
+                    sorted.push(std.Vec.swap_remove(mut all, i) ?? continue)
+                    break
+                } }
+            }
+            s.notes = move sorted
+            s.cur = s.index_of(shown) ?? 0
+            s.fx.push(.Order)
+            s.look_up()
+        }
+    }
+}
+
+/// Sends notes nobody changed for the chosen time to The Void. The one being read stays.
+pub fn State.sweep(mut s: State, now: bool) {
+    let limit = match s.prefs.delete_after_s() { .Some(x) => x, .None => if now { 604800 } else { return } }
+    let old: Vec<i64> = []
+    for i in 0..s.notes.len() { if i != s.cur && s.wall - s.notes[i].modified > limit { old.push(s.notes[i].id) } }
+    for id in old {
+        s.fx.push(.Banish { id })
+        if s.index_of(id) is .Some(i) { s.drop_note(i) }
+    }
+    if now { s.say(if old.len() == 1 { "1 note sent to The Void" } else { "${old.len()} notes sent to The Void" }) }
+}
+
+priv fn State.set(mut s: State, move x: Setting) {
+    match move x {
+        .Look(l) => { s.prefs.look = l }
+        .Theme { name, dark } => { if dark { s.prefs.theme_dark = name } else { s.prefs.theme_light = name } }
+        .Size(n) => { s.prefs.size = n }
+        .Double => { s.prefs.double = !s.prefs.double }
+        .Paper(n) => { s.prefs.paper = bloodnote.prefs.paper_at(n) }
+        .Ink(n) => { s.prefs.ink = n }
+        .Translucent => { s.prefs.translucent = !s.prefs.translucent }
+        .Opacity(n) => { s.prefs.opacity = n }
+        .StartNew => { s.prefs.start_new = !s.prefs.start_new }
+        .NewAfter(n) => { s.prefs.new_after = n }
+        .DeleteAfter(n) => { s.prefs.delete_after = n }
+        .EmptyAfter(n) => { s.prefs.empty_after = n }
+        .Count => { s.prefs.count = !s.prefs.count }
+        .RestorePin => { s.prefs.restore_pin = !s.prefs.restore_pin }
+        .HideUnfocused => { s.prefs.hide_unfocused = !s.prefs.hide_unfocused }
+        .AskDelete => { s.prefs.ask_delete = !s.prefs.ask_delete }
+        .KeywordsOn => { s.prefs.keywords_on = !s.prefs.keywords_on }
+        .Words { mode, text } => { s.prefs.set_words(mode, text) }
+        .CheckWord(w) => { s.prefs.check = w }
+        .Links => { s.prefs.links = !s.prefs.links }
+        .Shorten => { s.prefs.shorten = !s.prefs.shorten }
+        .Checkboxes => { s.prefs.checkboxes = !s.prefs.checkboxes }
+        .Bullets => { s.prefs.bullets = !s.prefs.bullets }
+        .Numbers => { s.prefs.numbers = !s.prefs.numbers }
+        .CopyBare => { s.prefs.copy_bare = !s.prefs.copy_bare }
+        .PasteSpaces => { s.prefs.paste.spaces = !s.prefs.paste.spaces }
+        .PasteNumbers => { s.prefs.paste.numbers = !s.prefs.paste.numbers }
+        .PasteBullets => { s.prefs.paste.bullets = !s.prefs.paste.bullets }
+        .PasteMarkdown => { s.prefs.paste.markdown = !s.prefs.paste.markdown }
+        .PasteEmpty => { s.prefs.paste.empty = !s.prefs.paste.empty }
+        .Record => {
+            s.recording = !s.recording
+            return
+        }
+        .Folder => {
+            s.fx.push(.Folder)
+            return
+        }
+        .Reload => {
+            s.fx.push(.Themes)
+            return
+        }
+        .Sweep => {
+            s.fx.push(.Confirm(.Sweep))
+            return
+        }
+    }
+    s.options = s.prefs.options()
+    s.rules += 1
+    s.fx.push(.Prefs)
+}

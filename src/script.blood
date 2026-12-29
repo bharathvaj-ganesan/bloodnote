@@ -1,0 +1,183 @@
+/// Plays input from a file, for tests and filming. The same events a person causes go through the
+/// same event loop, and nothing reaches other apps.
+///
+/// One step a line; `#` starts a comment:
+///   wait MS             type TEXT           paste TEXT          key cmd+shift+1
+///   click X Y [N] [cmd|cmd+shift|shift]     drag X Y X2 Y2 MS   move X Y
+///   swipe left|right    pull DX MS          scroll DY           size W H
+///   shot PATH           light | dark        quit
+/// `swipe right` is fingers moving right: the older note. `pull` drags the page and holds it.
+namespace bloodnote.script
+
+enum Act {
+    Wait(u64), Text(str), Paste(str), Key { code: i32, mods: u32 }, Mouse { kind: u32, x: f32, y: f32, mods: u32 }
+    Scroll { bits: u32, dx: f32, dy: f32 }, Shot(str), Size { w: f32, h: f32 }, Dark(bool), Quit
+}
+
+pub struct Script { steps: Vec<Act> = [], next: u64 = 0, due: u64 = 0 }
+
+priv fn number(s: str) -> f32 { (std.num.parse_f64(s) ?? 0.0).to_f32() }
+
+priv fn mods_of(s: str) -> u32 {
+    let m: u32 = 0
+    for p in s.split("+") { m = m | match p { "cmd" => 1, "shift" => 2, "opt" => 4, "ctrl" => 8, _ => 0 } }
+    m
+}
+
+priv fn code_of(s: str) -> Option<i32> {
+    .Some(match s {
+        "tab" => 9, "enter" => 13, "esc" => 27, "back" => 127, "space" => 32, "up" => 63232, "down" => 63233, "left" => 63234, "right" => 63235
+        "delete" => 63272, "home" => 63273, "end" => 63275, "pageup" => 63276, "pagedown" => 63277, "plus" => 43, "minus" => 45
+        _ => if s.len() == 1 { s.byte(0).to_i32() } else { return .None }
+    })
+}
+
+/// The steps of the script in `path`, or what is wrong with it.
+pub fn load(path: str) -> Result<Script, str> needs { std.sys.Fs } {
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => return .Err("can't read $path") }
+    parse(text)
+}
+
+pub fn parse(text: str) -> Result<Script, str> {
+    let out: Vec<Act> = []
+    let no: u64 = 0
+    for raw in text.split("\n") {
+        no += 1
+        let l = raw.trim()
+        if l.is_empty() || l.starts_with("#") { continue }
+        let cut = l.find(" ") ?? l.len()
+        let name = l[0..cut].clone()
+        let rest = if cut < l.len() { l[cut + 1..l.len()].clone() } else { "" }
+        let a = rest.split(" ")
+        match name {
+            "wait" => out.push(.Wait(std.num.parse_u64(rest) ?? 0))
+            "type" => {
+                let i: u64 = 0
+                while i < rest.len() {
+                    let j = i + 1
+                    while j < rest.len() && !rest.is_char_boundary(j) { j += 1 }
+                    if rest[i..j] == "\\" && j < rest.len() && rest.byte(j) == 'n' {
+                        out.push(.Key { code: 13, mods: 0 })
+                        j += 1
+                    } else { out.push(.Text(rest[i..j].clone())) }
+                    out.push(.Wait(28))
+                    i = j
+                }
+            }
+            "paste" => out.push(.Paste(rest.replace("\\n", "\n")))
+            "key" => {
+                let at: u64 = 0
+                for i in 0..rest.len() { if rest.byte(i) == '+' && i + 1 < rest.len() { at = i + 1 } }
+                let .Some(code) = code_of(rest[at..rest.len()]) else { return .Err("line $no: unknown key $rest") }
+                out.push(.Key { code, mods: mods_of(rest[0..at]) })
+                out.push(.Wait(30))
+            }
+            "move" => out.push(.Mouse { kind: 3, x: number(a[0]), y: number(a[a.len() - 1]), mods: 0 })
+            "click" => {
+                if a.len() < 2 { return .Err("line $no: click X Y") }
+                let n: u64 = 1
+                let mods: u32 = 0
+                for w in a.view_of()[2..a.len()] { n = std.num.max(std.num.parse_u64(w) ?? 1, n) }
+                for w in a.view_of()[2..a.len()] { mods = mods | mods_of(w) }
+                out.push(.Mouse { kind: 3, x: number(a[0]), y: number(a[1]), mods })
+                for _ in 0..n {
+                    out.push(.Mouse { kind: 4, x: number(a[0]), y: number(a[1]), mods })
+                    out.push(.Mouse { kind: 5, x: number(a[0]), y: number(a[1]), mods })
+                    out.push(.Wait(40))
+                }
+            }
+            "drag" => {
+                if a.len() < 5 { return .Err("line $no: drag X Y X2 Y2 MS") }
+                let (x, y, x2, y2) = (number(a[0]), number(a[1]), number(a[2]), number(a[3]))
+                let n = std.num.max((number(a[4]) / 16.0).to_u64(), 2)
+                out.push(.Mouse { kind: 4, x, y, mods: 0 })
+                for i in 1..=n {
+                    let t = i.to_f32() / n.to_f32()
+                    out.push(.Wait(16))
+                    out.push(.Mouse { kind: 3, x: x + (x2 - x) * t, y: y + (y2 - y) * t, mods: 0 })
+                }
+                out.push(.Wait(16))
+                out.push(.Mouse { kind: 5, x: x2, y: y2, mods: 0 })
+            }
+            "swipe" => {
+                let way: f32 = if rest == "left" { -1.0 } else { 1.0 }
+                out.push(.Scroll { bits: 257, dx: way * 2.0, dy: 0.0 })
+                for d in [6.0f32, 12.0, 18.0, 22.0, 24.0, 22.0, 18.0, 14.0] {
+                    out.push(.Wait(8))
+                    out.push(.Scroll { bits: 258, dx: way * d, dy: 0.0 })
+                }
+                out.push(.Wait(8))
+                out.push(.Scroll { bits: 260, dx: 0.0, dy: 0.0 })
+            }
+            "pull" => {
+                if a.len() < 2 { return .Err("line $no: pull DX MS") }
+                let n = std.num.max((number(a[1]) / 16.0).to_u64(), 1)
+                out.push(.Scroll { bits: 257, dx: 0.0, dy: 0.0 })
+                for _ in 0..n {
+                    out.push(.Wait(16))
+                    out.push(.Scroll { bits: 258, dx: number(a[0]) / n.to_f32(), dy: 0.0 })
+                }
+            }
+            "drop" => {
+                out.push(.Wait(120))
+                out.push(.Scroll { bits: 260, dx: 0.0, dy: 0.0 })
+            }
+            "scroll" => {
+                out.push(.Scroll { bits: 257, dx: 0.0, dy: 0.0 })
+                out.push(.Scroll { bits: 258, dx: 0.0, dy: number(rest) })
+                out.push(.Scroll { bits: 260, dx: 0.0, dy: 0.0 })
+            }
+            "size" => out.push(.Size { w: number(a[0]), h: number(a[a.len() - 1]) })
+            "shot" => out.push(.Shot(rest))
+            "light" => out.push(.Dark(false))
+            "dark" => out.push(.Dark(true))
+            "quit" => out.push(.Quit)
+            _ => return .Err("line $no: unknown step $name")
+        }
+    }
+    .Ok(Script { steps: move out })
+}
+
+/// Plays what is due. False when the script says to quit.
+pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodnote.app.Msg>, mut s: bloodnote.app.State, host: u64, live: bool, now: u64) -> bool
+    needs { ui.WindowHost, bloodnote.native.Mac } {
+    if c.due == 0 { c.due = now + 300_000_000 }
+    while c.next < c.steps.len() && now >= c.due {
+        let step = c.steps[c.next].clone()
+        c.next += 1
+        match step {
+            .Wait(ms) => { c.due = std.num.max(c.due, now - std.num.min(now, 40_000_000)) + ms * 1_000_000 }
+            .Text(t) => {
+                let one = std.text.decode_char(t, 0).c
+                if t == " " { key(host, 32, 0) } else { let _ = ui.WindowHost.post_event(host, 8, 0, 0, one.to_i64()) }
+            }
+            .Paste(t) => { bloodnote.app.tell(mut r, mut s, .Pasted { text: t.clone(), plain: false }) }
+            .Key { code, mods } => { key(host, code, mods) }
+            .Mouse { kind, x, y, mods } => { let _ = ui.WindowHost.post_event(host, kind.to_u64(), mods.to_u64(), (x * 16.0).to_i64(), (y * 16.0).to_i64()) }
+            .Scroll { bits, dx, dy } => {
+                if live && bits & 0xf0 == 0 {
+                    // The whole way a trackpad event takes, from AppKit's queue on.
+                    let phase: u64 = if bits & 1 != 0 { 1 } else if bits & 2 != 0 { 2 } else { 4 }
+                    bloodnote.native.Mac.fake_scroll(host, dx.to_f64(), dy.to_f64(), phase, 0)
+                } else { bloodnote.app.tell(mut r, mut s, .Scroll { bits, dx, dy }) }
+            }
+            .Shot(path) => {
+                if live { let _ = bloodnote.native.Mac.capture(host, path) } else { let _ = ui.WindowHost.screenshot(host, path) }
+            }
+            .Size { w, h } => {
+                if live {
+                    let f: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+                    let _ = bloodnote.native.Mac.frame(host, mut f)
+                    bloodnote.native.Mac.set_frame(host, f[0], f[1] + f[3] - h.to_f64(), w.to_f64(), h.to_f64(), 0)
+                } else { ui.WindowHost.set_logical_size(host, w.to_u32(), h.to_u32()) }
+            }
+            .Dark(on) => { bloodnote.app.tell(mut r, mut s, .Set(.Look(if on { .Dark } else { .Light }))) }
+            .Quit => return false
+        }
+        // One thing at a time, so each is drawn before the next.
+        if !(step is .Wait(_)) { return true }
+    }
+    true
+}
+
+priv fn key(host: u64, code: i32, mods: u32) needs { ui.WindowHost } { let _ = ui.WindowHost.post_event(host, 7, mods.to_u64(), code.to_i64(), 0) }

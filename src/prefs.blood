@@ -1,0 +1,190 @@
+/// What the person can change in Settings, and its one-line-per-setting text form.
+namespace bloodnote.prefs
+
+@derive(Copy, Eq, Show) pub enum Look { System, Light, Dark }
+@derive(Copy, Eq, Show) pub enum Paper { Blank, Lines, Dots, SmallGrid, LargeGrid }
+
+pub const SIZES: [str; 5] = ["XS", "S", "M", "L", "XL"]
+pub const NEW_AFTER: [str; 6] = ["Always", "3 mins", "30 mins", "1 hr", "1 day", "Never"]
+pub const DELETE_AFTER: [str; 5] = ["Today", "1 week", "1 month", "1 year", "Never"]
+pub const EMPTY_AFTER: [str; 4] = ["7 days", "30 days", "90 days", "Never"]
+pub const PAPERS: [str; 5] = ["Blank", "Lines", "Dots", "Small grid", "Large grid"]
+pub const INKS: [str; 3] = ["Subtle", "Clear", "Bold"]
+
+pub struct Prefs {
+    look: Look = .System
+    theme_dark: str = "Blood Dark"
+    theme_light: str = "Blood Light"
+    size: u64 = 2
+    double: bool = false
+    paper: Paper = .Blank
+    ink: u64 = 0
+    translucent: bool = false
+    /// How much of the card's colour lies over the material, in percent.
+    opacity: u64 = 60
+    start_new: bool = false
+    new_after: u64 = 5
+    delete_after: u64 = 4
+    empty_after: u64 = 3
+    count: bool = false
+    pinned: bool = false
+    restore_pin: bool = false
+    hide_unfocused: bool = false
+    ask_delete: bool = true
+    keywords_on: bool = true
+    words: Vec<bloodnote.analysis.Keyword> = bloodnote.analysis.default_keywords()
+    check: str = "/x"
+    links: bool = true
+    shorten: bool = true
+    checkboxes: bool = true
+    bullets: bool = true
+    numbers: bool = true
+    copy_bare: bool = true
+    paste: bloodnote.analysis.PasteRules = bloodnote.analysis.PasteRules {}
+    cards: bool = false
+    /// Carbon key code and modifier bits (1 Command, 2 Shift, 4 Option, 8 Control).
+    hot_key: u64 = 0
+    hot_mods: u64 = 4
+    hot_name: str = "A"
+    /// x, y, w, h in screen points, once the window has been somewhere.
+    frame: Option<[f64; 4]> = .None
+}
+
+/// Text size in points.
+pub fn Prefs.points(p: Prefs) -> f32 {
+    let base: f32 = match p.size { 0 => 11.0, 1 => 12.0, 2 => 13.0, 3 => 15.0, _ => 17.0 }
+    if p.double { base * 2.0 } else { base }
+}
+
+/// Seconds away after which coming back starts a new note.
+pub fn Prefs.new_after_s(p: Prefs) -> Option<i64> {
+    match p.new_after { 0 => .Some(0), 1 => .Some(180), 2 => .Some(1800), 3 => .Some(3600), 4 => .Some(86400), _ => .None }
+}
+
+pub fn Prefs.delete_after_s(p: Prefs) -> Option<i64> {
+    match p.delete_after { 0 => .Some(86400), 1 => .Some(604800), 2 => .Some(2592000), 3 => .Some(31536000), _ => .None }
+}
+
+pub fn Prefs.empty_after_s(p: Prefs) -> Option<i64> {
+    match p.empty_after { 0 => .Some(604800), 1 => .Some(2592000), 2 => .Some(7776000), _ => .None }
+}
+
+pub fn Prefs.options(p: Prefs) -> bloodnote.analysis.Options {
+    bloodnote.analysis.Options {
+        keywords: p.words.clone(), keywords_on: p.keywords_on, check: p.check.clone(), links: p.links, shorten: p.shorten
+        checkboxes: p.checkboxes, bullets: p.bullets, numbers: p.numbers
+    }
+}
+
+/// `list, todo` for the Settings field.
+pub fn Prefs.words_of(p: Prefs, m: bloodnote.analysis.Mode) -> str {
+    for k in p.words { if k.mode == m { return std.text.join(k.words, ", ") } }
+    ""
+}
+
+pub fn Prefs.set_words(mut p: Prefs, m: bloodnote.analysis.Mode, text: str) {
+    let words: Vec<str> = []
+    for w in text.split(",") {
+        let t = w.trim()
+        if !t.is_empty() { words.push(t) }
+    }
+    for i in 0..p.words.len() {
+        if p.words[i].mode == m {
+            p.words[i].words = move words
+            return
+        }
+    }
+}
+
+priv const MODES: [(str, bloodnote.analysis.Mode); 6] = [
+    ("list", .List), ("math", .Math), ("sum", .Sum), ("avg", .Average), ("count", .Count), ("code", .Code),
+]
+
+pub fn Prefs.encode(p: Prefs) -> str {
+    let out: Vec<str> = []
+    let look: u64 = match p.look { .System => 0, .Light => 1, .Dark => 2 }
+    out.push("look=$look")
+    out.push("theme_dark=${p.theme_dark}")
+    out.push("theme_light=${p.theme_light}")
+    out.push("paper=${paper_index(p.paper)}")
+    for (name, n) in [
+        ("size", p.size), ("ink", p.ink), ("opacity", p.opacity), ("new_after", p.new_after), ("delete_after", p.delete_after)
+        ("empty_after", p.empty_after), ("hot_key", p.hot_key), ("hot_mods", p.hot_mods)
+    ] { out.push("$name=$n") }
+    for (name, on) in [
+        ("double", p.double), ("translucent", p.translucent), ("start_new", p.start_new), ("count", p.count), ("pinned", p.pinned)
+        ("restore_pin", p.restore_pin), ("hide_unfocused", p.hide_unfocused), ("ask_delete", p.ask_delete), ("keywords_on", p.keywords_on)
+        ("links", p.links), ("shorten", p.shorten), ("checkboxes", p.checkboxes), ("bullets", p.bullets), ("numbers", p.numbers)
+        ("copy_bare", p.copy_bare), ("paste_spaces", p.paste.spaces), ("paste_numbers", p.paste.numbers), ("paste_bullets", p.paste.bullets)
+        ("paste_markdown", p.paste.markdown), ("paste_empty", p.paste.empty), ("cards", p.cards)
+    ] { out.push(if on { "$name=1" } else { "$name=0" }) }
+    out.push("check=${p.check}")
+    out.push("hot_name=${p.hot_name}")
+    for (name, m) in MODES { out.push("word_$name=${p.words_of(m)}") }
+    if p.frame is .Some(f) { out.push("frame=${f[0].to_i64()} ${f[1].to_i64()} ${f[2].to_i64()} ${f[3].to_i64()}") }
+    std.text.join(out, "\n")
+}
+
+pub fn paper_index(p: Paper) -> u64 { match p { .Blank => 0, .Lines => 1, .Dots => 2, .SmallGrid => 3, .LargeGrid => 4 } }
+pub fn paper_at(i: u64) -> Paper { match i { 1 => .Lines, 2 => .Dots, 3 => .SmallGrid, 4 => .LargeGrid, _ => .Blank } }
+
+/// Unknown names and unreadable values keep their defaults, so an older or newer file still loads.
+pub fn decode(s: str) -> Prefs {
+    let p = Prefs {}
+    for line in s.split("\n") {
+        let at = line.find("=") ?? continue
+        let name = line[0..at].clone()
+        let v = line[at + 1..line.len()].clone()
+        let on = v == "1"
+        let n = std.num.parse_u64(v) ?? 0
+        match name {
+            "look" => p.look = match n { 1 => .Light, 2 => .Dark, _ => .System }
+            "theme_dark" => p.theme_dark = v
+            "theme_light" => p.theme_light = v
+            "paper" => p.paper = paper_at(n)
+            "size" => p.size = std.num.min(n, 4)
+            "ink" => p.ink = std.num.min(n, 2)
+            "opacity" => p.opacity = std.num.min(n, 100)
+            "new_after" => p.new_after = std.num.min(n, 5)
+            "delete_after" => p.delete_after = std.num.min(n, 4)
+            "empty_after" => p.empty_after = std.num.min(n, 3)
+            "hot_key" => p.hot_key = n
+            "hot_mods" => p.hot_mods = n
+            "hot_name" => p.hot_name = v
+            "double" => p.double = on
+            "translucent" => p.translucent = on
+            "start_new" => p.start_new = on
+            "count" => p.count = on
+            "pinned" => p.pinned = on
+            "restore_pin" => p.restore_pin = on
+            "hide_unfocused" => p.hide_unfocused = on
+            "ask_delete" => p.ask_delete = on
+            "keywords_on" => p.keywords_on = on
+            "links" => p.links = on
+            "shorten" => p.shorten = on
+            "checkboxes" => p.checkboxes = on
+            "bullets" => p.bullets = on
+            "numbers" => p.numbers = on
+            "copy_bare" => p.copy_bare = on
+            "paste_spaces" => p.paste.spaces = on
+            "paste_numbers" => p.paste.numbers = on
+            "paste_bullets" => p.paste.bullets = on
+            "paste_markdown" => p.paste.markdown = on
+            "paste_empty" => p.paste.empty = on
+            "cards" => p.cards = on
+            "check" => p.check = v
+            "frame" => {
+                let f = v.split(" ")
+                if f.len() == 4 {
+                    let at: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+                    for i in 0..4u64 { at[i] = (std.num.parse_i64(f[i]) ?? 0).to_f64() }
+                    if at[2] >= 100.0 && at[3] >= 100.0 { p.frame = .Some(at) }
+                }
+            }
+            _ => {
+                for (w, m) in MODES { if name == "word_$w" { p.set_words(m, v) } }
+            }
+        }
+    }
+    p
+}

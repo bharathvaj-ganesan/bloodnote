@@ -1,75 +1,458 @@
+/// Bloodnote: opens the window, turns the event loop and does outside what `State.fx` asks for.
+///
+/// Flags, for tests and filming:
+///   --data-dir PATH   notes, settings and themes live there instead of Application Support
+///   --demo FILE       shows the notes in FILE (split by lines of `---`, front note last) and saves nothing
+///   --script FILE     plays input from FILE, see src/script.blood
+///   --headless        draws without opening a window
+///   --no-focus        opens the window without taking the keyboard from the app in front
 namespace bloodnote.app
-@derive(Copy, Eq) enum Win { Note }
-enum Msg { Tick, Wake, Hot, Log(str) }
-struct State { count: u64 = 0, host: u64 = 0, off: f32 = 0.0, up: bool = false, due: u64 = 0 }
 
-fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
-    sh.window_with(.Note, "Bloodnote", ui.app.WindowSpec { kind: .FloatingPanel { size: ui.app.Size.new(325.0, 372.0), min: .Some(ui.app.Size.new(200.0, 160.0)), focus: .Activating } })
-    if s.host != 0 { sh.every("t", std.time.millis(100), .Tick) }
+pub struct Flags {
+    data: Option<str> = .None
+    demo: Option<str> = .None
+    script: Option<str> = .None
+    headless: bool = false
+    quiet: bool = false
 }
-fn draw(id: Win, s: State, mut v: ui.View<Msg>) {
-    let sz = v.vp()
-    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.srgb(22, 11, 12, 1.0)) }) }) { mut v =>
-        let _ = v.paint_text("Budget for space college visits", ui.PaintText { at: ui.Rect.new(42.0 + s.off, 31.0, 300.0, 21.0), color: ui.Color.srgb(239, 227, 218, 1.0), font: ui.Font.sized(13.0, 16u8) })
-        let _ = v.paint_text("1,904.00", ui.PaintText { at: ui.Rect.new(42.0 + s.off, 52.0, 300.0, 21.0), color: ui.Color.srgb(255, 138, 92, 1.0), font: ui.Font.sized(13.0, 17u8) })
+
+/// `.None` with something to say when a flag isn't known or lacks its value.
+pub fn read_flags(args: [str]) -> Result<Flags, str> {
+    let f = Flags {}
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        i += 1
+        if a == "--headless" { f.headless = true } else if a == "--no-focus" { f.quiet = true } else if a == "--data-dir" || a == "--demo" || a == "--script" {
+            if i >= args.len() { return .Err("$a needs a path") }
+            let v: Option<str> = .Some(args[i].clone())
+            i += 1
+            if a == "--data-dir" { f.data = v } else if a == "--demo" { f.demo = v } else { f.script = v }
+        } else if a.starts_with("-psn_") {
+            // Old launchers add this.
+        } else { return .Err("unknown option $a") }
     }
-    v.on_input() { move e =>
-        match move e.kind {
-            .Text { text } => .Send(.Log("text $text"))
-            .Key { key, .. } => .Send(.Log("key"))
-            .Down { clicks, .. } => .Send(.Log("down ${e.x} ${e.y} $clicks"))
-            .Up { .. } => .Send(.Log("up"))
-            .Wheel { dx, dy, .. } => .Send(.Log("wheel $dx $dy"))
-            .Focus => .Send(.Log("focus"))
-            .Blur => .Send(.Log("blur"))
-            _ => .Pass
+    .Ok(f)
+}
+
+/// Demo notes, front note last.
+pub fn split_demo(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let cur: Vec<str> = []
+    let lines = text.split("\n")
+    if lines.len() > 1 && lines[lines.len() - 1].is_empty() { lines.truncate(lines.len() - 1) }
+    for l in lines {
+        if l == "---" {
+            out.push(std.text.join(cur, "\n"))
+            cur.clear()
+        } else { cur.push(l.clone()) }
+    }
+    out.push(std.text.join(cur, "\n"))
+    out
+}
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>, quiet: bool, script: bool) {
+    let theme: ui.tokens.Theme = if s.dark() { .Dark } else { .Light }
+    sh.window_with(.Note, "Bloodnote", ui.app.WindowSpec {
+        kind: .FloatingPanel {
+            size: ui.app.Size.new(s.w, s.h), min: .Some(ui.app.Size.new(220.0, 160.0))
+            focus: if quiet { .NoKey } else { .Activating }, visible: s.visible
+        }
+        theme
+    })
+    if s.settings {
+        sh.window_with(.Settings, "Bloodnote Settings", ui.app.WindowSpec {
+            kind: .Standard { initial_size: ui.app.Size.new(620.0, 560.0), min: .Some(ui.app.Size.new(560.0, 360.0)) }, theme
+        })
+        sh.on_close(.CloseSettings)
+    }
+    if script { sh.every("script", std.time.millis(8), .Wake) }
+    if s.slide.moving || s.slide.down { sh.every("frame", std.time.millis(8), .Frame) }
+    if s.now < s.chrome_until { sh.at("bars", s.chrome_until + 1_000_000, .Tidy) }
+    if s.now < s.toast_until { sh.at("toast", s.toast_until + 1_000_000, .Tidy) }
+    if s.focused && s.entered && s.visible && s.panel is .None && s.marked.is_empty() { sh.at("blink", s.blink_at, .Blink) }
+}
+
+/// Runs the app until it quits.
+pub fn main() -> u8 needs { std.sys.Host } {
+    let flags = match move read_flags(std.os.args()) {
+        .Ok(f) => f
+        .Err(why) => {
+            std.sys.Stdio.eprintln("bloodnote: $why")
+            return 2
         }
     }
-    v.key(ui.KeyIn.Hotkey { id: bloodnote.native.WAKE }, ui.Mods {}, .Wake)
-    v.key(ui.KeyIn.Hotkey { id: 1 }, ui.Mods {}, .Hot)
+    provide { ui.WindowHost, bloodnote.native.Mac } { run(flags) }
 }
-pub fn main() -> u8 needs { std.sys.Stdio } {
-    provide { ui.WindowHost, bloodnote.native.Mac } {
-        let r = ui.app.Runner.open<Win, Msg>()
-        defer r.close()
-        r.set_quit_policy(.Explicit)
-        r.font(16u8, "Menlo-Regular")
-        r.font(17u8, "Menlo-Bold")
-        let s = State {}
-        while r.next(mut s, shell, draw, { mut s, move msg, mut cmds =>
-            match move msg {
-                .Log(t) => std.sys.Stdio.eprintln("${s.count} $t")
-                .Hot => std.sys.Stdio.eprintln("HOT")
-                .Wake => {
-                    let b: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
-                    while bloodnote.native.Mac.next(mut b) == 1 {
-                        std.sys.Stdio.eprintln("${s.count} ev ${b[0]} ${b[1]} ${b[2]} ${b[3]}")
-                        if b[0] == 1.0 { s.off += b[2].to_f32() }
+
+priv fn home() -> str needs { std.sys.Env } { std.sys.Env.var("HOME") ?? "/tmp" }
+
+priv fn run(flags: Flags) -> u8 needs { std.sys.Host, ui.WindowHost, bloodnote.native.Mac } {
+    let dir = flags.data ?? std.path.join(home(), "Library/Application Support/Bloodnote")
+    let s = State { system_dark: bloodnote.native.Mac.system_dark() == 1, now: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns / 1_000_000_000 }
+    s.zone = try { std.sys.Clock.zone_offset(std.sys.Clock.wall())? } catch { _ => 0 }
+    let script = match flags.script {
+        .Some(path) => match move bloodnote.script.load(path) {
+            .Ok(x) => x
+            .Err(why) => {
+                std.sys.Stdio.eprintln("bloodnote: $why")
+                return 2
+            }
+        }
+        .None => bloodnote.script.Script {}
+    }
+    if flags.demo is .Some(path) {
+        let text = try { std.sys.Fs.read_text(path)? } catch { _ => {
+            std.sys.Stdio.eprintln("bloodnote: can't read $path")
+            return 2
+        } }
+        for body in move split_demo(text) {
+            s.notes.push(Note { id: s.next_id, doc: bloodnote.editor.Doc.new(body), created: s.wall, modified: s.wall })
+            s.next_id += 1
+        }
+        s.themes = bloodnote.theme.all(theme_dirs(dir))
+        let mem = try { bloodnote.store.Store.memory()? } catch { e => {
+            std.sys.Stdio.eprintln("bloodnote: ${e.why}")
+            return 1
+        } }
+        for i in 0..s.notes.len() { let _ = try mem.add_as(s.notes[i].id, s.notes[i].doc.text, s.wall) }
+        return turn(move s, move mem, dir, flags, move script)
+    }
+    let store = try { bloodnote.store.Store.open(dir)? } catch { e => {
+        std.sys.Stdio.eprintln("bloodnote: ${e.why}")
+        return 1
+    } }
+    s.themes = bloodnote.theme.all(theme_dirs(dir))
+    if store.setting("prefs") is .Some(p) { s.prefs = bloodnote.prefs.decode(p) }
+    let saved = try { store.notes(false)? } catch { _ => [] }
+    let void = try { store.notes(true)? } catch { _ => [] }
+    for n in saved {
+        s.next_id = std.num.max(s.next_id, n.id + 1)
+        s.notes.push(Note.of(n))
+    }
+    for n in void {
+        s.next_id = std.num.max(s.next_id, n.id + 1)
+        if s.prefs.empty_after_s() is .Some(limit) && s.wall - n.deleted > limit { s.fx.push(.Destroy { id: n.id }) }
+    }
+    s.sweep(false)
+    turn(move s, move store, dir, flags, move script)
+}
+
+/// Themes that came with the app, and the person's own.
+priv fn theme_dirs(dir: str) -> Vec<str> needs { bloodnote.native.Mac } {
+    let out: Vec<str> = []
+    let path: [u8; 1024] = [0; 1024]
+    let n = bloodnote.native.Mac.resources(mut path)
+    if n > 0 { out.push(std.path.join(std.text.from_utf8_slice(path[0..n]) ?? "", "themes")) }
+    out.push(std.path.join(dir, "themes"))
+    out
+}
+
+priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: Flags, move script: bloodnote.script.Script) -> u8
+    needs { std.sys.Host, ui.WindowHost, bloodnote.native.Mac } {
+    let live = !flags.headless
+    let r = if live { ui.app.Runner.open<Win, Msg>() } else { ui.app.Runner.open_headless<Win, Msg>() }
+    r.set_quit_policy(.Explicit)
+    for (face, name) in [(FACE, "Menlo-Regular"), (FACE_BOLD, "Menlo-Bold"), (FACE_ITALIC, "Menlo-Italic"), (FACE_BOTH, "Menlo-BoldItalic")] { r.font(face, name) }
+    s.pinned = s.prefs.pinned && s.prefs.restore_pin
+    if s.prefs.frame is .Some(f) && live {
+        s.w = f[2].to_f32()
+        s.h = f[3].to_f32()
+    }
+    s.start()
+    let quiet = flags.quiet
+    let playing = !script.steps.is_empty()
+    let host: u64 = 0
+    let ime = ui.ImeCursor.inactive()
+    let look = Look {}
+    let code: u8 = 0
+    let ending = false
+    while !ending && r.next(mut s, { s, mut sh => shell(s, mut sh, quiet, playing) }, draw, { mut s, move msg, mut cmds =>
+        s.now = std.perf.now_ns()
+        on(mut s, move msg)
+        if s.want_focus is .Some(id) {
+            cmds.focus(id)
+            s.want_focus = .None
+        }
+    }) {
+        s.now = std.perf.now_ns()
+        s.wall = std.sys.Clock.wall().ns / 1_000_000_000
+        if host == 0 {
+            host = r.window_handle(.Note)
+            if host == 0 {
+                std.sys.Stdio.eprintln("bloodnote: can't open a window")
+                code = 2
+                break
+            }
+            settle_in(mut s, host, live, quiet)
+            r.invalidate(.Note)
+        }
+        if r.quit_requested() { ending = true }
+        // What the shim saw: the trackpad, the menu bar and the system.
+        let ev: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+        while live && bloodnote.native.Mac.next(mut ev) == 1 {
+            let a = ev[1].to_i64()
+            match ev[0].to_u64() {
+                1 => tell(mut r, mut s, .Scroll { bits: a.to_u32(), dx: ev[2].to_f32(), dy: ev[3].to_f32() })
+                2 => {
+                    if a == QUIT { ending = true } else {
+                        let all = bloodnote.command.table()
+                        if a > 0 && a.to_u64() <= all.len() { tell(mut r, mut s, .Do(all[a.to_u64() - 1].command)) }
                     }
                 }
-                .Tick => {
-                    s.count += 1
-                    let h = s.host
-                    if s.count == 5 { bloodnote.native.Mac.fake_mouse(h, 1, 100.0, 40.0, 0, 1)
-                        bloodnote.native.Mac.fake_mouse(h, 3, 100.0, 40.0, 0, 1) }
-                    if s.count == 7 { bloodnote.native.Mac.fake_key(h, "a", 0, 0) }
-                    if s.count == 9 { bloodnote.native.Mac.fake_scroll(h, 12.0, 0.0, 1, 0) }
-                    if s.count == 10 { bloodnote.native.Mac.fake_scroll(h, 12.0, 0.0, 2, 0) }
-                    if s.count == 11 { bloodnote.native.Mac.fake_scroll(h, 0.0, 0.0, 4, 0) }
-                    if s.count == 13 { std.sys.Stdio.eprintln("cap ${bloodnote.native.Mac.capture(h, "/tmp/bn1.png")}") }
-                    if s.count == 14 { bloodnote.native.Mac.set_frame(h, 200.0, 300.0, 420.0, 300.0, 0) }
-                    if s.count == 16 { std.sys.Stdio.eprintln("cap ${bloodnote.native.Mac.capture(h, "/tmp/bn2.png")}") }
-                    if s.count == 18 { cmds.quit() }
-                }
-            }
-        }) {
-            if s.host == 0 {
-                s.host = r.window_handle(.Note)
-                let _ = bloodnote.native.Mac.attach(s.host)
-                let ok = ui.WindowHost.register_hotkey(s.host, 1, 0, 4)
-                std.sys.Stdio.eprintln("attached ${s.host} hotkey $ok")
+                3 => tell(mut r, mut s, .Dark(a == 1))
+                5 => tell(mut r, mut s, .Active(a == 1))
+                _ => {}
             }
         }
-        0
+        if r.window(.Note) is .Some(w) {
+            if w.w != s.w || w.h != s.h { tell(mut r, mut s, .Resized { w: w.w, h: w.h }) }
+            let key = w.focused || !live || (quiet && playing)
+            if key != s.focused { tell(mut r, mut s, .Focused(key)) }
+        }
+        if playing && !script.play(mut r, mut s, host, live, s.now) { ending = true }
+        measure(mut s, host)
+        while !s.fx.is_empty() {
+            let todo = std.mem.take(mut s.fx)
+            for f in move todo { do_one(move f, mut r, mut s, mut store, host, dir, live, mut ending) }
+        }
+        save(mut s, mut store)
+        outside(mut look, s, host, live)
+        let next = ime_at(s)
+        if next != ime {
+            ime = next
+            let one: [ui.ImeCursor; 1] = [next]
+            let _ = ui.WindowHost.set_ime_cursor(host, one)
+        }
     }
+    save(mut s, mut store)
+    let end = s.notes[s.cur].doc.caret
+    let _ = try store.save_caret(s.notes[s.cur].id, end)
+    let _ = try store.set("prefs", s.prefs.encode())
+    bloodnote.store.Store.close(move store)
+    r.close()
+    code
+}
+
+const QUIT: i64 = 900
+
+/// Sends `msg` through the app the way an event would.
+fn tell(mut r: ui.app.Runner<Win, Msg>, mut s: State, move msg: Msg) needs { ui.WindowHost } {
+    let _ = r.send(mut s, .Note, move msg) { mut s, move m, mut cmds =>
+        on(mut s, move m)
+        if s.want_focus is .Some(id) {
+            cmds.focus(id)
+            s.want_focus = .None
+        }
+    }
+    r.invalidate_all()
+}
+
+/// First turn with a window: makes it a note card, puts it where it was and builds the menus.
+priv fn settle_in(mut s: State, host: u64, live: bool, quiet: bool) needs { ui.WindowHost, bloodnote.native.Mac } {
+    let one = ui.WindowHost.measure_text(host, "0000000000", 100.0, FACE.to_u64(), "Menlo-Regular")
+    if one > 100.0 { s.advance = one / 1000.0 }
+    if !live { return }
+    let _ = bloodnote.native.Mac.attach(host)
+    if s.prefs.frame is .Some(f) { bloodnote.native.Mac.set_frame(host, f[0], f[1], f[2], f[3], 1) }
+    if s.pinned { bloodnote.native.Mac.set_pinned(host, 1) }
+    if !quiet { bloodnote.native.Mac.focus(host) }
+    hotkey(mut s, host)
+    menus()
+}
+
+priv fn hotkey(mut s: State, host: u64) needs { ui.WindowHost } {
+    let _ = ui.WindowHost.unregister_hotkey(host, 1)
+    if ui.WindowHost.register_hotkey(host, 1, s.prefs.hot_key, s.prefs.hot_mods) == 0 { s.say("Another app has the shortcut") }
+}
+
+priv fn menus() needs { bloodnote.native.Mac } {
+    let open = ""
+    let all = bloodnote.command.table()
+    for i in 0..all.len() {
+        let e = all[i]
+        if e.menu != open {
+            open = e.menu.clone()
+            bloodnote.native.Mac.menu_begin(open)
+            if open == "View" || open == "Window" { bloodnote.native.Mac.menu_clear() }
+        }
+        if e.line { bloodnote.native.Mac.menu_separator() }
+        bloodnote.native.Mac.menu_item(e.title, e.key, e.mods, i.to_i32() + 1, if e.command is .Settings { 0 } else { -1 })
+    }
+}
+
+/// Learns the widths of characters no layout has met before.
+priv fn measure(mut s: State, host: u64) needs { ui.WindowHost } {
+    let new = false
+    for i in std.num.max(s.cur, 1) - 1..std.num.min(s.cur + 2, s.notes.len()) {
+        for ch in move bloodnote.layout.unknown(s.notes[i].doc.text, s.widths) {
+            let w = ui.WindowHost.measure_text(host, ch, 100.0, FACE.to_u64(), "Menlo-Regular") / 100.0
+            s.widths.known.insert(ch, w)
+            new = true
+        }
+    }
+    if new { s.arrange_all() }
+}
+
+/// Writes every note whose text changed since the last turn.
+priv fn save(mut s: State, mut store: bloodnote.store.Store) needs { std.sys.Host } {
+    for i in 0..s.notes.len() {
+        if s.notes[i].doc.rev == s.notes[i].saved { continue }
+        s.notes[i].saved = s.notes[i].doc.rev
+        s.notes[i].modified = s.wall
+        try { store.save(s.notes[i].id, s.notes[i].doc.text, s.notes[i].doc.caret, s.wall)? } catch { e => {
+            std.sys.Stdio.eprintln("bloodnote: note not saved: ${e.why}")
+            s.say("Couldn't save, see Console")
+        } }
+    }
+}
+
+/// What the window looks like from outside, as last set.
+struct Look { cursor: Cursor = .Arrow, glass: bool = false, dark: bool = true, taking: bool = true, pinned: bool = false }
+
+priv fn outside(mut l: Look, s: State, host: u64, live: bool) needs { ui.WindowHost, bloodnote.native.Mac } {
+    if !live { return }
+    if l.cursor != s.cursor {
+        l.cursor = s.cursor
+        match s.cursor {
+            .Falling => bloodnote.native.Mac.cursor_diagonal(0)
+            .Rising => bloodnote.native.Mac.cursor_diagonal(1)
+            _ => {
+                let _ = ui.WindowHost.set_cursor(host, match s.cursor { .Text => 2, .Hand => 1, .Wide => 3, .Tall => 4, _ => 0 })
+            }
+        }
+    }
+    if l.glass != s.prefs.translucent || (s.prefs.translucent && l.dark != s.dark()) {
+        l.glass = s.prefs.translucent
+        l.dark = s.dark()
+        bloodnote.native.Mac.translucent(host, if l.glass { 1 } else { 0 }, if l.dark { 1 } else { 0 })
+    }
+    let taking = s.panel is .None | .Find
+    if l.taking != taking {
+        l.taking = taking
+        bloodnote.native.Mac.take_scroll(if taking { 1 } else { 0 })
+    }
+    if l.pinned != s.pinned {
+        l.pinned = s.pinned
+        for i in 0..bloodnote.command.table().len() { if bloodnote.command.table()[i].command is .Pin { bloodnote.native.Mac.menu_check(i.to_i32() + 1, if s.pinned { 1 } else { 0 }) } }
+    }
+}
+
+/// Where an input method should put its candidates.
+priv fn ime_at(s: State) -> ui.ImeCursor {
+    if !(s.panel is .None) || !s.entered || !s.focused || s.notes[s.cur].l.rows.is_empty() { return ui.ImeCursor.inactive() }
+    let n = s.notes[s.cur]
+    let row = n.l.row_of(n.doc.caret, n.doc.up)
+    ui.ImeCursor.at(ui.Rect.new(PAD_LEFT + n.l.x_of(row, n.doc.caret), TOP + n.l.rows[row].y - n.scroll, 1.5, n.l.rows[row].h), 0, 0)
+}
+
+priv fn read_clipboard(host: u64) -> Option<str> needs { ui.WindowHost } {
+    let buf = Vec.filled<u8>(1 << 20, 0)
+    let n = ui.WindowHost.clipboard_read(host, mut buf.items.slice_mut(0, 1 << 20))
+    if n == 0 { return .None }
+    let used = std.num.min(n, 1 << 20)
+    try { .Some(std.text.from_utf8_slice(buf.view_of()[0..used])?) } catch { _ => .None }
+}
+
+priv fn confirm(title: str, body: str, yes: str, quiet: bool) -> u64 needs { bloodnote.native.Mac } {
+    bloodnote.native.Mac.confirm(title, body, yes, if quiet { 1 } else { 0 })
+}
+
+priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, host: u64, dir: str, live: bool, mut ending: bool)
+    needs { std.sys.Host, ui.WindowHost, bloodnote.native.Mac } {
+    match move f {
+        .Open(url) => { if live { let _ = bloodnote.native.Mac.open_url(url) } }
+        .Copy(text) => { if live { let _ = ui.WindowHost.clipboard_write(host, text) } }
+        .Paste { plain } => { if live && read_clipboard(host) is .Some(t) { tell(mut r, mut s, .Pasted { text: t, plain }) } }
+        .Show => { if live { bloodnote.native.Mac.focus(host) } }
+        .Hide => { if live { bloodnote.native.Mac.yield_focus() } }
+        .Pin => { if live { bloodnote.native.Mac.set_pinned(host, if s.pinned { 1 } else { 0 }) } }
+        .Minimize => { if live { bloodnote.native.Mac.minimize(host) } }
+        .Grip => { if live { follow_pointer(mut s, host) } }
+        .Hotkey => { if live { hotkey(mut s, host) } }
+        .Folder => { if live { let _ = bloodnote.native.Mac.reveal(dir) } }
+        .Themes => {
+            s.themes = bloodnote.theme.all(theme_dirs(dir))
+            r.invalidate_all()
+        }
+        .Quit => { ending = true }
+        .Zoom => {}
+        .Confirm(what) => {
+            let (title, body, yes) = match what {
+                .Delete(_) => ("Delete this note?", "It goes to The Void. File > Recover Notes from The Void… brings it back.", "Delete")
+                .DeleteMany => ("Delete the selected notes?", "They go to The Void, where you can recover them.", "Delete")
+                .EmptyVoid => ("Empty The Void?", "Every note in it is gone for good.", "Empty")
+                .Destroy(_) => ("Destroy this note?", "It is gone for good.", "Destroy")
+                .Sweep => ("Delete old notes?", "Notes nobody changed for the chosen time go to The Void, where you can recover them.", "Delete")
+            }
+            // Without a window there is nobody to ask.
+            let answer = if live { confirm(title, body, yes, what is .Delete(_)) } else { 1 }
+            if answer & 1 == 1 {
+                if what is .EmptyVoid {
+                    let gone = try { store.notes(true)? } catch { _ => [] }
+                    for n in gone { let _ = try store.destroy(n.id) }
+                }
+                tell(mut r, mut s, .Confirmed { what, quiet: answer & 2 == 2 })
+            }
+        }
+        x => {
+            let bad = ""
+            try {
+                match move x {
+                    .Add { id, body } => { store.add_as(id, body, s.wall)? }
+                    .SaveCaret { id, caret } => { store.save_caret(id, caret)? }
+                    .Banish { id } => { store.banish(id, s.wall)? }
+                    .Restore { id } => { store.banish(id, 0)? }
+                    .Destroy { id } => { store.destroy(id)? }
+                    .Order => {
+                        let ids = [n.id for n in s.notes]
+                        store.reorder(ids.view_of())?
+                    }
+                    .Prefs => { store.set("prefs", s.prefs.encode())? }
+                    .LoadVoid => {
+                        let v = store.notes(true)?
+                        tell(mut r, mut s, .VoidLoaded(v))
+                    }
+                    _ => {}
+                }
+            } catch { e => { bad = e.why.clone() } }
+            if !bad.is_empty() { std.sys.Stdio.eprintln("bloodnote: $bad") }
+        }
+    }
+}
+
+/// Moves or resizes the window after the pointer, from where the press began.
+priv fn follow_pointer(mut s: State, host: u64) needs { bloodnote.native.Mac } {
+    let .Some(g) = s.grip else { return }
+    let p: [f64; 2] = [0.0, 0.0]
+    let _ = bloodnote.native.Mac.pointer(mut p)
+    if g.frame[2] == 0.0 {
+        let f: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+        let _ = bloodnote.native.Mac.frame(host, mut f)
+        s.grip = .Some(Grip { edge: g.edge, x: p[0], y: p[1], frame: f })
+        return
+    }
+    let (dx, dy) = (p[0] - g.x, p[1] - g.y)
+    let f = resized(g.frame, g.edge, dx, dy)
+    bloodnote.native.Mac.set_frame(host, f[0], f[1], f[2], f[3], 0)
+    s.prefs.frame = .Some(f)
+}
+
+/// `f` (origin at the bottom left) after its `edge` moved by `dx, dy`; edge 0 moves all of it.
+pub fn resized(f: [f64; 4], edge: u8, dx: f64, dy: f64) -> [f64; 4] {
+    let (x, y, w, h) = (f[0], f[1], f[2], f[3])
+    if edge == 0 { return [x + dx, y + dy, w, h] }
+    if edge & 1 != 0 {
+        let nw = std.num.max(w - dx, 220.0)
+        x += w - nw
+        w = nw
+    }
+    if edge & 2 != 0 { w = std.num.max(w + dx, 220.0) }
+    if edge & 4 != 0 { h = std.num.max(h + dy, 160.0) }
+    if edge & 8 != 0 {
+        let nh = std.num.max(h - dy, 160.0)
+        y += h - nh
+        h = nh
+    }
+    [x, y, w, h]
 }

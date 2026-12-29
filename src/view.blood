@@ -1,0 +1,647 @@
+/// Paints `State`. Nothing here decides anything: every pointer and key event goes back as a `Msg`.
+namespace bloodnote.app
+
+@derive(Copy, Eq, Show) pub enum Win { Note, Settings }
+
+pub const FACE: u8 = 16
+pub const FACE_BOLD: u8 = 17
+pub const FACE_ITALIC: u8 = 18
+pub const FACE_BOTH: u8 = 19
+
+priv fn mono(size: f32) -> ui.Font { ui.Font { size_pt: size, face: FACE, explicit_face: true } }
+
+priv fn face_of(flags: u8) -> u8 {
+    let bold = flags & bloodnote.layout.BOLD != 0
+    let italic = flags & bloodnote.layout.ITALIC != 0
+    if bold && italic { FACE_BOTH } else if bold { FACE_BOLD } else if italic { FACE_ITALIC } else { FACE }
+}
+
+priv fn box_at(x: f32, y: f32, w: f32, h: f32) -> ui.Rect { ui.Rect.new(x, y, std.num.max(w, 0.0), std.num.max(h, 0.0)) }
+
+pub fn draw(win: Win, s: State, mut v: ui.View<Msg>) {
+    match win { .Note => draw_note(s, mut v), .Settings => draw_settings(s, mut v) }
+}
+
+priv fn draw_note(s: State, mut v: ui.View<Msg>) {
+    let c = s.colors()
+    let alpha: f32 = if s.prefs.translucent { s.prefs.opacity.to_f32() / 100.0 } else { 1.0 }
+    let root = v.style(ui.Style { bg: .Some(c.card.with_alpha(alpha)), clip_children: true })
+    v.stack("root", ui.Box { h: .Fill, style: root }) { mut v =>
+        paint_paper(mut v, s, c)
+        let x = s.slide.x
+        if s.panel is .None | .Find {
+            paint_page(mut v, s, c, s.cur, x)
+            if x > 0.0 && s.cur > 0 { paint_page(mut v, s, c, s.cur - 1, x - s.w) }
+            if x < 0.0 && s.cur + 1 < s.notes.len() { paint_page(mut v, s, c, s.cur + 1, x + s.w) }
+            v.col("over", ui.Box { h: .Fill }) { mut v => paint_over(mut v, s, c, x) }
+            v.decorative()
+            if s.notes[s.cur].a.gutter.paste { paste_icon(mut v, s, c, x) }
+        }
+        if s.panel is .Search | .Void { panel(mut v, s, c) }
+        if s.panel is .Find { find_bar(mut v, s, c) }
+        if s.slash_open() { slash_menu(mut v, s, c) }
+        bars(mut v, s, c)
+        tip(mut v, s, c)
+        toast(mut v, s, c)
+    }
+    v.describe(0, s.notes[s.cur].doc.text)
+    v.on_input() { move e =>
+        let (x, y) = (e.x, e.y)
+        match move e.kind {
+            .Down { button, clicks } => .Send(.Down { x, y, clicks, mods: e.mods, right: !(button is .Left) })
+            .Move => .Send(if s.selecting || s.grip is .Some(_) { Msg.Drag { x, y } } else { Msg.Hover { x, y } })
+            .Up { .. } => .Send(.Up)
+            .Cancel => .Send(.Up)
+            .Leave => .Send(.Leave)
+            .Key { key, .. } => .Send(.Key { key, mods: e.mods })
+            .Text { text } => .Send(.Text(text))
+            .Composing { text, .. } => .Send(.Marked(text))
+            _ => .Pass
+        }
+    }
+    v.key(ui.KeyIn.Hotkey { id: bloodnote.native.WAKE }, ui.Mods {}, .Wake)
+    v.key(ui.KeyIn.Hotkey { id: 1 }, ui.Mods {}, .Do(.Toggle))
+}
+
+priv fn paint_paper(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    let ink: f32 = match s.prefs.ink { 0 => 0.055, 1 => 0.11, _ => 0.2 }
+    let color = c.text.with_alpha(ink)
+    let m = s.metrics()
+    let row = if s.notes[s.cur].a.mode is .List { m.list_row + m.list_gap } else { m.row }
+    let scroll = if s.panel is .None | .Find { s.notes[s.cur].scroll } else { 0.0 }
+    match s.prefs.paper {
+        .Blank => {}
+        .Lines => {
+            let y = TOP + (if s.notes[s.cur].a.mode is .List { row - m.list_gap * 0.5 } else { row + 1.0 }) - rest(scroll, row)
+            while y < s.h {
+                if y > TOP - 2.0 { paper_line(mut v, box_at(0.0, y, s.w, 1.0), color) }
+                y += row
+            }
+        }
+        .Dots => {
+            let y = TOP + 1.0 - rest(scroll, m.row)
+            while y < s.h {
+                let x: f32 = rest(PAD_LEFT, m.row)
+                while x < s.w {
+                    let _ = v.paint_rect(ui.PaintRect { at: box_at(x - 0.8, y - 0.8, 1.6, 1.6), fill: c.text.with_alpha(ink * 1.8), radius: 0.8 })
+                    x += m.row
+                }
+                y += m.row
+            }
+        }
+        .SmallGrid | .LargeGrid => {
+            let step = if s.prefs.paper is .SmallGrid { m.row * 0.5 } else { m.row }
+            let y = TOP + 1.0 - rest(scroll, step)
+            while y > 0.0 { y -= step }
+            while y < s.h {
+                paper_line(mut v, box_at(0.0, y, s.w, 0.5), color)
+                y += step
+            }
+            let x = rest(PAD_LEFT, step)
+            while x < s.w {
+                paper_line(mut v, box_at(x, 0.0, 0.5, s.h), color)
+                x += step
+            }
+        }
+    }
+}
+
+priv fn paper_line(mut v: ui.View<Msg>, at: ui.Rect, fill: ui.Color) { let _ = v.paint_rect(ui.PaintRect { at, fill }) }
+
+priv fn rest(x: f32, step: f32) -> f32 { x - std.f32.floor(x / step) * step }
+
+/// How far below its row's top a line of text sits, so it stands where the caret does.
+priv fn drop_of(s: State, a: bloodnote.analysis.Analysis) -> f32 { s.prefs.points() / 13.0 * (if a.mode is .List { 0.6 } else { 2.5 }) }
+
+priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: u64, dx: f32) {
+    let n = s.notes[i]
+    let m = s.metrics()
+    let left = PAD_LEFT + dx
+    let top = TOP - n.scroll
+    let drop = drop_of(s, n.a)
+    let k = m.size / 13.0
+    if i == s.cur && s.entered && n.doc.has_selection() {
+        let (lo, hi) = (n.doc.lo(), n.doc.hi())
+        for r in 0..n.l.rows.len() {
+            let w = n.l.rows[r]
+            if !w.real || w.hi < lo || w.lo > hi || (w.lo == hi && hi > lo && w.lo > lo) { continue }
+            if top + w.y > s.h || top + w.y + w.h < 0.0 { continue }
+            let from = if lo <= w.lo { 0.0 } else { n.l.x_of(r, lo) }
+            let to = if hi > w.hi || (hi == w.hi && !w.ends) { m.width } else { n.l.x_of(r, hi) }
+            let _ = v.paint_rect(ui.PaintRect { at: box_at(left + from, top + w.y, to - from, w.h + w.gap), fill: c.selection })
+        }
+    }
+    for h in s.find.hits {
+        if !(s.panel is .Find) || i != s.cur { break }
+        let r = n.l.row_of(h.0, false)
+        let w = n.l.rows[r]
+        let x = n.l.x_of(r, h.0)
+        let to = if h.1 > w.hi { m.width } else { n.l.x_of(r, h.1) }
+        let _ = v.paint_rect(ui.PaintRect { at: box_at(left + x, top + w.y + 1.0, to - x, w.h - 1.0), fill: c.accent.with_alpha(0.28), radius: 2.0 })
+    }
+    for mark in n.l.marks {
+        let w = n.l.rows[mark.row]
+        let y = top + w.y + w.h * 0.5 + drop
+        if y < -20.0 || y > s.h + 20.0 { continue }
+        let g = n.a.markers[mark.marker]
+        let x = left + w.x
+        match g.kind {
+            .Checkbox => {
+                let e = 12.0 * k
+                let at = box_at(x - 22.2 * k, y - e * 0.5, e, e)
+                let ink = if g.checked { c.accent.with_alpha(0.6) } else { c.text }
+                let _ = v.paint_rect(ui.PaintRect { at, fill: ui.Color.clear(), radius: 2.4 * k, border_w: 1.1, border_color: ink })
+            }
+            .Bullet => {
+                let e = 4.6 * k
+                let _ = v.paint_rect(ui.PaintRect { at: box_at(x - 16.0 * k, y - e * 0.5, e, e), fill: c.keyword, radius: e * 0.5 })
+            }
+            .Number => {
+                let font = ui.Font { align: .Right, ..mono(m.size) }
+                let _ = v.paint_text(g.label, ui.PaintText { at: box_at(x - 42.0 * k, top + w.y + drop, 34.0 * k, w.h), color: c.keyword, font })
+            }
+        }
+    }
+    for w in n.l.rows {
+        let y = top + w.y
+        if y > s.h || y + w.h < 0.0 { continue }
+        let from = w.first
+        while from < w.last {
+            let look = n.l.cells[from].look
+            let to = from + 1
+            while to < w.last && n.l.cells[to].look == look { to += 1 }
+            let a = n.l.cells[from]
+            let b = n.l.cells[to - 1]
+            let color = c.of(look.role)
+            let x = left + w.x + a.x
+            let wide = b.x + b.w - a.x
+            // Checked lines fade as in the reference: strike and text share one pale colour.
+            let ink = if look.role is .Dimmed { color.with_alpha(0.75) } else { color }
+            let _ = v.paint_text(n.l.shown[a.at..b.at + b.len], ui.PaintText {
+                at: box_at(x, y + drop, wide + 40.0, w.h), color: ink, font: ui.Font { size_pt: m.size * look.size, face: face_of(look.flags), explicit_face: true }
+            })
+            let base = y + drop + w.h * 0.5
+            if look.flags & bloodnote.layout.UNDERLINE != 0 { let _ = v.paint_rect(ui.PaintRect { at: box_at(x, base + 6.5 * k, wide, 1.0), fill: color }) }
+            if look.role is .Link {
+                let d = x
+                while d < x + wide {
+                    let _ = v.paint_rect(ui.PaintRect { at: box_at(d, base + 6.8 * k, std.num.min(2.0, x + wide - d), 0.8), fill: color.with_alpha(0.6) })
+                    d += 4.0
+                }
+            }
+            from = to
+        }
+    }
+    let far = s.furthest(i)
+    if far > 0.0 {
+        let whole = s.h + far
+        let h = s.h * s.h / whole
+        let _ = v.paint_rect(ui.PaintRect { at: box_at(dx + s.w - 4.0, (s.h - h) * n.scroll / far, 4.0, h), fill: c.selection, radius: 2.0 })
+    }
+    if n.a.gutter.timer is .Some(t) { paint_timer(mut v, s, c, t, dx) }
+    else if i == s.cur && s.timer is .Some(t) { paint_timer(mut v, s, c, t, dx) }
+}
+
+/// Stacked minutes and seconds over a line of dots, `progress` of them lit.
+priv fn paint_timer(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, t: bloodnote.analysis.Timer, dx: f32) {
+    let ink = if t.paused { c.dimmed.with_alpha(0.5) } else { c.dimmed }
+    let font = ui.Font { align: .Center, ..mono(9.0) }
+    let _ = v.paint_text(t.top, ui.PaintText { at: box_at(dx + 6.0, 32.0, 23.0, 14.0), color: ink, font })
+    let _ = v.paint_text(t.bottom, ui.PaintText { at: box_at(dx + 6.0, 42.5, 23.0, 14.0), color: ink, font })
+    let from: f32 = 66.0
+    let count = std.num.max((s.h - 46.0 - from) / 4.63, 0.0).to_u64()
+    let lit = std.f32.round(count.to_f32() * ui.clamp01(t.progress)).to_u64()
+    for i in 0..count {
+        let fill = if i < lit { c.keyword } else { c.dimmed.with_alpha(0.32) }
+        let _ = v.paint_rect(ui.PaintRect { at: box_at(dx + 16.2, from + i.to_f32() * 4.63, 2.7, 2.7), fill, radius: 1.35 })
+    }
+}
+
+priv fn paste_icon(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, dx: f32) {
+    place(mut v, "paste", dx + 13.0, TOP + 4.0) { mut v => icon(mut v, "i", "doc.on.clipboard.fill", 13.0, c.keyword) }
+}
+
+/// What lies over the text: strikes, check marks and the caret.
+priv fn paint_over(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, dx: f32) {
+    let n = s.notes[s.cur]
+    let m = s.metrics()
+    let k = m.size / 13.0
+    let drop = drop_of(s, n.a)
+    let top = TOP - n.scroll
+    let left = PAD_LEFT + dx
+    for w in n.l.rows {
+        let y = top + w.y
+        if y > s.h || y + w.h < 0.0 { continue }
+        let from = w.first
+        while from < w.last {
+            let on = n.l.cells[from].look.flags & bloodnote.layout.STRIKE != 0
+            let to = from + 1
+            while to < w.last && (n.l.cells[to].look.flags & bloodnote.layout.STRIKE != 0) == on { to += 1 }
+            if on {
+                let a = n.l.cells[from]
+                let b = n.l.cells[to - 1]
+                let color = if a.look.role is .Dimmed { c.dimmed.with_alpha(0.75) } else { c.of(a.look.role) }
+                let _ = v.paint_rect(ui.PaintRect { at: box_at(left + w.x + a.x, y + drop + w.h * 0.5 + 0.5, b.x + b.w - a.x, 1.0), fill: color })
+            }
+            from = to
+        }
+    }
+    for mark in n.l.marks {
+        let g = n.a.markers[mark.marker]
+        if !(g.kind is .Checkbox) || !g.checked { continue }
+        let w = n.l.rows[mark.row]
+        let y = top + w.y + w.h * 0.5 + drop
+        let font = ui.Font { size_pt: 9.0 * k, face: 2, explicit_face: true, align: .Center }
+        let _ = v.paint_text("✓", ui.PaintText { at: box_at(left + w.x - 22.2 * k, y - 7.0 * k, 12.0 * k, 14.0 * k), color: c.accent.with_alpha(0.8), font })
+    }
+    let caret = s.entered && s.focused && s.blink_on && !n.doc.has_selection() && s.slide.x == 0.0 && !n.l.rows.is_empty()
+    if caret || (!s.marked.is_empty() && !n.l.rows.is_empty()) {
+        let row = n.l.row_of(n.doc.caret, n.doc.up)
+        let w = n.l.rows[row]
+        let x = left + n.l.x_of(row, n.doc.caret)
+        let y = top + w.y + drop + w.h * 0.5 - 8.5 * k
+        if s.marked.is_empty() { let _ = v.paint_rect(ui.PaintRect { at: box_at(x - 0.5, y, 1.5, 17.0 * k), fill: c.caret }) }
+        else {
+            // Text an input method is still composing, over the note until it is committed.
+            let wide: f32 = 0.0
+            for ch in s.marked.chars() { wide += if ch < 128 { m.advance } else { m.advance * 1.67 } }
+            let _ = v.paint_rect(ui.PaintRect { at: box_at(x, y, wide, 17.0 * k), fill: c.card })
+            let _ = v.paint_text(s.marked, ui.PaintText { at: box_at(x, top + w.y + drop, wide + 60.0, w.h), color: c.text, font: mono(m.size) })
+            let _ = v.paint_rect(ui.PaintRect { at: box_at(x, y + 16.0 * k, wide, 1.0), fill: c.caret })
+        }
+    }
+}
+
+/// Puts `body` at a fixed point of the window.
+priv fn place(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Hug, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) { mut v => body(mut v) }
+}
+
+priv fn icon(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, color: ui.Color) {
+    v.system_symbol(key, symbol, size + 5.0, size, 0, .Color { color })
+}
+
+priv fn icon_button(mut v: ui.View<Msg>, key: str, symbol: str, label: str, c: bloodnote.theme.Colors, on: bool, move msg: Msg) {
+    let st = v.style(ui.Style { radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(c.text.with_alpha(0.09)), pressed_bg: .Some(c.text.with_alpha(0.16)) })
+    v.row(key, ui.Box { w: .Fixed { pt: 23.0 }, h: .Fixed { pt: 21.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
+        icon(mut v, "i", symbol, 11.5, if on { c.keyword } else { c.dimmed })
+    }
+    v.on_click(move msg)
+    v.describe_click_label(label)
+}
+
+priv fn light(mut v: ui.View<Msg>, key: str, color: ui.Color, label: str, move msg: Msg) {
+    let st = v.style(ui.Style { radius: 4.5, bg: .Some(color), hover_bg: .Some(color.with_alpha(0.75)) })
+    v.row(key, ui.Box { w: .Fixed { pt: 9.0 }, h: .Fixed { pt: 9.0 }, style: st }) { mut _v => }
+    v.on_click(move msg)
+    v.describe_click_label(label)
+}
+
+/// The two bars that fade in while the pointer moves over the note.
+priv fn bars(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    let on = s.over_bar || s.now < s.chrome_until
+    let shown: f32 = if on { 1.0 } else { 0.0 }
+    let fade = v.style(ui.Style { opacity: shown, transition: .Curve(motion.SETTLE.enter) })
+    v.row("top", ui.Box { h: .Fixed { pt: TOP_BAR }, align: .Center, gap: 5.0, pad: ui.Insets { left: 9.0, top: 3.0, right: 8.0, bottom: 0.0 }, style: fade }) { mut v =>
+        if on {
+            v.row("lights", ui.Box { w: .Hug, gap: 5.5, align: .Center, pad: ui.Insets.xy(2.0, 0.0) }) { mut v =>
+                light(mut v, "close", ui.Color.from_rgb(0xFF5F57, 1.0), "Close", .Do(.Close))
+                light(mut v, "min", ui.Color.from_rgb(0xFEBC2E, 1.0), "Minimize", .Do(.Minimize))
+                light(mut v, "hide", ui.Color.from_rgb(0x28C840, 1.0), "Hide", .Do(.Toggle))
+            }
+            icon_button(mut v, "settings", "slider.horizontal.3", "Settings", c, false, .Do(.Settings))
+            icon_button(mut v, "search", "magnifyingglass", "Search notes", c, s.panel is .Search, .Do(.Search))
+            v.space()
+            icon_button(mut v, "new", "square.and.pencil", "New note", c, false, .Do(.New))
+            icon_button(mut v, "pin", if s.pinned { "pin.fill" } else { "pin" }, "Pin to top", c, s.pinned, .Do(.Pin))
+        }
+    }
+    if s.panel is .Search | .Void | .Find { return }
+    v.col("low", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        let bar = v.style(ui.Style { opacity: shown, transition: .Curve(motion.SETTLE.enter), bg: .Some(ui.Color.over_srgb(c.card, c.accent, 0.10)) })
+        v.row("bar", ui.Box { h: .Fixed { pt: BOTTOM_BAR }, align: .Center, gap: 5.0, pad: ui.Insets.xy(10.0, 0.0), style: bar }) { mut v =>
+            if on {
+                icon_button(mut v, "delete", "trash", "Delete note", c, false, .Do(.Delete))
+                v.row("when", ui.Box { justify: .Center, align: .Center }) { mut v =>
+                    let n = s.notes[s.cur]
+                    let date = day(n.created, s.zone)
+                    let st = v.style(ui.Style { font: ui.Font.sized(11.0, 0), color: .Some(c.dimmed) })
+                    v.text("date", if s.prefs.count { "$date  ·  ${s.notes.len() - s.cur} of ${s.notes.len()}" } else { date }, st)
+                }
+                icon_button(mut v, "older", "chevron.left", "Previous note", c, false, .Do(.Previous))
+                icon_button(mut v, "newer", "chevron.right", "Next note", c, false, .Do(.Next))
+                icon_button(mut v, "front", "chevron.right.to.line", "Jump to front", c, false, .Do(.Front))
+                icon_button(mut v, "copy", "doc.on.doc", "Copy note", c, false, .CopyNote)
+            }
+        }
+    }
+}
+
+/// `Apr 19, 2025` in the person's own time zone.
+pub fn day(wall: i64, zone: i64) -> str {
+    let d = std.time.civil_from_days(std.num.max(wall + zone, 0) / 86400)
+    let names: [str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let iso = std.time.format_date(d)
+    let parts = iso.split("-")
+    let month = std.num.parse_u64(parts[1]) ?? 1
+    let dd = std.num.parse_u64(parts[2]) ?? 1
+    "${names[month - 1]} $dd, ${parts[0]}"
+}
+
+priv fn toast(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    let on = s.now < s.toast_until
+    if s.toast.is_empty() { return }
+    v.col("toast", ui.Box { h: .Fill, justify: .End, align: .Center, pad: ui.Insets {
+        left: 0.0, top: 0.0, right: 0.0, bottom:
+        if s.now < s.chrome_until { BOTTOM_BAR + 8.0 } else { 19.0 }
+    } }) { mut v =>
+        let st = v.style(ui.Style {
+            bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.86)), radius: 9.5, opacity: if on { 1.0 } else { 0.0 }
+            transition: .Curve(motion.SETTLE.enter), pad: ui.Insets.xy(10.0, 3.5)
+        })
+        v.row("pill", ui.Box { w: .Hug, style: st }) { mut v =>
+            let ink = v.style(ui.Style { font: mono(9.6), color: .Some(c.card) })
+            v.text("text", s.toast, ink)
+        }
+    }
+}
+
+/// The whole address of a short link, while the pointer or the caret is on it.
+priv fn tip(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    if !(s.panel is .None) || s.slide.x != 0.0 { return }
+    let n = s.notes[s.cur]
+    let link = match s.hover_link {
+        .Some(l) => l
+        .None => if s.entered && s.focused && !n.doc.has_selection() { bloodnote.analysis.link_at(n.doc.text, n.doc.caret) ?? return } else { return }
+    }
+    if link.1 > n.doc.text.len() { return }
+    let short = false
+    for k in n.a.shrinks { if k.lo == link.0 { short = true } }
+    v.col("tip", ui.Box { h: .Fill, justify: .End, align: .Center, pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 34.0 } }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.55)), radius: 5.0, pad: ui.Insets.xy(8.0, 5.0) })
+        v.col("box", ui.Box {
+            w: .Hug, max_w:
+            s.w - 28.0, align: .Center, gap: 1.0, style: st
+        }) { mut v =>
+            let ink = v.style(ui.Style { font: ui.Font { align: .Center, ..mono(8.6) }, color: .Some(c.card) })
+            v.text("url", n.doc.text[link.0..link.1], ink)
+            v.text("how", if short { "⌘+Click to open | ⌘⇧+Click to expand." } else { "⌘+Click to open | ⌘⇧+Click to shorten." }, ink)
+        }
+    }
+}
+
+priv fn slash_menu(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    let n = s.notes[s.cur]
+    if n.l.rows.is_empty() { return }
+    let w = n.l.rows[n.l.row_of(n.doc.caret, false)]
+    let tall = s.prefs.words.len().to_f32() * 22.0 + 10.0
+    let below = TOP + w.y - n.scroll + w.h + 6.0
+    let y = if below + tall > s.h - 6.0 { std.num.max(TOP + w.y - n.scroll - tall - 2.0, 6.0) } else { below }
+    place(mut v, "slash", PAD_LEFT - 6.0, y) { mut v =>
+        let st = v.style(ui.Style {
+            bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.06)), radius: 7.0, border_w: 1.0, border: .Some(c.text.with_alpha(0.12)), pad: ui.Insets.all(5.0)
+            shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.25
+        })
+        v.col("menu", ui.Box { w: .Fixed { pt: std.num.min(s.w - PAD_LEFT - 12.0, 250.0) }, style: st }) { mut v =>
+            for i in 0..s.prefs.words.len() {
+                let on = i == s.slash_at
+                let row = v.style(ui.Style { bg: .Some(if on { c.selection } else { ui.Color.clear() }), hover_bg: .Some(c.selection), radius: 4.0 })
+                v.row_ix(i, ui.Box { h: .Fixed { pt: 22.0 }, align: .Center, gap: 9.0, pad: ui.Insets.xy(7.0, 0.0), style: row }) { mut v =>
+                    let k = s.prefs.words[i]
+                    v.text("n", "${i + 1}", v.style(ui.Style { font: mono(10.0), color: .Some(c.dimmed) }))
+                    v.text("w", if k.words.is_empty() { "" } else { k.words[0] }, v.style(ui.Style { font: mono(12.0), color: .Some(c.keyword) }))
+                    v.text("d", bloodnote.analysis.describe(k.mode), v.style(ui.Style { font: ui.Font.sized(10.5, 0), color: .Some(c.dimmed) }))
+                }
+                v.on_click(.Slash(i))
+            }
+        }
+    }
+}
+
+priv fn small_field(c: bloodnote.theme.Colors) -> ui.Style {
+    ui.Style { font: mono(12.0), color: .Some(c.text), caret_ink: .Some(c.caret), bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.07)), radius: 6.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 0.0 }
+}
+
+priv fn chip(mut v: ui.View<Msg>, key: str, label: str, on: bool, c: bloodnote.theme.Colors, move msg: Msg) {
+    let st = v.style(ui.Style {
+        font: ui.Font.sized(11.0, 1), radius: 5.0, pad: ui.Insets.xy(8.0, 3.5), color: .Some(if on { c.card } else { c.text })
+        bg: .Some(if on { c.keyword } else { c.text.with_alpha(0.08) }), hover_bg: .Some(if on { c.keyword } else { c.text.with_alpha(0.15) })
+    })
+    v.button_box(key, label, .Hug, .Fixed { pt: 22.0 }, st, move msg)
+}
+
+priv fn find_bar(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    v.col("find", ui.Box { h: .Fill, justify: .End }) { mut v =>
+        let st = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(c.card, c.accent, 0.10)), pad: ui.Insets.xy(10.0, 8.0) })
+        v.col("line", ui.Box { gap: 6.0, style: st }) { mut v =>
+            let look = v.style(small_field(c))
+            v.field("query", "Find", s.find.query, ui.FieldSpec { h: .Fixed { pt: 25.0 }, style: look }) { move q => .FindText(q) }
+            keys_of(mut v)
+            v.field("with", "Replace with", s.find.with, ui.FieldSpec { h: .Fixed { pt: 25.0 }, style: look }) { move q => .WithText(q) }
+            keys_of(mut v)
+            v.row("how", ui.Box { gap: 5.0, align: .Center }) { mut v =>
+                chip(mut v, "case", "Aa", !s.find.any_case, c, .FindCase)
+                let (name, next) = match s.find.how {
+                    .Contains => ("Contains", FindHow.Word), .Word => ("Matches word", FindHow.Starts), .Starts => ("Starts with", FindHow.Ends)
+                    .Ends => ("Ends with", FindHow.Regex), .Regex => ("Regex", FindHow.Contains)
+                }
+                chip(mut v, "mode", name, false, c, .FindHow(next))
+                v.space()
+                let count = if s.find.bad { "not a regex" } else if s.find.query.is_empty() { "" } else if s.find.hits.is_empty() { "none" } else { "${s.find.at + 1} of ${s.find.hits.len()}" }
+                v.text("count", count, v.style(ui.Style { font: ui.Font.sized(10.5, 0), color: .Some(c.dimmed) }))
+                chip(mut v, "one", "Replace", false, c, .Replace { all: false })
+                chip(mut v, "all", "All", false, c, .Replace { all: true })
+            }
+        }
+    }
+}
+
+priv fn keys_of(mut v: ui.View<Msg>) {
+    for shift in [false, true] {
+        let m = ui.Mods { shift }
+        v.on_key(.Enter, m, .FindKey(.Enter, m))
+    }
+    v.on_key(.Tab, ui.Mods {}, .FindKey(.Tab, ui.Mods {}))
+    v.on_key(.Escape, ui.Mods {}, .FindKey(.Escape, ui.Mods {}))
+}
+
+/// First line with something in it, and the text after it on one line.
+priv fn summary(text: str) -> (str, str) {
+    let title = ""
+    let more = ""
+    for l in text.split("\n") {
+        let t = l.trim()
+        if t.is_empty() { continue }
+        if title.is_empty() { title = t } else if more.len() < 120 {
+            if !more.is_empty() { more.push("  ") }
+            more.push(t)
+        }
+    }
+    (title, more)
+}
+
+/// `s` cut to `n` characters.
+priv fn cut(s: str, n: u64) -> str {
+    let i: u64 = 0
+    let at: u64 = 0
+    for ch in s.chars() {
+        if i == n { return "${s[0..at]}…" }
+        at += if ch < 0x80 { 1 } else if ch < 0x800 { 2 } else if ch < 0x10000 { 3 } else { 4 }
+        i += 1
+    }
+    s.clone()
+}
+
+priv fn panel(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    v.col("panel", ui.Box { h: .Fill, pad: ui.Insets { left: 12.0, top: TOP_BAR + 3.0, right: 12.0, bottom: 0.0 }, gap: 8.0 }) { mut v =>
+        if s.panel is .Void {
+            void_panel(mut v, s, c)
+        } else {
+            let look = v.style(small_field(c))
+            v.field("query", "Search notes", s.search.query, ui.FieldSpec { h: .Fixed { pt: 28.0 }, style: look }) { move q => .Query(q) }
+            for k in [ui.KeyIn.Up, ui.KeyIn.Down, ui.KeyIn.Enter, ui.KeyIn.Escape] { v.on_key(k, ui.Mods {}, .HitKey(k, ui.Mods {})) }
+            v.on_key(.Enter, ui.Mods { shift: true }, .HitKey(.Enter, ui.Mods { shift: true }))
+            // While a row is dragged the list is shown as it would become.
+            let order = s.search.hits.clone()
+            if s.search.drag is .Some(d) && d.live {
+                let rest = [x for x in order if x != d.id]
+                order.clear()
+                for i in 0..rest.len() + 1 {
+                    if i == std.num.min(d.to, rest.len()) { order.push(d.id) }
+                    if i < rest.len() { order.push(rest[i]) }
+                }
+            }
+            if order.is_empty() {
+                v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center, gap: 10.0 }) { mut v =>
+                    v.text("t", "Nothing found", v.style(ui.Style { font: mono(12.0), color: .Some(c.dimmed) }))
+                    chip(mut v, "make", "New note from this", false, c, .HitKey(.Enter, ui.Mods {}))
+                }
+            } else {
+                v.scroll("list", ui.Box { h: .Fill, gap: 3.0 }) { mut v =>
+                    if s.prefs.cards { cards(mut v, s, c, order) } else { for id in order { hit_row(mut v, s, c, id) } }
+                }
+            }
+            search_bar(mut v, s, c)
+        }
+    }
+}
+
+priv fn note_of(s: State, id: i64) -> Option<u64> {
+    for i in 0..s.notes.len() { if s.notes[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// A title, its keyword coloured.
+priv fn headline(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, text: str, size: f32, room: u64) {
+    let plain = bloodnote.analysis.mode_of(text, s.options) is .Plain
+    let (title, _) = summary(text)
+    v.text("title", if title.is_empty() { "Empty note" } else { cut(title, room) }, v.style(ui.Style { font: mono(size), color: .Some(if title.is_empty() { c.dimmed } else if plain { c.text } else { c.keyword }) }))
+}
+
+priv fn hit_row(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, id: i64) {
+    let .Some(i) = note_of(s, id) else { return }
+    let n = s.notes[i]
+    let on = s.search.at < s.search.hits.len() && s.search.hits[s.search.at] == id
+    let held = s.search.drag is .Some(d) && d.live && d.id == id
+    let bg = if held { ui.Color.over_srgb(c.card, c.accent, 0.35) } else if on { c.selection } else { ui.Color.clear() }
+    let st = v.style(ui.Style {
+        radius: 7.0, bg: .Some(bg), hover_bg: .Some(if on || held { bg } else { c.text.with_alpha(0.06) }), animate:
+        s.search.drag is .Some(_)
+    })
+    let room = std.num.max((s.w - 24.0 - 78.0) / (12.0 * 0.602), 8.0).to_u64()
+    v.row_ix(id.to_u64(), ui.Box { h: .Fixed { pt: 43.0 }, align: .Center, gap: 7.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
+        if s.search.selecting { icon(mut v, "tick", if s.search.picked.contains(id) { "checkmark.square.fill" } else { "square" }, 12.0, c.keyword) }
+        v.col("text", ui.Box { gap: 2.0 }) { mut v =>
+            headline(mut v, s, c, n.doc.text, 12.0, room)
+            let (_, more) = summary(n.doc.text)
+            v.text("more", cut("${day(n.modified, s.zone)}  $more", room * 6 / 5), v.style(ui.Style { font: mono(9.6), color: .Some(c.dimmed) }))
+        }
+        icon_button(mut v, "up", "arrow.up", "Move to front", c, false, .PromoteHit(id))
+        icon_button(mut v, "gone", "xmark", "Delete note", c, false, .DeleteHit(id))
+    }
+    v.on_drag() { ev => .Some(.RowDrag { id, ev, grid: Grid { h: 46.0 } }) }
+}
+
+/// Miniatures, as many side by side as fit.
+priv fn cards(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, order: Vec<i64>) {
+    let cols = std.num.max((s.w / 150.0).to_u64(), 2)
+    let w = (s.w - 24.0 - (cols - 1).to_f32() * 8.0) / cols.to_f32()
+    let at: u64 = 0
+    while at < order.len() {
+        v.row_at("cards", at, ui.Box { gap: 8.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 5.0 } }) { mut v =>
+            for k in at..std.num.min(at + cols, order.len()) { card(mut v, s, c, order[k], w, cols) }
+        }
+        at += cols
+    }
+}
+
+priv fn card(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, id: i64, w: f32, cols: u64) {
+    let .Some(i) = note_of(s, id) else { return }
+    let on = s.search.at < s.search.hits.len() && s.search.hits[s.search.at] == id
+    let held = s.search.drag is .Some(d) && d.live && d.id == id
+    let st = v.style(ui.Style {
+        radius: 7.0, bg: .Some(if held { ui.Color.over_srgb(c.card, c.accent, 0.35) } else { ui.Color.over_srgb(c.card, c.text, 0.05) }), clip_children: true
+        border_w: 1.0, border: .Some(if on { c.keyword } else { c.text.with_alpha(0.10) }), pad: ui.Insets.all(8.0)
+    })
+    v.col_ix(id.to_u64(), ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 118.0 }, gap: 1.0, style: st }) { mut v =>
+        let room = std.num.max((w - 16.0) / (7.6 * 0.602), 6.0).to_u64()
+        let lines = s.notes[i].doc.text.split("\n")
+        let plain = bloodnote.analysis.mode_of(s.notes[i].doc.text, s.options) is .Plain
+        for k in 0..std.num.min(lines.len(), 8) {
+            v.item_styled(k, if lines[k].is_empty() { " " } else { cut(lines[k], room) }, v.style(ui.Style { font: mono(7.6), color: .Some(if k == 0 && !plain { c.keyword } else { c.text }) }))
+        }
+        v.col("end", ui.Box { h: .Fill, justify: .End }) { mut v =>
+            v.row("do", ui.Box { align: .Center }) { mut v =>
+                if s.search.selecting { icon(mut v, "tick", if s.search.picked.contains(id) { "checkmark.square.fill" } else { "square" }, 11.0, c.keyword) }
+                v.space()
+                icon_button(mut v, "up", "arrow.up", "Move to front", c, false, .PromoteHit(id))
+                icon_button(mut v, "gone", "xmark", "Delete note", c, false, .DeleteHit(id))
+            }
+        }
+    }
+    v.on_drag() { ev => .Some(.RowDrag { id, ev, grid: Grid { cols, w: w + 8.0, h: 126.0 } }) }
+}
+
+priv fn search_bar(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    v.row("bar", ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 6.0 }) { mut v =>
+        chip(mut v, "select", if s.search.selecting { "Done" } else { "Select" }, s.search.selecting, c, .SelectMode)
+        if s.search.selecting && !s.search.picked.is_empty() {
+            chip(mut v, "front", "To front", false, c, .PromotePicked)
+            chip(mut v, "delete", "Delete ${s.search.picked.len()}", false, c, .Confirmed { what: .DeleteMany, quiet: false })
+        }
+        v.space()
+        let n = s.search.hits.len()
+        v.text("count", if n == 1 { "1 note" } else { "$n notes" }, v.style(ui.Style { font: ui.Font.sized(10.5, 0), color: .Some(c.dimmed) }))
+        icon_button(mut v, "cards", if s.prefs.cards { "list.bullet" } else { "square.grid.2x2" }, "List or cards", c, false, .Cards)
+    }
+}
+
+priv fn void_panel(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    v.row("head", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+        v.text("name", "The Void", v.style(ui.Style { font: mono(13.0), color: .Some(c.keyword) }))
+        v.space()
+        if !s.void.is_empty() { chip(mut v, "empty", "Empty", false, c, .Do(.EmptyVoid)) }
+        chip(mut v, "close", "Done", false, c, .ClosePanel)
+    }
+    if s.void.is_empty() {
+        v.col("none", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.text("t", "Nothing here. Deleted notes wait in The Void.", v.style(ui.Style { font: mono(10.0), color: .Some(c.dimmed) }))
+        }
+        return
+    }
+    let room = std.num.max((s.w - 24.0 - 78.0) / (12.0 * 0.602), 8.0).to_u64()
+    v.scroll("list", ui.Box { h: .Fill, gap: 3.0 }) { mut v =>
+        for n in s.void {
+            let st = v.style(ui.Style { radius: 7.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(c.text.with_alpha(0.06)) })
+            let id = n.id
+            v.row_ix(id.to_u64(), ui.Box { h: .Fixed { pt: 43.0 }, align: .Center, gap: 7.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
+                v.col("text", ui.Box { gap: 2.0 }) { mut v =>
+                    headline(mut v, s, c, n.body, 12.0, room)
+                    v.text("more", "deleted ${day(n.deleted, s.zone)}", v.style(ui.Style { font: mono(9.6), color: .Some(c.dimmed) }))
+                }
+                icon_button(mut v, "back", "arrow.uturn.backward", "Recover", c, true, .Restore(id))
+                icon_button(mut v, "gone", "flame", "Destroy forever", c, false, .Destroy(id))
+            }
+        }
+    }
+}

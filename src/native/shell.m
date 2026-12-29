@@ -241,6 +241,15 @@ static NSString *text_of(const uint8_t *s, uint64_t n) {
     return [[NSString alloc] initWithBytes:s length:n encoding:NSUTF8StringEncoding] ?: @"";
 }
 
+uint64_t bn_resources(uint8_t *out, uint64_t cap) {
+    @autoreleasepool {
+        NSData *d = [NSBundle.mainBundle.resourcePath dataUsingEncoding:NSUTF8StringEncoding];
+        if (!d || d.length > cap) return 0;
+        memcpy(out, d.bytes, d.length);
+        return d.length;
+    }
+}
+
 uint64_t bn_open_url(const uint8_t *s, uint64_t n) {
     @autoreleasepool {
         NSURL *u = [NSURL URLWithString:text_of(s, n)];

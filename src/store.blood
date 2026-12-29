@@ -28,6 +28,18 @@ pub fn Store.open(dir: str) -> Store needs { std.sys.Fs } fails { Failed } {
     Store { db: move db, path }
 }
 
+/// A store that forgets everything when it closes, for `--demo`.
+pub fn Store.memory() -> Store needs { std.sys.Fs } fails { Failed } {
+    let db = try { bsqlite.Database.open_memory_rw()? } catch { e => fail Failed { why: "$e" } }
+    let bad: Option<str> = .None
+    try { let _ = db.exec(SCHEMA)? } catch { e => { bad = .Some("$e") } }
+    if bad is .Some(why) {
+        bsqlite.Database.close(move db)
+        fail Failed { why }
+    }
+    Store { db: move db, path: ":memory:" }
+}
+
 pub fn Store.close(move s: Store) needs { std.sys.Fs } { bsqlite.Database.close(move s.db) }
 
 pub fn explain(f: Failed) -> str { f.why.clone() }
@@ -74,6 +86,12 @@ pub fn Store.add(mut s: Store, body: str, now: i64) -> i64 needs { std.sys.Fs } 
     let front = s.front()?
     s.run("INSERT INTO notes (body, created, modified, place) VALUES (?1, ?2, ?3, ?4)", [bsqlite.OwnedVal.text(body), .Int(now), .Int(now), .Int(front)])?
     s.db.last_insert_rowid()
+}
+
+/// Adds a note under an id the app chose. Ids only ever grow.
+pub fn Store.add_as(mut s: Store, id: i64, body: str, now: i64) needs { std.sys.Fs } fails { Failed } {
+    let front = s.front()?
+    s.run("INSERT INTO notes (id, body, created, modified, place) VALUES (?1, ?2, ?3, ?4, ?5)", [.Int(id), bsqlite.OwnedVal.text(body), .Int(now), .Int(now), .Int(front)])?
 }
 
 pub fn Store.save(mut s: Store, id: i64, body: str, caret: u64, now: i64) needs { std.sys.Fs } fails { Failed } {
