@@ -1,0 +1,55 @@
+# Architecture decision records
+
+An architecture decision record (ADR) says what was decided for Bloodnote, why, what else was possible and what it costs. Read them before you change something they cover. They describe decisions, not progress: a record can be accepted before the code exists, and says so when that matters.
+
+## Index
+
+| No. | Decision | Status |
+|---|---|---|
+| [0001](0001-blood-and-its-ui-package.md) | Write the app in Blood, with its `ui` package | Accepted; `ui` and the pinned version are project defaults |
+| [0002](0002-objective-c-behind-small-shims.md) | Keep Objective-C behind small shims | Accepted (project default, open to change) |
+| [0003](0003-antinotes-behaviour-our-own-identity.md) | Antinote's UI and UX, our own identity | Accepted; the limits are project defaults |
+| [0004](0004-scope-of-the-first-version.md) | Scope of the first version | Accepted (project default, open to change) |
+| [0005](0005-parts-with-separate-owners.md) | Split the repository into parts with one owner each | Accepted; the borders are project defaults |
+| [0006](0006-notes-stay-on-the-mac.md) | Notes stay on the Mac | Accepted (project default, open to change) |
+| [0007](0007-links-and-note-text-are-untrusted.md) | Treat links and note text as untrusted | Accepted (project default, open to change) |
+| [0008](0008-autopaste-skips-marked-copies.md) | AutoPaste skips copies marked as secret | Accepted (project default, open to change) |
+| [0009](0009-themes-as-checked-json.md) | Themes are JSON files with a contrast check | Accepted (project default, open to change) |
+| [0010](0010-ad-hoc-signed-github-releases.md) | Release an ad hoc signed zip on GitHub | Accepted; the details are project defaults |
+| [0011](0011-static-website-in-docs.md) | A static website in `docs/` | Accepted; the details are project defaults |
+| [0012](0012-launch-film-with-hyperframes.md) | Make the launch film with HyperFrames | Accepted; the footage rule is a project default |
+| [0013](0013-pictures-rendered-by-the-app.md) | The app renders its own pictures and footage | Accepted (project default, open to change) |
+| [0030](0030-pure-engine-and-analysis-shape.md) | A pure engine that analyses the whole note on every change | Accepted |
+| [0031](0031-numbers-are-doubles-rounded-when-shown.md) | Numbers are 64-bit floats, rounded only when shown | Accepted |
+| [0032](0032-calculations-inside-ordinary-words.md) | Drop the words, but give no answer when what's left is ambiguous | Accepted |
+| [0033](0033-exchange-rate-service.md) | Exchange rates from fawazahmed0/exchange-api | Accepted |
+| [0034](0034-list-state-lives-in-the-text.md) | Checked items and markers live in the note's text | Accepted |
+
+Records from the app and the film are added here as they arrive.
+
+| Numbers | For |
+|---|---|
+| 0001-0019 | The whole project |
+| 0020-0029 | The app |
+| 0030-0039 | The engine |
+| 0040-0049 | The film |
+
+## Who decided
+
+- **Owner:** the repository's owner asked for it.
+- **Project:** the coordinating agent, or the author of one part, chose it. Records 0001-0019 mark these "Accepted (project default, open to change)". Records of a single part name its author instead.
+
+If the owner gave no reason, the record says so instead of guessing one.
+
+## Add a record
+
+1. Write one when a choice is hard to undo, affects more than one part, or would puzzle the next person. One decision a file.
+2. Take the next free number in the right range and name the file `NNNN-short-title.md`. Numbers are never used twice.
+3. Use the headings of the records here: status, date and who decided, then Context, Decision, Options considered and Consequences. Include what gets worse. Keep it to a page.
+4. Add it to the index in the same pull request.
+
+Leave out private details and paths on your own computer. This repository is public.
+
+## Replace a record
+
+Fix typos and broken links in place. When a decision changes, write a new record that says "Supersedes NNNN" and why. In the old one, change only the status, to "Superseded by NNNN" with a link, and update the index. The old text stays, so people can see what was believed at the time.
