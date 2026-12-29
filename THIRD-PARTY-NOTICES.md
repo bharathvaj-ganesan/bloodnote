@@ -1,12 +1,12 @@
 # Third-party notices
 
-Bloodnote is under the [MIT License](LICENSE). The app you download also contains the work below, under its own terms. All of it comes in through Blood 0.0.25: its standard library, its `ui`, `bsqlite`, `regex` and `syntax` packages, and the small packages those use. Apple's frameworks are part of macOS and aren't included.
+Bloodnote is under the [MIT License](LICENSE). The app you download also contains the work below, under its own terms. All of it comes in through Blood 0.0.25: its standard library, its `ui`, `ui.desktop`, `bsqlite`, `regex` and `syntax` packages, and the small packages those use. Apple's frameworks are part of macOS and aren't included.
 
 If Bloodnote starts to use another package, it belongs here too. `package.lock` lists them, and [Blood's own notices](https://github.com/anomalyco/blood/blob/v0.0.25/THIRD-PARTY-NOTICES.md) say what each contains.
 
 | Work | Where it is used | License |
 |---|---|---|
-| [Blood](https://github.com/anomalyco/blood) | Standard library, runtime, window (`ui`), the notes file (`bsqlite`, written in Blood, not SQLite's own code), find and replace (`regex`) and coloured code (`syntax`) | MIT |
+| [Blood](https://github.com/anomalyco/blood) | Standard library, runtime, window (`ui`), save dialog (`ui.desktop`), the notes file (`bsqlite`, written in Blood, not SQLite's own code), find and replace (`regex`) and coloured code (`syntax`) | MIT |
 | [Unicode data](https://www.unicode.org/) | Text handling, also in `regex` | Unicode License V3 |
 | [Żmij](https://github.com/vitaut/zmij) | Writing numbers as text | MIT |
 | [Dragonbox](https://github.com/jk-jeon/dragonbox) | Writing numbers as text | Apache 2.0 with LLVM exceptions |

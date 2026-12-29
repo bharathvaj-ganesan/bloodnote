@@ -32,4 +32,4 @@ Slotted notes, split screen and extensions come later.
 - The app shows its notes on one Mac only. If that Mac is lost and there is no backup, so are they.
 - Antinote runs on macOS 14, so some of its users can't switch.
 - The way notes are stored should leave room for slotted notes, or adding them means converting everyone's data.
-- Being in scope isn't the same as being finished. The app in [#8](https://github.com/bharathvaj-ganesan/bloodnote/pull/8) doesn't use the Mac bridge yet, so text from images, AutoPaste, export, the menu bar item and `bloodnote://` links are missing from it. This record doesn't say whether 0.1.0 waits for them.
+- Text from images, AutoPaste, export, the menu bar item, opening at login and `bloodnote://` links are in 0.1.0 ([0025](0025-the-bridge-is-state-and-effects.md)). The owner chose to wait for them. Sending to Apple Notes, Obsidian and Bear hasn't been tried with the real apps.

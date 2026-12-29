@@ -26,7 +26,7 @@ The app also owns the workspace files in the root. Pictures and the film for the
 
 The engine is pure: its package has no capabilities, so it can't reach files, the network or the clock. The app gives it a note's text and gets back an analysis that says what each piece is and what the results are. The app draws from that. This analysis is the seam between text logic and drawing: the engine knows nothing about pixels, and the app doesn't work out sums. [0030](0030-pure-engine-and-analysis-shape.md) describes its shape.
 
-On this date `main` holds the brand, the bridge and the engine. The others are in pull requests: the app in [#8](https://github.com/bharathvaj-ganesan/bloodnote/pull/8), distribution in [#2](https://github.com/bharathvaj-ganesan/bloodnote/pull/2), the website in [#4](https://github.com/bharathvaj-ganesan/bloodnote/pull/4) and the film in [#7](https://github.com/bharathvaj-ganesan/bloodnote/pull/7).
+On this date all the parts are on `main`, and the app uses the engine and the bridge.
 
 ## Options considered
 
@@ -39,4 +39,4 @@ On this date `main` holds the brand, the bridge and the engine. The others are i
 - The seam had to be agreed on early. Changing it means changing two parts together.
 - Some features cross it. A timer needs a clock and exchange rates need the network, so the app must supply both.
 - The whole note is analysed on every key press, so very long notes will feel slower.
-- A part can be finished and still not work with the others. The bridge is on `main`, for example, but the app doesn't call it yet. Someone must test the whole.
+- A part can be finished and still not work with the others. The bridge was finished before the app called it, and the two didn't link at first because both had a class of the same name. Someone must test the whole.

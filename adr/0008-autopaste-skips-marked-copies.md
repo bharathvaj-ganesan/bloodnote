@@ -14,7 +14,7 @@ Many such apps mark what they copy. [nspasteboard.org](https://nspasteboard.org)
 
 While AutoPaste is on, the bridge looks at the markers before it reads the text. If a copy has one of those three, or an older marker used by 1Password, KeeWeb or some text expanders, the text isn't read. The app is told only that something was skipped.
 
-Files, images and text over 1 MB are skipped too. The bridge watches only while the app asks it to, which must be only while AutoPaste is on. It and starts with the next copy, not with what is already on the clipboard.
+Files, images and text over 1 MB are skipped too. The bridge watches only while the app asks it to, which must be only while AutoPaste is on, and starts with the next copy, not with what is already on the clipboard.
 
 ## Options considered
 
@@ -26,7 +26,7 @@ Files, images and text over 1 MB are skipped too. The bridge watches only while 
 
 - Passwords from apps that use the markers stay out of notes.
 - An app that sets no marker isn't recognised, so a password copied from a web page or a text file still lands in the note. The manual should say so.
-- Someone who copies a marked item on purpose may wonder why it is missing. The app should show that it skipped something.
+- Someone who copies a marked item on purpose may wonder why it is missing. The app shows that it skipped something.
 - macOS doesn't announce copies, so the bridge looks five times a second. Two copies within a fifth of a second count as one, and it uses a little power while it is on.
-- The app doesn't use the bridge yet, so none of this has been tried in it.
+- It was tried in the app with a clipboard of its own: a marked copy was skipped and said so. No real password manager was tried.
 - This covers only AutoPaste. Pasting a password by hand still works.
