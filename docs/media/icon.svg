@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Bloodnote">
+  <rect width="128" height="128" rx="29" fill="#D3122B"/>
+  <path d="M64 19C64 19 31 55 31 77a33 33 0 0 0 66 0C97 55 64 19 64 19Z" fill="#FBF4EF"/>
+  <path d="M48 73h32M48 87h20" stroke="#B00E23" stroke-width="6" stroke-linecap="round"/>
+</svg>
