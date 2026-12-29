@@ -20,6 +20,9 @@ test "a short first line is the title, and nothing of the note is lost" {
 test "exports hold the answers" {
     let s = app(["math: Trip\nhotel: 3 x 120 =\nhotel + 10% ="])
     assert s.whole() == "Trip\nhotel: 3 x 120 = 360.00\nhotel + 10% = 396.00"
+    let money = app(["math\n40 USD to EUR ="])
+    assert money.use_rates("{\"date\":\"2026-12-30\",\"usd\":{\"eur\":0.9,\"gbp\":0.8}}", money.wall)
+    assert money.whole() == "40 USD to EUR = 36.00 EUR"
     let sum = app(["sum: Shop\nmilk 2\nbread 3"])
     assert sum.whole() == "Shop\nmilk 2\nbread 3\nTotal: 5.00"
     let list = app(["list: Shop\nmilk /x\nbread"])

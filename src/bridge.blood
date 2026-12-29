@@ -138,7 +138,9 @@ priv fn State.put(mut s: State, id: i64, text: str) {
 /// work them out.
 fn State.whole(s: State) -> str {
     let d = s.notes[s.cur].doc
-    let text = bloodnote_engine.text_with_results(d.text, bloodnote_engine.analyze(d.text, bloodnote_engine.NO_CARET, s.options))
+    let o = s.prefs.options()
+    o.rates = s.rates.clone()
+    let text = bloodnote_engine.text_with_results(d.text, bloodnote_engine.analyze(d.text, bloodnote_engine.NO_CARET, o))
     bloodnote_engine.copy_text(text, 0, text.len(), s.options, bloodnote_engine.CopyOptions { skip_keyword: s.prefs.copy_bare })
 }
 
