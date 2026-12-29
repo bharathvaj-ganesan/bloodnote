@@ -1,0 +1,213 @@
+/// Text on its way in and out: what a paste leaves behind, what a copy leaves out, and what
+/// AutoPaste adds.
+namespace bloodnote_engine
+
+/// What to take out of pasted text. Formatting is gone already, since only text gets here;
+/// line breaks become `\n` and spaces at the ends of lines go in any case.
+@derive(Copy, Eq, Show)
+pub struct PasteOptions {
+    pub strip_indent: bool = true
+    pub strip_numbers: bool = true
+    pub strip_bullets: bool = true
+    pub strip_markdown: bool = false
+    pub strip_empty_lines: bool = false
+}
+
+/// Pasted text made plain. Checkboxes stay. In a code note, paste without this.
+pub fn clean_paste(text: str, p: PasteOptions) -> str {
+    let plain = normal_breaks(text)
+    let b: [u8] = plain
+    let out = std.text.with_capacity(plain.len())
+    let start: u64 = 0
+    let first = true
+    while true {
+        let end = std.bytes.find_byte(b, start, b.len(), '\n')
+        let stop = trim_end(b, start, end)
+        let from = skip_space(b, start, stop)
+        let keep = if p.strip_indent { from } else { start }
+        let text_at = from
+        let box = read_mark(b, start, stop).kind is .Checkbox
+        if !box {
+            if p.strip_bullets { text_at = skip_space(b, after_bullet(b, text_at, stop), stop) }
+            if p.strip_numbers { text_at = skip_space(b, after_number(b, text_at, stop), stop) }
+        }
+        if !(p.strip_empty_lines && from == stop) {
+            if !first { out.push("\n") }
+            first = false
+            if text_at > from {
+                if !p.strip_indent { out.push(plain[start..from]) }
+                keep = text_at
+            }
+            if p.strip_markdown { push_without_markdown(plain, keep, stop, mut out) } else { out.push(plain[keep..stop]) }
+        }
+        if end == b.len() { break }
+        start = end + 1
+    }
+    out
+}
+
+/// One kind of line break, spaces for no-break spaces, and no byte order marks.
+priv fn normal_breaks(text: str) -> str {
+    let s = text.replace("\r\n", "\n").replace("\r", "\n")
+    if std.text.is_ascii(s) { return s }
+    s.replace("\u{2028}", "\n").replace("\u{2029}", "\n").replace("\u{a0}", " ").replace("\u{feff}", "")
+}
+
+priv fn after_bullet(b: [u8], at: u64, to: u64) -> u64 {
+    for mark in ["-", "*", "+", "•", "◦", "▪", "‣", "●", "○", "■", "–"] {
+        let n = mark.len()
+        if has_at(b, at, to, mark) && at + n < to && is_space(b[at + n]) { return at + n }
+    }
+    at
+}
+
+/// After `1. ` or `12) `; a year with a full stop isn't a list number.
+priv fn after_number(b: [u8], at: u64, to: u64) -> u64 {
+    let i = at
+    while i < to && i < at + 3 && is_digit(b[i]) { i += 1 }
+    if i > at && i + 1 < to && (b[i] == '.' || b[i] == ')') && is_space(b[i + 1]) { i + 1 } else { at }
+}
+
+priv fn push_without_markdown(text: str, from: u64, to: u64, mut out: str) {
+    let b: [u8] = text
+    let start = from
+    let at = skip_space(b, from, to)
+    let level: u64 = 0
+    while at + level < to && b[at + level] == '#' { level += 1 }
+    if level >= 1 && level <= 6 && at + level < to && b[at + level] == ' ' {
+        start = at + level + 1
+    } else if has_at(b, at, to, "> ") {
+        start = at + 2
+    }
+    let links: Vec<Link> = []
+    find_links(text, start, to, mut links)
+    let cuts: Vec<(u64, u64)> = []
+    for m in find_markup(b, start, to, links, 0) {
+        cuts.push((m.open, m.start))
+        cuts.push((m.end, m.close))
+    }
+    cuts.sort_by { a, c => a.0.cmp(c.0) }
+    let done = start
+    for (a, c) in cuts {
+        if a < done { continue }
+        out.push(text[done..a])
+        done = c
+    }
+    out.push(text[done..to])
+}
+
+/// The note with a captured item added at its end. The first item of a capture starts on a line of
+/// its own; after it, `delimiter` goes between two. An item without any text adds nothing.
+pub fn append_captured(text: str, item: str, delimiter: str, first: bool, p: PasteOptions) -> Edited {
+    let clean = clean_paste(item, p).trim()
+    let n = text.len()
+    if clean.is_empty() { return unchanged(text, n, n) }
+    let between = if n == 0 || (text.ends_with("\n") && (first || delimiter == "\n")) {
+        ""
+    } else if first {
+        "\n"
+    } else {
+        delimiter.clone()
+    }
+    insert(text, n, n, "$between$clean")
+}
+
+/// What to leave out when copying.
+@derive(Copy, Eq, Show)
+pub struct CopyOptions {
+    pub skip_keyword: bool = true
+    /// Leave out checkboxes, bullets and numbers.
+    pub skip_markers: bool = false
+    pub as_unchecked: bool = false
+}
+
+/// What Copy puts on the clipboard. Without a selection that is the text between the backticks or
+/// in the code block around the caret, or else the whole note. The keyword goes, its title stays;
+/// a list note's items get Markdown markers instead of the check trigger. Links are whole, as they
+/// are in the note.
+pub fn copy_text(text: str, from: u64, to: u64, o: Options, c: CopyOptions) -> str {
+    let (a, z) = ordered(text, from, to)
+    let l = layout(text, o)
+    if a == z {
+        let here = line_at(l.lines, a)
+        let line = l.lines[here]
+        if l.head.mode is .Code && here > 0 { return text[l.lines[1].start..].clone() }
+        if line.kind is .Code | .Fence {
+            for (open, close) in fenced_blocks(l.lines) {
+                if here < open || here > close { continue }
+                let last = if l.lines[close].kind is .Fence && close > open { close } else { close + 1 }
+                return if last > open + 1 { text[l.lines[open + 1].start..l.lines[last - 1].end].clone() } else { "" }
+            }
+        }
+        for m in find_markup(text, line.start, line.end, [], 0) {
+            if m.role is .Dimmed && a >= m.start && a <= m.end { return text[m.start..m.end].clone() }
+        }
+        z = text.len()
+        a = 0
+    }
+    let (first, last) = (line_at(l.lines, a), line_at(l.lines, z))
+    let out = std.text.with_capacity(z - a)
+    let started = false
+    for at in first..last + 1 {
+        let line = l.lines[at]
+        let start = std.num.max(a, line.start)
+        let end = std.num.min(z, line.end)
+        if line.kind is .Keyword && c.skip_keyword && start == 0 {
+            // Without a title nothing is left of the line, not even its break.
+            if l.head.title_start >= end { continue }
+            start = l.head.title_start
+        }
+        if started { out.push("\n") }
+        started = true
+        let whole_start = start == line.start
+        if line.marker is .None || !whole_start {
+            if !(line.marker is .None) { end = std.num.min(end, std.num.max(line.content_end, start)) }
+            out.push(text[start..end])
+            continue
+        }
+        let content_end = std.num.min(end, line.content_end)
+        if content_end <= line.content_start && !(l.head.mode is .List) {
+            // Only part of the marker is selected.
+            out.push(text[start..end])
+            continue
+        }
+        out.push(text[line.start..line.marker_start])
+        if !c.skip_markers { push_marker(text, line, l.head.mode is .List, c, mut out) }
+        if content_end > line.content_start { out.push(text[line.content_start..content_end]) }
+    }
+    out
+}
+
+priv fn push_marker(text: str, line: Line, in_list: bool, c: CopyOptions, mut out: str) {
+    if in_list {
+        let done = line.checked && !c.as_unchecked
+        match line.marker {
+            .Checkbox | .None => out.push(if done { "- [x] " } else { "- [ ] " }),
+            .Bullet => out.push("- "),
+            .Number => {
+                // The text keeps plain digits whatever the label shows.
+                out.push(line.label)
+                out.push(" ")
+            },
+        }
+    } else if line.checked && c.as_unchecked {
+        let marker = text[line.marker_start..line.content_start].clone()
+        out.push(marker.replace("[x]", "[ ]").replace("[X]", "[ ]"))
+    } else {
+        out.push(text[line.marker_start..line.content_start])
+    }
+}
+
+/// The note with its answers and totals written into it, for an export that should show them.
+pub fn text_with_results(text: str, a: Analysis) -> str {
+    let out = std.text.with_capacity(text.len() + 64)
+    let at: u64 = 0
+    for v in a.virtuals {
+        out.push(text[at..v.at])
+        at = v.at
+        if v.place is .End { out.push("\n") }
+        out.push(v.text)
+    }
+    out.push(text[at..])
+    out
+}

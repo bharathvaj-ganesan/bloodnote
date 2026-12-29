@@ -1,0 +1,144 @@
+/// Find and replace within a note.
+namespace bloodnote_engine
+
+@derive(Copy, Eq, Show)
+pub enum FindMode {
+    Contains
+    /// The term stands on its own, without letters or digits touching it.
+    Word
+    /// Lines that start with the term.
+    StartsWith
+    EndsWith
+    Regex
+}
+
+@derive(Copy, Eq, Show)
+pub struct FindOptions {
+    pub mode: FindMode = .Contains
+    pub case_sensitive: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub struct Match { pub start: u64, pub end: u64 }
+
+/// The regular expression can't be read.
+@derive(Eq, Show)
+pub struct BadPattern { pub why: str }
+
+/// Every match, in order and not overlapping; none for an empty term. Upper and lower case are
+/// matched for all alphabets. Regular expressions take time in proportion to the note, whatever
+/// the pattern; `^` and `$` are the ends of a line, and an empty match is left out.
+pub fn find_all(text: str, term: str, f: FindOptions) -> Vec<Match> fails { BadPattern } {
+    if term.is_empty() { return [] }
+    let found: Vec<Match> = []
+    if f.mode is .Regex {
+        for groups in compiled(term, f)?.captures_all(text) {
+            if groups.group(0) is .Some((start, end)) && end > start { found.push(Match { start, end }) }
+        }
+        return found
+    }
+    let b: [u8] = text
+    if f.mode is .StartsWith | .EndsWith {
+        let start: u64 = 0
+        while true {
+            let end = std.bytes.find_byte(b, start, b.len(), '\n')
+            if f.mode is .StartsWith {
+                if match_at(text, start, end, term, f.case_sensitive) is .Some(stop) { found.push(Match { start, end: stop }) }
+            } else {
+                // Letters may take more bytes in the other case, so look at each start near the end.
+                let from = if end - start > term.len() * 3 { boundary(text, end - term.len() * 3) } else { start }
+                while from < end {
+                    if match_at(text, from, end, term, f.case_sensitive) == .Some(end) {
+                        found.push(Match { start: from, end })
+                        break
+                    }
+                    from += std.text.scalar_len(b[from])
+                }
+            }
+            if end == b.len() { break }
+            start = end + 1
+        }
+        return found
+    }
+    // ASCII in either case is found with the library's fast search.
+    let plain = f.case_sensitive || std.text.is_ascii(term)
+    let at: u64 = 0
+    while at < b.len() {
+        let stop: u64 = 0
+        if plain {
+            at = if f.case_sensitive { std.bytes.find(b, at, b.len(), term) } else { text.find_fold_from(term, at) ?? b.len() }
+            if at >= b.len() { break }
+            stop = at + term.len()
+        } else {
+            let .Some(end) = match_at(text, at, b.len(), term, false) else {
+                at += std.text.scalar_len(b[at])
+                continue
+            }
+            stop = end
+        }
+        if f.mode is .Word && ((at > 0 && is_word(b[at - 1]) && is_word(b[at])) || (stop < b.len() && is_word(b[stop]) && is_word(b[stop - 1]))) {
+            at += std.text.scalar_len(b[at])
+            continue
+        }
+        found.push(Match { start: at, end: stop })
+        at = stop
+    }
+    found
+}
+
+priv fn compiled(term: str, f: FindOptions) -> regex.Matcher fails { BadPattern } {
+    let flags = if f.case_sensitive { "(?m)" } else { "(?mi)" }
+    regex.Matcher.compile("$flags$term", regex.CompileOptions { budget: .Runtime }) catch {
+        regex.Refused { why, .. } => fail BadPattern { why: why.clone() }
+    }
+}
+
+/// Where `term` ends if it stands at `at`.
+priv fn match_at(text: str, at: u64, to: u64, term: str, case_sensitive: bool) -> Option<u64> {
+    let b: [u8] = text
+    if case_sensitive {
+        return if has_at(b, at, to, term) { .Some(at + term.len()) } else { .None }
+    }
+    let i = at
+    let j: u64 = 0
+    while j < term.len() {
+        if i >= to { return .None }
+        let x = std.text.decode_char(text, i)
+        let y = std.text.decode_char(term, j)
+        if std.text.fold_char(x.c) != std.text.fold_char(y.c) { return .None }
+        i += x.len
+        j += y.len
+    }
+    if i <= to { .Some(i) } else { .None }
+}
+
+/// Replaces every match of `term`. In a regular expression `with` may use groups, as `$1`.
+/// The caret goes to the end of the last replacement.
+pub fn replace_all(text: str, term: str, with: str, f: FindOptions) -> Edited fails { BadPattern } {
+    let patches: Vec<Patch> = []
+    if f.mode is .Regex {
+        for groups in compiled(term, f)?.captures_all(text) {
+            if groups.group(0) is .Some((from, to)) && to > from {
+                let filled = regex.expand_template(with, text, groups)
+                patches.push(Patch { from, to, with: std.text.from_utf8_lossy(filled) })
+            }
+        }
+    } else {
+        for m in find_all(text, term, f)? { patches.push(Patch { from: m.start, to: m.end, with: with.clone() }) }
+    }
+    if patches.is_empty() { return unchanged(text, 0, 0) }
+    let last = patches[patches.len() - 1].to
+    patched(text, last, last, patches)
+}
+
+/// Replaces one match that [[find_all]] gave for this text, and puts the caret behind it.
+pub fn replace_one(text: str, m: Match, term: str, with: str, f: FindOptions) -> Edited fails { BadPattern } {
+    if m.end > text.len() || m.start > m.end || !text.is_char_boundary(m.start) || !text.is_char_boundary(m.end) {
+        return unchanged(text, m.start, m.end)
+    }
+    let new = with.clone()
+    if f.mode is .Regex && compiled(term, f)?.captures_at(text, m.start) is .Some(groups) {
+        new = std.text.from_utf8_lossy(regex.expand_template(with, text, groups))
+    }
+    insert(text, m.start, m.end, new)
+}
