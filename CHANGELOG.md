@@ -5,6 +5,7 @@ This file lists what changes in each version of Bloodnote. The version numbers m
 ## 0.1.1 (not released yet)
 
 - Notes are easier to read: the text is larger and set in JetBrains Mono with quieter checkboxes, and Settings has a choice of four fonts.
+- The app carries the full license texts of the work it contains, and the repository has them all in `licenses/`.
 
 ## 0.1.0 (2026-12-30)
 
