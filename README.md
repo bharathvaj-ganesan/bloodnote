@@ -91,7 +91,7 @@ You can change Option-A in Settings.
 
 Your notes are on your Mac, in `~/Library/Application Support/Bloodnote`. Copy that folder to back them up. They aren't encrypted by Bloodnote.
 
-The only thing Bloodnote asks the network for is exchange rates, for currencies in `math` notes. The request doesn't contain anything from your notes, and you can turn it off in Settings. There is no account, no sync, no tracking and no update check. When you open a link or send a note to another app, that app does what it always does.
+The only thing Bloodnote asks the network for is exchange rates, for currencies in `math` notes. They come from the free [exchange-api](https://github.com/fawazahmed0/exchange-api). The request doesn't contain anything from your notes, and you can turn it off in Settings. There is no account, no sync, no tracking and no update check. When you open a link or send a note to another app, that app does what it always does.
 
 To remove everything, delete the app and that folder.
 

@@ -1,13 +1,13 @@
 # Third-party notices
 
-Bloodnote is under the [MIT License](LICENSE). The app you download also contains the work below, under its own terms. All of it comes in through Blood 0.0.25: its standard library, its `ui` packages and the small packages those use. Apple's frameworks are part of macOS and aren't included.
+Bloodnote is under the [MIT License](LICENSE). The app you download also contains the work below, under its own terms. All of it comes in through Blood 0.0.25: its standard library, its `ui`, `regex` and `syntax` packages, and the small packages those use. Apple's frameworks are part of macOS and aren't included.
 
 If Bloodnote starts to use another package, it belongs here too. `package.lock` lists them, and [Blood's own notices](https://github.com/anomalyco/blood/blob/v0.0.25/THIRD-PARTY-NOTICES.md) say what each contains.
 
 | Work | Where it is used | License |
 |---|---|---|
-| [Blood](https://github.com/anomalyco/blood) | Standard library, runtime and window | MIT |
-| [Unicode data](https://www.unicode.org/) | Text handling | Unicode License V3 |
+| [Blood](https://github.com/anomalyco/blood) | Standard library, runtime, window (`ui`), find and replace (`regex`) and coloured code (`syntax`) | MIT |
+| [Unicode data](https://www.unicode.org/) | Text handling, also in `regex` | Unicode License V3 |
 | [Żmij](https://github.com/vitaut/zmij) | Writing numbers as text | MIT |
 | [Dragonbox](https://github.com/jk-jeon/dragonbox) | Writing numbers as text | Apache 2.0 with LLVM exceptions |
 | [FDLIBM](https://www.netlib.org/fdlibm/) | Logarithms and other maths | FDLIBM notice |
@@ -101,6 +101,10 @@ Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
 Developed at SunPro, a Sun Microsystems, Inc. business.
 Permission to use, copy, modify, and distribute this software
 is freely granted, provided that this notice is preserved.
+
+## Exchange rates, from the network
+
+Rates for currencies come from [exchange-api](https://github.com/fawazahmed0/exchange-api) by fawazahmed0, which is dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). CC0 asks for no credit; this is a thank you. Bloodnote downloads the rates while it runs, and contains none of that project's code.
 
 ## Bricolage Grotesque, in the wordmark
 
