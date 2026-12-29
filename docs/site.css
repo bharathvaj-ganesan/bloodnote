@@ -75,7 +75,7 @@ header nav { margin-left: auto; }
 /* Hero */
 .hero { background: var(--red); color: #fff4ee; min-height: calc(100svh - 76px); display: flex; flex-direction: column; }
 .hero h1 { font-weight: 700; }
-.name { display: block; font-size: min(calc((100vw - 2 * var(--gut)) / 4.42), 289px); line-height: .8; letter-spacing: -.055em; margin-left: -.055em; white-space: nowrap; font-weight: 800; }
+.name { display: block; font-size: min(calc((100vw - 2 * var(--gut)) / 4.48), 285.7px); line-height: .8; letter-spacing: -.055em; margin-left: -.055em; white-space: nowrap; font-weight: 800; }
 .hero .body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: space-between; gap: 44px; padding-top: 2vh; padding-bottom: 56px; }
 .hero .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 560px); gap: 72px; align-items: end; }
 .say { font: 600 clamp(28px, 3vw, 44px)/1.08 var(--display); letter-spacing: -.025em; text-wrap: balance; }
