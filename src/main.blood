@@ -9,6 +9,7 @@
 ///   --themes DIR      reads themes from there too
 ///   --headless        draws without opening a window
 ///   --no-focus        opens the window without taking the keyboard from the app in front
+///   --clipboard NAME  reads images and AutoPaste from a clipboard of that name, not the person's
 namespace bloodnote.app
 
 pub struct Flags {
@@ -20,6 +21,7 @@ pub struct Flags {
     render: bool = false
     headless: bool = false
     quiet: bool = false
+    board: str = bloodnote_mac.CLIPBOARD
     fps: u64 = 60
     /// Pixels to a point.
     scale: f32 = 2.0
@@ -43,7 +45,7 @@ pub fn read_flags(args: [str]) -> Result<Flags, str> {
         }
         // Old launchers add this.
         if a.starts_with("-psn_") { continue }
-        let known: Vec<str> = ["--data-dir", "--demo", "--script", "--themes", "--out", "--render-demo", "--fps", "--scale", "--window"]
+        let known: Vec<str> = ["--data-dir", "--demo", "--script", "--themes", "--out", "--render-demo", "--fps", "--scale", "--window", "--clipboard"]
         if !known.contains(a) { return .Err("unknown option $a") }
         if i >= args.len() { return .Err("$a needs a value") }
         let v = args[i].clone()
@@ -54,6 +56,7 @@ pub fn read_flags(args: [str]) -> Result<Flags, str> {
             "--script" => f.script = .Some(v)
             "--themes" => f.themes = .Some(v)
             "--out" => f.out = .Some(v)
+            "--clipboard" => f.board = v
             "--render-demo" => {
                 f.script = .Some(v)
                 f.render = true
@@ -118,6 +121,8 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>, quiet: bool, script: bool) {
         })
         sh.on_close(.CloseSettings)
     }
+    if s.mac.fd >= 0 { sh.fd(s.mac.fd, .Wake) }
+    if s.mac.drop_at > 0 { sh.at("drop", s.mac.drop_at, .Mac(.Drop)) }
     if script { sh.every("script", std.time.millis(8), .Wake) }
     if s.slide.moving || s.slide.down { sh.every("frame", std.time.millis(8), .Frame) }
     if s.timer is .Some(t) && t.running { sh.every("timer", std.time.millis(100), .Second) }
@@ -135,14 +140,20 @@ pub fn main() -> u8 needs { std.sys.Host } {
             return 2
         }
     }
-    provide { ui.WindowHost, bloodnote.native.Mac } { run(flags) }
+    provide { ui.WindowHost, bloodnote.native.Mac, bloodnote_mac.Sys, bloodnote_mac.Host.Live, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        // First of all, or a link that opens the app is lost.
+        let fd = if flags.headless { -1 } else { start_bridge() }
+        defer bloodnote_mac.Host.stop()
+        run(flags, fd)
+    }
 }
 
 priv fn home() -> str needs { std.sys.Env } { std.sys.Env.var("HOME") ?? "/tmp" }
 
-priv fn run(flags: Flags) -> u8 needs { std.sys.Host, ui.WindowHost, bloodnote.native.Mac } {
+priv fn run(flags: Flags, fd: i32) -> u8 needs { std.sys.Host, ui.WindowHost, Outside } {
     let dir = flags.data ?? std.path.join(home(), "Library/Application Support/Bloodnote")
     let s = State { system_dark: bloodnote.native.Mac.system_dark() == 1, now: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns / 1_000_000_000 }
+    s.mac.fd = fd
     s.zone = try { std.sys.Clock.zone_offset(std.sys.Clock.wall())? } catch { std.sys.IoError { .. } => 0 }
     let script = match flags.script {
         .Some(path) => match move bloodnote.script.load(path) {
@@ -194,6 +205,7 @@ priv fn run(flags: Flags) -> u8 needs { std.sys.Host, ui.WindowHost, bloodnote.n
     s.themes = bloodnote.theme.all(theme_dirs(dir, flags.themes))
     if setting(mut store, "prefs") is .Some(p) { s.prefs = bloodnote.prefs.decode(p) }
     if setting(mut store, "rates") is .Some(reply) { let _ = s.use_rates(reply, std.num.parse_i64(setting(mut store, "rates_at") ?? "") ?? 0) }
+    if setting(mut store, "mac") is .Some(p) { s.mac.decode(p) }
     let saved: Vec<bloodnote.store.Saved> = []
     let void: Vec<bloodnote.store.Saved> = []
     let bad: Option<str> = .None
@@ -238,8 +250,11 @@ priv fn theme_dirs(dir: str, extra: Option<str>) -> Vec<str> needs { bloodnote.n
 }
 
 priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: Flags, move script: bloodnote.script.Script) -> u8
-    needs { std.sys.Host, ui.WindowHost, bloodnote.native.Mac } {
+    needs { std.sys.Host, ui.WindowHost, Outside } {
     let live = !flags.headless
+    // Before the first window, which would put every app in the Dock.
+    if live { place_app(mut s) }
+    let jobs = Jobs { board: flags.board.clone(), quiet: flags.quiet }
     let r = if live { ui.app.Runner.open<Win, Msg>() } else { ui.app.Runner.open_headless<Win, Msg>() }
     r.set_quit_policy(.Explicit)
     for (face, name) in [(FACE, "Menlo-Regular"), (FACE_BOLD, "Menlo-Bold"), (FACE_ITALIC, "Menlo-Italic"), (FACE_BOTH, "Menlo-BoldItalic")] { r.font(face, name) }
@@ -276,6 +291,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
                 break
             }
             settle_in(mut s, host, live, quiet)
+            if live { settle_bridge() }
             r.invalidate(.Note)
         }
         if r.quit_requested() { ending = true }
@@ -298,6 +314,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
                 _ => {}
             }
         }
+        if live { bridge_events(mut r, mut s, mut jobs) }
         if r.window(.Note) is .Some(w) {
             let (ww, wh) = (w.w / s.zoom, w.h / s.zoom)
             // A zoomed window is a whole number of points, which the note's size needn't be.
@@ -315,7 +332,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
         measure(mut s, host)
         while !s.fx.is_empty() {
             let todo = std.mem.take(mut s.fx)
-            for f in move todo { do_one(move f, mut r, mut s, mut store, host, dir, flags, live, playing, mut ending, mut rates_again) }
+            for f in move todo { do_one(move f, mut r, mut s, mut store, mut jobs, host, dir, flags, live, playing, mut ending, mut rates_again) }
         }
         save(mut s, mut store)
         outside(mut look, s, host, live)
@@ -394,7 +411,7 @@ priv fn measure(mut s: State, host: u64) needs { ui.WindowHost } {
 }
 
 /// Writes every note whose text changed since the last turn.
-priv fn save(mut s: State, mut store: bloodnote.store.Store) needs { std.sys.Host } {
+fn save(mut s: State, mut store: bloodnote.store.Store) needs { std.sys.Host } {
     for i in 0..s.notes.len() {
         if s.notes[i].doc.rev == s.notes[i].saved { continue }
         s.notes[i].saved = s.notes[i].doc.rev
@@ -464,13 +481,21 @@ priv fn confirm(title: str, body: str, yes: str, quiet: bool) -> u64 needs { blo
     bloodnote.native.Mac.confirm(title, body, yes, if quiet { 1 } else { 0 })
 }
 
-priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, host: u64, dir: str, flags: Flags, live: bool, playing: bool, mut ending: bool, mut rates_again: bool)
-    needs { std.sys.Host, ui.WindowHost, bloodnote.native.Mac } {
+priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, mut jobs: Jobs, host: u64, dir: str, flags: Flags, live: bool, playing: bool, mut ending: bool, mut rates_again: bool)
+    needs { std.sys.Host, ui.WindowHost, Outside } {
     match move f {
         .Open(url) => { if live { let _ = bloodnote.native.Mac.open_url(url) } }
-        .Copy(text) => { if live { let _ = ui.WindowHost.clipboard_write(host, text) } }
-        .Paste { plain } => { if live && read_clipboard(host) is .Some(t) { tell(mut r, mut s, .Pasted { text: t, plain }) } }
-        .Show => { if live { bloodnote.native.Mac.focus(host) } }
+        .Copy(text) => { if live {
+            let _ = ui.WindowHost.clipboard_write(host, text)
+            // AutoPaste doesn't collect what the note itself copies.
+            let _ = try bloodnote_mac.Host.skip_clipboard()
+        } }
+        .Paste { plain } => { if live && !paste_image(mut s, mut jobs, host) && read_clipboard(host) is .Some(t) { tell(mut r, mut s, .Pasted { text: t, plain }) } }
+        .Mac(x) => { if live { do_mac(move x, mut r, mut s, mut store, mut jobs, host) } }
+        .Show => { if live {
+            drop_down(s, host)
+            bloodnote.native.Mac.focus(host)
+        } }
         .Hide => { if live { bloodnote.native.Mac.yield_focus() } }
         .Pin => { if live { bloodnote.native.Mac.set_pinned(host, if s.pinned { 1 } else { 0 }) } }
         .Minimize => { if live { bloodnote.native.Mac.minimize(host) } }

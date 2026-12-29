@@ -16,6 +16,8 @@ Package {
         Dep { name: "ui.tokens", source: .Blood }
         Dep { name: "motion", source: .Blood }
         Dep { name: "bloodnote_engine", caps: [] }
+        Dep { name: "bloodnote_mac", allow_ffi: true }
+        Dep { name: "ui.desktop", source: .Blood, allow_ffi: true }
         Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
     ]
 }

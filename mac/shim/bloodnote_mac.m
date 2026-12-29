@@ -404,9 +404,9 @@ int32_t bloodnote_mac_menu_clear(void) {
 // ---------------------------------------------------------------------------------------------
 // The object AppKit talks to: clicks, menu choices, URLs, and the light/dark change.
 
-@interface BnTarget : NSObject
+@interface BnBridgeTarget : NSObject
 @end
-static BnTarget *g_target;
+static BnBridgeTarget *g_target;
 static int g_was_dark = -1;
 
 static int is_dark_now(void) {
@@ -415,7 +415,7 @@ static int is_dark_now(void) {
     return [best isEqualToString:NSAppearanceNameDarkAqua];
 }
 
-@implementation BnTarget
+@implementation BnBridgeTarget
 - (void)statusClicked:(id)sender {
     (void)sender;
     NSEvent *e = NSApp.currentEvent;
@@ -474,7 +474,7 @@ int32_t bloodnote_mac_start(void) {
         g_queue = [NSMutableArray array];
         pthread_mutex_unlock(&g_lock);
         [NSApplication sharedApplication];
-        g_target = [BnTarget new];
+        g_target = [BnBridgeTarget new];
         g_was_dark = is_dark_now();
         [NSApp addObserver:g_target forKeyPath:@"effectiveAppearance" options:0 context:NULL];
         // Both: at once if the app already runs, and again when launching finishes, before AppKit
