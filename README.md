@@ -25,7 +25,7 @@ To check a download, put the `.sha256` file from the same release beside it and 
 
 To update, replace the app. Your notes stay where they are.
 
-![The Bloodnote window with a note in it](docs/media/app.png)
+![A math note in Bloodnote, drawn by the app itself](docs/media/app.png)
 
 ## What it does
 
@@ -36,34 +36,30 @@ The first word of a note can turn it into something else:
 | First line | What the note does |
 |---|---|
 | `list` | Makes every line an item to check off |
-| `math` | Works out lines that end in `=`, with variables, units and currencies |
+| `math` | Works out lines that end in `=`, with variables, percentages, units and currencies |
 | `sum` | Adds up the numbers |
 | `avg` | Averages the numbers |
 | `count` | Counts items, lines, words and characters |
-| `code` | Leaves the text alone, for code |
-| `paste` | Adds whatever you copy next, until you press Escape |
-| `timer 5` | Counts down five minutes. `timer` alone is a stopwatch, and `timer pomo` is a pomodoro. |
+| `code` | Leaves the text alone and colours it as code |
 
-A title can follow a colon, as in `list: Groceries`. Type `/` at the start of a line to see the words.
+A title can follow a colon, as in `list: Groceries`. Type `/` at the start of a line to see the words, and choose others in Settings.
+
+Type `timer 5` and Return for a countdown of five minutes. `timer` alone is a stopwatch, and `timer pomo` is a pomodoro.
 
 It also does this:
 
-- Pasted text loses its formatting. Long links are shown short, but stay whole when you copy them.
-- An image dropped on a note becomes text. Your Mac reads it, and the image isn't sent anywhere.
+- Lines that start with `[]`, `-` or `1.` become checkboxes, bullets and numbered items in any note.
+- Pasted text loses its list marks. Long links are shown short, but stay whole when you copy them.
 - Headings, bold, italic, underline and strikethrough use simple Markdown marks.
-- Notes can go to plain text, Markdown, PDF, Apple Notes, Obsidian or Bear.
-- Deleted notes can be brought back until the trash is emptied.
-- Other apps and scripts can use `bloodnote://` addresses. This makes a note:
-
-  ```sh
-  open "bloodnote://x-callback-url/createNote?content=Buy%20milk"
-  ```
+- You can search all notes, and find and replace in one.
+- Deleted notes wait in The Void, where you can bring them back until it is emptied.
 
 ## Shortcuts
 
 | Keys | Does |
 |---|---|
 | Option-A | Shows or hides Bloodnote from any app |
+| Command-N | Starts a new note |
 | Command-[ and Command-] | Goes to the previous or next note |
 | Command-1 | Goes to the newest note |
 | Command-Shift-1 | Moves this note to the front |
@@ -78,30 +74,32 @@ It also does this:
 | Command-/ | Comments a line out |
 | Option-Up and Option-Down | Moves a line |
 | Command-Shift-V | Pastes without changing the text |
-| Command-click | Opens a link |
-| Command-S | Exports to the place you chose in Settings |
+| Command-click, or Command-Return | Opens a link |
+| Command-plus and Command-minus | Makes the text bigger or smaller |
 | Command-P | Keeps the window above others |
-| Command-W | Closes the window |
+| Command-W | Closes the window. Option-A brings it back. |
 
 You can change Option-A in Settings.
 
 ## Your notes and the network
 
-Your notes are on your Mac, in `~/Library/Application Support/Bloodnote`. Copy that folder to back them up. They aren't encrypted by Bloodnote.
+Your notes are in one SQLite file on your Mac, in `~/Library/Application Support/Bloodnote`. Bloodnote doesn't make backups, so copy that folder if you need one. They aren't encrypted by Bloodnote.
 
-The only thing Bloodnote asks the network for is exchange rates, for currencies in `math` notes. They come from the free [exchange-api](https://github.com/fawazahmed0/exchange-api). The request doesn't contain anything from your notes, and you can turn it off in Settings. There is no account, no sync, no tracking and no update check. When you open a link or send a note to another app, that app does what it always does.
+The only thing Bloodnote asks the network for is exchange rates, for currencies in `math` notes. They come from the free [exchange-api](https://github.com/fawazahmed0/exchange-api). The request doesn't contain anything from your notes. There is no account, no sync, no tracking and no update check. When you open a link, your browser does what it always does.
 
 To remove everything, delete the app and that folder.
 
 ## Size and memory
 
-**TODO: not measured yet.** Measure the released 0.1.0 zip and app, and say on which Mac and macOS version.
+Measured on 30 December 2026 with a build of 0.1.0 from shortly before its release, on a MacBook Pro with an M4 Pro and macOS 26.7.5.
 
 | | Bloodnote 0.1.0 |
 |---|---|
-| Download | TODO |
-| Installed | TODO |
-| Memory when idle, the "Footprint" | TODO |
+| Download | 3.5 MB |
+| Installed | 6.1 MB |
+| Memory when idle | 37 MB |
+
+Memory is the "Footprint" that macOS reports, with one empty note open and a minute after starting. It peaked at 212 MB while starting.
 
 ## Themes
 
@@ -117,8 +115,9 @@ Bloodnote comes with 14 themes, seven dark and seven light. Bloodnote Dark and B
 
 - It runs only on Macs with Apple silicon.
 - Notes don't sync between Macs, and there is no iPhone or iPad app.
+- It can't read text from images, collect what you copy, export notes, live in the menu bar or answer links from other apps yet.
 - There are no extensions.
-- Apple hasn't checked the app. After an update, your Mac may ask again for permissions you already gave.
+- Apple hasn't checked the app.
 - Blood itself is at an early stage and still changing.
 
 ## Build it yourself
