@@ -1,0 +1,365 @@
+/// The main call: what a note shows for its text.
+namespace bloodnote_engine
+
+/// Works out everything a note shows. `caret` is where the text cursor is, or `NO_CARET`: a link
+/// it touches stays whole. Any text is fine, and the time taken grows with its length.
+pub fn analyze(text: str, caret: u64, o: Options) -> Analysis {
+    let b: [u8] = text
+    let Layout { head, lines } = layout(text, o)
+    let spans: Vec<Span> = []
+    let virtuals: Vec<Virtual> = []
+    let links: Vec<Link> = []
+    let memory = new_memory()
+    let numbers = Numbers { sum: 0.0, count: 0 }
+    let code = syntax.start(if head.mode is .Code && head.title_end > head.title_start { text[head.title_start..head.title_end] } else { o.code_language })
+    let runs: Vec<syntax.Span> = []
+    let calculates = head.mode is .Math | .Sum | .Avg
+
+    if head.key_end > 0 {
+        let end = lines[0].end
+        if head.mode is .Timer | .Paste {
+            push_span(mut spans, 0, trim_end(b, 0, end), .Keyword)
+        } else {
+            push_span(mut spans, 0, head.key_end, .Keyword)
+            push_span(mut spans, head.title_start, head.title_end, .Title)
+        }
+    }
+    for at in 0..lines.len() {
+        let line = lines[at]
+        match line.kind {
+            .Keyword => {},
+            .Fence => {
+                push_span(mut spans, line.start, line.end, .Dimmed)
+                // Every fence starts afresh; the language is on the one that opens.
+                let from = skip_space(b, line.start, line.end) + 3
+                let name = if from < line.end { text[from..line.end].trim() } else { "" }
+                code = syntax.start(if name.is_empty() { o.code_language } else { name })
+            },
+            .Code => {
+                runs.clear()
+                syntax.lex_line(mut code, text[line.start..line.end], mut runs)
+                for r in runs {
+                    if code_role(r.tone) is .Some(role) { push_span(mut spans, line.start + r.start, line.start + r.end, role) }
+                }
+            },
+            .Comment => {
+                push_span(mut spans, line.start, line.end, .Comment)
+                if o.detect_links { find_links(text, line.start, line.end, mut links) }
+            },
+            .Heading(level) => {
+                let first_link = links.len()
+                push_span(mut spans, line.start, line.end, .Heading)
+                push_span(mut spans, line.start, line.start + level, .Dimmed)
+                if o.detect_links { find_links(text, line.start, line.end, mut links) }
+                push_text_spans(b, line.start + level + 1, line.end, links, first_link, mut spans)
+                if head.mode is .Sum | .Avg { add_numbers(b, line.start, line.end, links, first_link, o, mut numbers, mut spans) }
+            },
+            .Text => {
+                let from = line.content_start
+                let to = line.content_end
+                let first_link = links.len()
+                if o.detect_links { find_links(text, from, to, mut links) }
+                if line.checked && line.marker is .Checkbox | .Bullet | .Number {
+                    push_span(mut spans, from, to, .Dimmed)
+                    push_span(mut spans, from, to, .Strike)
+                } else {
+                    push_text_spans(b, from, to, links, first_link, mut spans)
+                }
+                push_span(mut spans, line.content_end, line.end, .Dimmed)
+                if !(head.mode is .Timer | .Paste) && from == line.start && command_word_end(text[from..to], o) > 0
+                    && read_command(text[from..to], o) is .Some(.Timer { .. }) {
+                    push_span(mut spans, from, trim_end(b, from, to), .Keyword)
+                }
+                if calculates {
+                    let end = trim_end(b, from, to)
+                    let asks = end > from && b[end - 1] == '='
+                    if head.mode is .Math || asks {
+                        let reading = read_line(text, from, to, at, mut memory, o, mut spans)
+                        push_result(reading, at, line.end, end == line.end, mut virtuals)
+                        if reading.outcome is .Answer { value, .. } { numbers.add(value.x) }
+                    } else {
+                        // A definition still sets its variable, for the lines that end in `=`.
+                        let unused: Vec<Span> = []
+                        let _ = read_line(text, from, to, at, mut memory, o, mut unused)
+                        let start = from
+                        for i in from..to { if b[i] == '=' { start = i + 1 } }
+                        add_numbers(b, start, to, links, first_link, o, mut numbers, mut spans)
+                    }
+                }
+            },
+        }
+    }
+
+    let last = lines.len() - 1
+    match head.mode {
+        .Sum => push_end(mut virtuals, last, b.len(), "Total: ", format_number(numbers.sum, o)),
+        .Avg => if numbers.count > 0 {
+            push_end(mut virtuals, last, b.len(), "Average: ", format_number(numbers.sum / numbers.count.to_f64(), o))
+        },
+        .Count => push_counts(text, lines, o, mut virtuals),
+        _ => {},
+    }
+    shorten_links(text, caret, o, mut links)
+    sort_spans(mut spans)
+    let empty = lines.len() == 1 || (lines.len() == 2 && lines[1].start == lines[1].end)
+    let hint = if !empty { "" } else { mode_hint(head.mode) }
+    let Memory { variables, .. } = memory
+    Analysis {
+        mode: head.mode
+        keyword: text[0..head.key_end].clone()
+        title: text[head.title_start..head.title_end].clone()
+        spans, virtuals, lines, links, variables, hint
+    }
+}
+
+/// Pass this as `caret` when the note has no text cursor.
+pub const NO_CARET: u64 = 18446744073709551615
+
+priv fn push_span(mut spans: Vec<Span>, start: u64, end: u64, role: Role) {
+    if end > start { spans.push(Span { start, end, role }) }
+}
+
+/// The Markdown and links of a stretch of ordinary text.
+priv fn push_text_spans(b: [u8], from: u64, to: u64, links: Vec<Link>, first: u64, mut spans: Vec<Span>) {
+    for i in first..links.len() { push_span(mut spans, links[i].start, links[i].end, .Link) }
+    for m in find_markup(b, from, to, links, first) {
+        push_span(mut spans, m.open, m.start, .Dimmed)
+        if !(m.role is .Dimmed) { push_span(mut spans, m.start, m.end, m.role) }
+        push_span(mut spans, m.end, m.close, .Dimmed)
+    }
+}
+
+priv fn code_role(tone: syntax.Tone) -> Option<Role> {
+    match tone {
+        .Keyword => .Some(.Keyword),
+        .StringLit | .Number | .Constant | .Addition => .Some(.Result),
+        .Comment | .Deletion | .Info => .Some(.Comment),
+        .Type | .Function | .Property | .Parameter => .Some(.Variable),
+        .Operator | .Punctuation => .Some(.Operator),
+        .Plain | .Space | .Variable => .None,
+    }
+}
+
+@derive(Copy)
+priv struct Numbers {
+    priv sum: f64
+    priv count: u64
+}
+
+priv fn Numbers.add(mut n: Numbers, x: f64) {
+    n.sum += x
+    n.count += 1
+}
+
+/// Adds up the numbers standing in `b[from..to]`, but for digits inside words and links. A minus
+/// right before a number, with nothing before it, belongs to it.
+priv fn add_numbers(b: [u8], from: u64, to: u64, links: Vec<Link>, first: u64, o: Options, mut n: Numbers, mut spans: Vec<Span>) {
+    let next = first
+    let i = from
+    while i < to {
+        while next < links.len() && links[next].end <= i { next += 1 }
+        if next < links.len() && links[next].start <= i {
+            i = links[next].end
+            continue
+        }
+        let c = b[i]
+        let point = c == '.' || (o.decimal_comma && c == ',')
+        if is_digit(c) || (point && i + 1 < to && is_digit(b[i + 1])) {
+            let (end, x) = read_number(b, i, to, o.decimal_comma, true)
+            if end > i {
+                // Back over a currency symbol to a minus: `-$5`.
+                let sign = i
+                while sign > from && !is_space(b[sign - 1]) && b[sign - 1] != '-' && !is_plain_word(b[sign - 1]) && i - sign < 4 { sign -= 1 }
+                let minus = sign > from && b[sign - 1] == '-' && (sign == from + 1 || is_space(b[sign - 2]))
+                    && (sign == i || symbol_at(b, sign, i, o) == i - sign)
+                n.add(if minus { -x } else { x })
+                push_span(mut spans, if minus { sign - 1 } else { i }, end, .Result)
+                i = end
+                // `3rd` and `5cm` count, the rest of the word doesn't.
+                while i < to && is_word(b[i]) && !is_digit(b[i]) { i += 1 }
+                continue
+            }
+        }
+        if is_word(c) && symbol_at(b, i, to, o) == 0 {
+            while i < to && is_word(b[i]) && symbol_at(b, i, to, o) == 0 { i += 1 }
+            continue
+        }
+        i += std.num.max(symbol_at(b, i, to, o), 1)
+    }
+}
+
+priv fn push_result(r: Reading, line: u64, at: u64, needs_space: bool, mut virtuals: Vec<Virtual>) {
+    if !r.asks { return }
+    match r.outcome {
+        .Nothing => {},
+        .Answer { text, .. } => {
+            let shown = if needs_space { " $text" } else { text.clone() }
+            virtuals.push(Virtual { place: .AfterLine, line, at, text: shown, role: .Result, copy: text.clone() })
+        },
+        .Failed(why) => {
+            let shown = if needs_space { " $why" } else { why.clone() }
+            virtuals.push(Virtual { place: .AfterLine, line, at, text: shown, role: .Dimmed, copy: "" })
+        },
+    }
+}
+
+priv fn push_end(mut virtuals: Vec<Virtual>, line: u64, at: u64, label: str, value: str) {
+    virtuals.push(Virtual { place: .End, line, at, text: "$label$value", role: .Result, copy: value.clone() })
+}
+
+/// Items, lines, words and characters of a count note, its first line and comments left out, and
+/// the two usual English readability scores once there is a sentence's worth.
+priv fn push_counts(text: str, lines: Vec<Line>, o: Options, mut virtuals: Vec<Virtual>) {
+    let b: [u8] = text
+    let items: u64 = 0
+    let count: u64 = 0
+    let words: u64 = 0
+    let characters: u64 = 0
+    let syllables: u64 = 0
+    let sentences: u64 = 0
+    for at in 1..lines.len() {
+        let line = lines[at]
+        if line.kind is .Comment { continue }
+        count += 1
+        let ended = true
+        let i = line.start
+        while i < line.end {
+            i = skip_space(b, i, line.end)
+            let from = i
+            let word = false
+            while i < line.end && !is_space(b[i]) {
+                if is_word(b[i]) { word = true }
+                i += 1
+            }
+            if word {
+                words += 1
+                syllables += count_syllables(b, from, i)
+                ended = false
+            }
+            if i > from && !ended && (b[i - 1] == '.' || b[i - 1] == '!' || b[i - 1] == '?') {
+                sentences += 1
+                ended = true
+            }
+        }
+        if !ended { sentences += 1 }
+        if trim_end(b, line.start, line.end) > line.start { items += 1 }
+        characters += std.text.grapheme_count(text[line.start..line.end])
+    }
+    let last = lines.len() - 1
+    let whole = whole_digits(o)
+    for (label, n) in [("Items: ", items), ("Lines: ", count), ("Words: ", words), ("Characters: ", characters)] {
+        push_end(mut virtuals, last, b.len(), label, format_number(n.to_f64(), whole))
+    }
+    if words >= 10 && sentences > 0 && std.text.is_ascii(text.replace("’", "'").replace("“", "\"").replace("”", "\"")) {
+        let per_sentence = words.to_f64() / sentences.to_f64()
+        let per_word = syllables.to_f64() / words.to_f64()
+        let one = Options { digits: 1, thousands: o.thousands, decimal_comma: o.decimal_comma, ..Options.default() }
+        push_end(mut virtuals, last, b.len(), "Reading ease: ", format_number(206.835 - 1.015 * per_sentence - 84.6 * per_word, one))
+        push_end(mut virtuals, last, b.len(), "Grade level: ", format_number(std.f64.max(0.39 * per_sentence + 11.8 * per_word - 15.59, 0.0), one))
+    }
+}
+
+/// Groups of vowels, without a silent last `e`: near enough for the scores.
+priv fn count_syllables(b: [u8], from: u64, to: u64) -> u64 {
+    let n: u64 = 0
+    let in_vowels = false
+    let last = to
+    while last > from && !is_word(b[last - 1]) { last -= 1 }
+    for i in from..last {
+        let c = b[i] | 32
+        let vowel = c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' || c == 'y'
+        if vowel && !in_vowels && !(c == 'e' && i + 1 == last && n > 0) { n += 1 }
+        in_vowels = vowel
+    }
+    std.num.max(n, 1)
+}
+
+/// Which of two spans over the same range comes first; the later colour wins.
+priv fn rank(role: Role) -> u8 {
+    match role {
+        .Heading => 0,
+        .Comment => 1,
+        .Dimmed => 2,
+        .Bold => 3,
+        .Italic => 4,
+        .Underline => 5,
+        .Strike => 6,
+        .Title => 7,
+        .Variable => 8,
+        .Operator => 9,
+        .Result => 10,
+        .Link => 11,
+        .Keyword => 12,
+    }
+}
+
+priv fn compare_spans(a: Span, c: Span) -> Ordering {
+    if a.start != c.start { return a.start.cmp(c.start) }
+    if a.end != c.end { return c.end.cmp(a.end) }
+    rank(a.role).cmp(rank(c.role))
+}
+
+priv fn sort_spans(mut spans: Vec<Span>) {
+    for i in 1..spans.len() {
+        if compare_spans(spans[i - 1], spans[i]) is .Greater {
+            spans.sort_by { a, c => compare_spans(a, c) }
+            return
+        }
+    }
+}
+
+/// A stretch of the note drawn one way.
+@derive(Copy, Eq, Show)
+pub struct Run {
+    pub start: u64
+    pub end: u64
+    /// `.None` is the text's own colour.
+    pub color: Option<Role>
+    pub heading: bool
+    pub bold: bool
+    pub italic: bool
+    pub underline: bool
+    pub strike: bool
+}
+
+/// [[Analysis.spans]] cut into runs that don't overlap, in order. Text no run covers is plain.
+pub fn runs(spans: Vec<Span>) -> Vec<Run> {
+    let out: Vec<Run> = []
+    let active: Vec<Span> = []
+    let next: u64 = 0
+    let at: u64 = 0
+    while next < spans.len() || !active.is_empty() {
+        if active.is_empty() { at = std.num.max(at, spans[next].start) }
+        while next < spans.len() && spans[next].start <= at {
+            active.push(spans[next])
+            next += 1
+        }
+        let stop = if next < spans.len() { spans[next].start } else { NO_CARET }
+        for s in active { stop = std.num.min(stop, s.end) }
+        let r = Run {
+            start: at, end: stop, color: .None, heading: false, bold: false, italic: false, underline: false, strike: false,
+        }
+        for s in active {
+            match s.role {
+                .Heading => { r.heading = true },
+                .Bold => { r.bold = true },
+                .Italic => { r.italic = true },
+                .Underline => { r.underline = true },
+                .Strike => { r.strike = true },
+                _ => { r.color = .Some(s.role) },
+            }
+        }
+        if stop > at { out.push(r) }
+        at = stop
+        active.retain { s => s.end > stop }
+    }
+    out
+}
+
+priv fn mode_hint(mode: Mode) -> str {
+    match mode {
+        .Paste => "Return starts AutoPaste: whatever you copy lands in this note.\n\nEsc stops it.\n\nWrite paste(, ) to put a comma and a space between the items instead of a new line. Anything between the brackets works.",
+        .Timer => "timer counts up\ntimer 5 counts down 5 minutes\ntimer 3:30 counts down 3 min 30 s\ntimer 9am counts down to 9 o'clock\ntimer pomo is 25 minutes of work, 5 of rest\ntimer 57 11 sets your own work and rest\ntimer 5: Tea gives it a name\n\ntimer p pauses and resumes\ntimer r starts over\ntimer s stops",
+        _ => "",
+    }
+}

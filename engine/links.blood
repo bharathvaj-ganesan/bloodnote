@@ -1,0 +1,148 @@
+/// Finding links in a line and shortening them for the eye. The note keeps the whole address.
+namespace bloodnote_engine
+
+/// Endings that make a bare `example.com` a link.
+priv const DOMAINS: str = " com org net io dev app co ai me gov edu info biz uk de fr es it nl eu us ca au jp in br ch se no fi dk pl be at ie nz kr cn ly sh so xyz tv fm gg cc tech site online store blog page news cloud design studio "
+
+/// The part of an address after `://` before it shortens at all, and how much of its end stays.
+priv const KEPT_END: u64 = 6
+
+/// The links of one line, whose text is `b[from..to]`. Their `display` is still empty.
+priv fn find_links(text: str, from: u64, to: u64, mut links: Vec<Link>) {
+    let b: [u8] = text
+    let i = from
+    while i < to {
+        while i < to && is_space(b[i]) { i += 1 }
+        let start = i
+        let hint = false
+        while i < to && !is_space(b[i]) {
+            if b[i] == '.' || b[i] == ':' || b[i] == '@' { hint = true }
+            i += 1
+        }
+        if hint { link_in(text, start, i, mut links) }
+    }
+}
+
+priv fn is_scheme(c: u8) -> bool { is_letter(c) || is_digit(c) || c == '+' || c == '-' || c == '.' }
+
+/// Finds the link in one run of text without spaces, if it has one.
+priv fn link_in(text: str, from: u64, to: u64, mut links: Vec<Link>) {
+    let b: [u8] = text
+    let mark = std.bytes.find(b, from, to, "://")
+    if mark < to {
+        let start = mark
+        while start > from && is_scheme(b[start - 1]) { start -= 1 }
+        while start < mark && !is_letter(b[start]) { start += 1 }
+        let end = link_end(b, mark + 3, to)
+        if mark - start >= 2 && end > mark + 3 {
+            links.push(Link { start, end, url: text[start..end].clone(), display: "" })
+        }
+        return
+    }
+    let start = from
+    while start < to && b[start] < 128 && !is_letter(b[start]) && !is_digit(b[start]) { start += 1 }
+    let end = link_end(b, start, to)
+    let host_end = start
+    let at_sign: u64 = 0
+    let dots: u64 = 0
+    let last_dot = start
+    while host_end < end {
+        let c = b[host_end]
+        if c == '@' && at_sign == 0 && host_end > start {
+            at_sign = host_end
+            dots = 0
+        } else if c == '.' {
+            dots += 1
+            last_dot = host_end
+        } else if !(is_letter(c) || is_digit(c) || c == '-' || (at_sign == 0 && (c == '_' || c == '+'))) {
+            break
+        }
+        host_end += 1
+    }
+    if dots == 0 || last_dot + 2 >= host_end || last_dot == start || (at_sign > 0 && last_dot == at_sign + 1) { return }
+    if host_end - last_dot > 12 { return }
+    for i in last_dot + 1..host_end { if !is_letter(b[i]) { return } }
+    if at_sign > 0 {
+        links.push(Link { start, end: host_end, url: "mailto:${text[start..host_end]}", display: "" })
+        return
+    }
+    if host_end < end && !(b[host_end] == '/' || b[host_end] == '?' || b[host_end] == '#' || b[host_end] == ':') { return }
+    let label = text[last_dot + 1..host_end].clone()
+    let ending = std.text.ascii_lower_str(label)
+    if has_at(b, start, end, "www.") && dots >= 2 || DOMAINS.contains(" $ending ") {
+        links.push(Link { start, end, url: "https://${text[start..end]}", display: "" })
+    }
+}
+
+/// Where an address that has reached `at` ends: before quotes, wide punctuation, closing marks
+/// that weren't opened in it, and the punctuation of the sentence around it.
+priv fn link_end(b: [u8], at: u64, to: u64) -> u64 {
+    let end = at
+    let round: u64 = 0
+    let square: u64 = 0
+    while end < to {
+        let c = b[end]
+        if c == '"' || c == '<' || c == '>' || c == '`' || c < 32 { break }
+        if c == '(' { round += 1 }
+        if c == '[' { square += 1 }
+        if c == ')' {
+            if round == 0 { break }
+            round -= 1
+        }
+        if c == ']' {
+            if square == 0 { break }
+            square -= 1
+        }
+        // CJK punctuation, kana, ideographs, full-width forms and curly quotes.
+        if c >= 0xE3 && c <= 0xE9 || c == 0xEF || (c == 0xE2 && end + 1 < to && b[end + 1] == 0x80) { break }
+        end += 1
+    }
+    while end > at {
+        let c = b[end - 1]
+        if !(c == '.' || c == ',' || c == ';' || c == ':' || c == '!' || c == '?' || c == '\'' || c == '*' || c == '~') { break }
+        end -= 1
+    }
+    end
+}
+
+/// `+docs.example.com/...f3a9b1+`, or "" when that wouldn't be shorter than the text itself.
+priv fn short_link(text: str) -> str {
+    let b: [u8] = text
+    let n = b.len()
+    let scheme = std.bytes.find(b, 0, n, "://")
+    let host = if scheme < n { scheme + 3 } else { 0 }
+    let host_end = host
+    while host_end < n && b[host_end] != '/' && b[host_end] != '?' && b[host_end] != '#' { host_end += 1 }
+    let end = n
+    while end > host_end && b[end - 1] == '/' { end -= 1 }
+    if end <= host_end + 1 + KEPT_END { return "" }
+    let tail = text.floor_char_boundary(end - KEPT_END)
+    let short = "+${text[host..host_end]}/...${text[tail..end]}+"
+    if short.len() < n { short } else { "" }
+}
+
+/// Fills in what each link shows: whole while the caret touches it or a person has expanded it.
+priv fn shorten_links(text: str, caret: u64, o: Options, mut links: Vec<Link>) {
+    if !o.shorten_links { return }
+    let counts: Map<str, u64> = Map.new()
+    for link in mut links {
+        let short = short_link(text[link.start..link.end])
+        if short.is_empty() { continue }
+        let count = (counts.lookup(link.url) ?? 0) + 1
+        counts.insert(link.url.clone(), count)
+        if (caret >= link.start && caret <= link.end) || o.expanded_links.contains(link.url) { continue }
+        if count > 1 { short.push("[$count]") }
+        link.display = short
+    }
+}
+
+/// The link the caret or a click at `at` is on, its ends included.
+pub fn link_at(links: Vec<Link>, at: u64) -> Option<u64> {
+    let lo: u64 = 0
+    let hi = links.len()
+    while lo < hi {
+        let mid = (lo + hi) / 2
+        if links[mid].end < at { lo = mid + 1 } else { hi = mid }
+    }
+    if lo < links.len() && links[lo].start <= at { .Some(lo) } else { .None }
+}

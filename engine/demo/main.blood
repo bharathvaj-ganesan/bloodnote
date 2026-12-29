@@ -1,0 +1,132 @@
+/// `blood run bloodnote_engine_demo.main -- NOTE`: prints the analysis of a note file.
+/// `--time N` makes a math note of N lines instead and times the main call on it.
+namespace bloodnote_engine_demo
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let args = std.os.args()
+    if args.len() == 2 && args[0] == "--time" {
+        let lines = std.num.parse_u64(args[1]) catch { std.Malformed { .. } | std.Overflow { .. } => 2000 }
+        print(timing(lines))
+        return 0
+    }
+    if args.len() == 0 {
+        std.sys.Stdio.eprintln("usage: demo NOTE [RATES.json] | demo --time LINES")
+        return 2
+    }
+    let o = bloodnote_engine.Options.default()
+    try {
+        let text = std.sys.Fs.read_text(args[0])?
+        if args.len() > 1 { o.rates = bloodnote_engine.rates.parse(std.sys.Fs.read(args[1])?)? }
+        print(describe(text, o))
+        0
+    } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("demo: can't read ${args[0]} as text")
+            1
+        },
+        bloodnote_engine.rates.Unreadable { why } => {
+            std.sys.Stdio.eprintln("demo: rates: $why")
+            1
+        },
+    }
+}
+
+priv fn print(text: str) needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(text)? } catch { e => { std.sys.Stdio.eprintln("demo: $e") } }
+}
+
+priv fn describe(text: str, o: bloodnote_engine.Options) -> str {
+    let a = bloodnote_engine.analyze(text, bloodnote_engine.NO_CARET, o)
+    let s = "mode ${name(a.mode)}"
+    if !a.keyword.is_empty() { s.push(", keyword \"${a.keyword}\"") }
+    if !a.title.is_empty() { s.push(", title \"${a.title}\"") }
+    s.push("\n\n")
+    for i in 0..a.lines.len() {
+        let line = a.lines[i]
+        s.push_u64_pad_start(i + 1, 4, std.text.Char(32))
+        s.push("  ")
+        for _ in 0..line.indent { s.push("    ") }
+        match line.marker {
+            .None => {},
+            .Checkbox => s.push(if line.checked { "[x] " } else { "[ ] " }),
+            .Bullet => s.push("• "),
+            .Number => s.push("${line.label} "),
+        }
+        s.push(text[line.content_start..line.content_end])
+        for v in a.virtuals {
+            if v.line == i && v.place is .AfterLine { s.push("«${v.text}»") }
+        }
+        s.push("\n")
+    }
+    for v in a.virtuals { if v.place is .End { s.push("      «${v.text}»\n") } }
+    if !a.hint.is_empty() { s.push("\nhint:\n${a.hint}\n") }
+    s.push("\nspans\n")
+    for p in a.spans {
+        let covered = text[p.start..p.end].clone()
+        s.push("  ${p.start}..${p.end} ${name(p.role)} ${std.text.fmt_quoted(covered)}\n")
+    }
+    if !a.links.is_empty() { s.push("\nlinks\n") }
+    for l in a.links { s.push("  ${l.start}..${l.end} ${l.url} ${l.display}\n") }
+    if !a.variables.is_empty() { s.push("\nvariables\n") }
+    for v in a.variables { s.push("  ${v.name} = ${v.value}\n") }
+    s
+}
+
+/// `Role.Keyword` as `Keyword`.
+priv fn name<T: std.Show>(x: T) -> str {
+    let s = std.text.show(x)
+    let dot = s.find(".") ?? 0
+    s[dot + 1..].clone()
+}
+
+priv fn timing(lines: u64) -> str {
+    let o = bloodnote_engine.Options.default()
+    let s = ""
+    for kind in ["math", "list", "sum", "code: swift", "plain"] {
+        let text = sample_note(kind, lines)
+        let times: Vec<u64> = []
+        for i in 0..41 {
+            let start = std.perf.now_ns()
+            let a = bloodnote_engine.analyze(text, text.len() * i / 41, o)
+            let taken = std.perf.now_ns() - start
+            if a.lines.len().black_box() > 0 { times.push(taken) }
+        }
+        times.sort()
+        s.push("$kind: $lines lines, ${text.len()} bytes: median ${times[20] / 1000} µs, slowest ${times[40] / 1000} µs\n")
+    }
+    s
+}
+
+/// A made-up note of `lines` lines for timing: `kind` is its first line, or `plain` for none.
+priv fn sample_note(kind: str, lines: u64) -> str {
+    let s = std.text.with_capacity(lines * 40)
+    if kind != "plain" { s.push("$kind\n") }
+    for i in 1..lines {
+        let line = if kind.starts_with("math") || kind == "sum" {
+            match i % 8 {
+                0 => "budget for week ${i / 8}: $$${i * 3}.50",
+                1 => "12 beds x ${i % 9 + 1} plants =",
+                2 => "budget for week ${i / 8} * (1 + 15%) =",
+                3 => "// a remark about line $i",
+                4 => "$$4.25 for lychee + $$21 for moon cakes =",
+                5 => "${i % 90} oz to lbs =",
+                6 => "ans * 2 + ${i % 7} =",
+                _ => "",
+            }
+        } else if kind.starts_with("code") {
+            if i % 3 == 0 { "    // step $i" } else { "    let value$i = compute(\"item $i\", count: $i)" }
+        } else {
+            match i % 6 {
+                0 => "- [ ] send **the recap** to *everyone* before $i",
+                1 => "see https://docs.example.com/presentation/d/1n2JEw7ZYnU-$i",
+                2 => "\t- nested point $i",
+                3 => "$i. numbered item with ~~old~~ __new__ words",
+                4 => "お茶を買う 🍵 number $i",
+                _ => "plain words on line $i, nothing else /x",
+            }
+        }
+        s.push(line)
+        s.push("\n")
+    }
+    s
+}

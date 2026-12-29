@@ -1,0 +1,226 @@
+/// The shapes the engine takes and gives. Every offset is a byte offset into the note's text and
+/// lies on a character boundary; every range is half open, `[start, end)`.
+namespace bloodnote_engine
+
+/// What a note does, set by the keyword on its first line.
+@derive(Copy, Eq, Show)
+pub enum Mode {
+    Plain
+    List
+    Math
+    Sum
+    Avg
+    Count
+    Code
+    /// The first line is `paste` or `paste(, )`, and Return would start capturing.
+    Paste
+    /// The first line is a timer command, and Return would run it.
+    Timer
+}
+
+/// What a coloured range is. Bold, Italic, Underline, Strike and Heading change the letters; the
+/// others give a colour.
+@derive(Copy, Eq, Show)
+pub enum Role {
+    Keyword
+    Title
+    Variable
+    /// The colon after a variable's name, and punctuation in code.
+    Operator
+    Result
+    Link
+    Comment
+    Heading
+    Bold
+    Italic
+    Underline
+    Strike
+    Dimmed
+}
+
+@derive(Copy, Eq, Show)
+pub struct Span {
+    pub start: u64
+    pub end: u64
+    pub role: Role
+}
+
+/// Where a virtual text goes.
+@derive(Copy, Eq, Show)
+pub enum Place {
+    /// On the line, right after its last character.
+    AfterLine
+    /// Below the whole note, one line for each.
+    End
+}
+
+/// Text to draw that is not in the note.
+@derive(Eq, Show)
+pub struct Virtual {
+    pub place: Place
+    /// The line it belongs to: the last one for `Place.End`.
+    pub line: u64
+    /// Where in the note it goes: the end of that line.
+    pub at: u64
+    /// The text, with the space before it where one is needed.
+    pub text: str
+    pub role: Role
+    /// What a click copies; empty when there is nothing worth copying.
+    pub copy: str
+}
+
+@derive(Copy, Eq, Show)
+pub enum LineKind {
+    Text
+    /// The first line of a note with a keyword.
+    Keyword
+    /// `# `, `## ` or `### `.
+    Heading { level: u64 }
+    /// Starts with `//`.
+    Comment
+    /// In a fenced block, or anywhere below the first line of a code note.
+    Code
+    /// The ``` line that opens or closes a fenced block.
+    Fence
+}
+
+@derive(Copy, Eq, Show)
+pub enum MarkerKind { None, Checkbox, Bullet, Number }
+
+/// One line of the note. Of an item, the app hides `start..content_start` and draws a checkbox,
+/// bullet or number at `indent` instead: `start..marker_start` is white space, and
+/// `marker_start..content_start` the marker's own text (`- [ ] `, `2. `), which is empty in a list
+/// note. `content_end..end` is the check trigger (` /x`), likewise to hide.
+@derive(Eq, Show)
+pub struct Line {
+    pub start: u64
+    /// Before the line break.
+    pub end: u64
+    pub kind: LineKind
+    pub marker: MarkerKind
+    pub checked: bool
+    /// 0 at the left edge, 1 more for each Tab.
+    pub indent: u64
+    /// What to draw for a numbered item: `3.`, `b.`, `iv.`. Empty for the others.
+    pub label: str
+    pub marker_start: u64
+    pub content_start: u64
+    pub content_end: u64
+}
+
+@derive(Eq, Show)
+pub struct Link {
+    pub start: u64
+    pub end: u64
+    /// What to open: the text, with `https://` or `mailto:` put in front where it's missing.
+    pub url: str
+    /// What to draw instead of the text while the link is shortened; empty to draw it whole.
+    pub display: str
+}
+
+/// A variable of a math note and the value it has at the end of the note.
+@derive(Eq, Show)
+pub struct Variable {
+    pub name: str
+    pub value: f64
+    /// The line that set it last.
+    pub line: u64
+}
+
+/// Everything [[analyze]] finds.
+pub struct Analysis {
+    pub mode: Mode
+    /// The keyword as typed; empty in a plain note.
+    pub keyword: str
+    /// The text after `keyword:`; empty without one.
+    pub title: str
+    /// Sorted by `start`, the longer first where two start together. A colour may lie inside
+    /// another, and then the later one wins; see [[runs]] for a flat list.
+    pub spans: Vec<Span>
+    pub virtuals: Vec<Virtual>
+    /// One for each line of the text, in order, the last line included even when it's empty.
+    pub lines: Vec<Line>
+    pub links: Vec<Link>
+    pub variables: Vec<Variable>
+    /// Dimmed text to show below the first line of an otherwise empty note, or "".
+    pub hint: str
+}
+
+/// What happens to a list item when it's checked.
+@derive(Copy, Eq, Show)
+pub enum OnCheck { Stay, MoveToBottom, Delete }
+
+/// The words that turn a mode on. The first is the main one, which the "/" menu inserts.
+@derive(Eq, Show)
+pub struct Keyword {
+    pub mode: Mode
+    pub words: Vec<str>
+}
+
+/// The settings that change what a note computes. Take [[Options.default]] and change fields.
+pub struct Options {
+    pub keywords_on: bool
+    /// In the order of the "/" menu. Timer and Paste are commands and are left out of the menu.
+    pub keywords: Vec<Keyword>
+    pub check_trigger: str
+    /// What a bare line of a list note becomes.
+    pub list_style: MarkerKind
+    pub on_check: OnCheck
+    /// Which markers work in notes without the list keyword.
+    pub checkboxes: bool
+    pub bullets: bool
+    pub numbers: bool
+    pub detect_links: bool
+    pub shorten_links: bool
+    /// The URLs a person has expanded, as in `Link.url`: they stay whole.
+    pub expanded_links: Vec<str>
+    /// Digits after the point in results, 0 to 7.
+    pub digits: u64
+    pub thousands: bool
+    /// Read and write `1.000,25` instead of `1,000.25`.
+    pub decimal_comma: bool
+    pub currency_symbol: str
+    pub currency: str
+    /// What a bare `$10 =` converts to; empty for none.
+    pub second_currency: str
+    /// The word for the nearest answer above.
+    pub answer_word: str
+    /// Language of a code note without `code: language`.
+    pub code_language: str
+    /// Exchange rates; without them a conversion says that it has none.
+    pub rates: bloodnote_engine.rates.Rates
+}
+
+pub fn Options.default() -> Options {
+    Options {
+        keywords_on: true
+        keywords: [
+            Keyword { mode: .List, words: ["list"] }
+            Keyword { mode: .Math, words: ["math"] }
+            Keyword { mode: .Sum, words: ["sum"] }
+            Keyword { mode: .Avg, words: ["avg"] }
+            Keyword { mode: .Count, words: ["count"] }
+            Keyword { mode: .Code, words: ["code"] }
+            Keyword { mode: .Timer, words: ["timer"] }
+            Keyword { mode: .Paste, words: ["paste"] }
+        ]
+        check_trigger: "/x"
+        list_style: .Checkbox
+        on_check: .Stay
+        checkboxes: true
+        bullets: true
+        numbers: true
+        detect_links: true
+        shorten_links: true
+        expanded_links: []
+        digits: 2
+        thousands: true
+        decimal_comma: false
+        currency_symbol: "$$"
+        currency: "USD"
+        second_currency: "CAD"
+        answer_word: "ans"
+        code_language: "generic"
+        rates: bloodnote_engine.rates.Rates.none()
+    }
+}
