@@ -1,0 +1,18 @@
+{
+  "name": "Oxblood",
+  "appearance": "dark",
+  "card": "#4A0D18",
+  "text": "#FBE9D7",
+  "keyword": "#FFC24B",
+  "caret": "#FFC24B",
+  "result": "#FF9A4D",
+  "variable": "#F2A0A8",
+  "operator": "#FFD9A0",
+  "link": "#FFD08A",
+  "dimmed": "#C98A8C",
+  "accent": "#F25C54",
+  "selection": "#8A2233",
+  "checkbox": "#FFC24B",
+  "paper": "#5E1A26",
+  "scrollbar": "#95424E"
+}

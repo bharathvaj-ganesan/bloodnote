@@ -1,0 +1,691 @@
+/// Edits: each takes the note and its selection and gives both back changed. Offsets that are out
+/// of range, inside a character or the wrong way round are put right first. The first line of a
+/// note with a keyword is left alone unless an edit is about it.
+namespace bloodnote_engine
+
+/// The note after an edit, with its selection. `changed` is false when there was nothing to do.
+@derive(Eq, Show)
+pub struct Edited {
+    pub text: str
+    pub from: u64
+    pub to: u64
+    pub changed: bool
+}
+
+priv fn unchanged(text: str, from: u64, to: u64) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    Edited { text: text.clone(), from: a, to: c, changed: false }
+}
+
+priv fn ordered(text: str, from: u64, to: u64) -> (u64, u64) {
+    let a = boundary(text, from)
+    let c = boundary(text, to)
+    if a <= c { (a, c) } else { (c, a) }
+}
+
+/// Puts `with` in place of the selection and the caret after it.
+pub fn insert(text: str, from: u64, to: u64, with: str) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    let s = std.text.with_capacity(text.len() + with.len())
+    s.push(text[0..a])
+    s.push(with)
+    s.push(text[c..])
+    Edited { text: s, from: a + with.len(), to: a + with.len(), changed: a != c || !with.is_empty() }
+}
+
+/// Changes to make to a text at once: each replaces `from..to`; in order and not overlapping.
+priv struct Patch {
+    priv from: u64
+    priv to: u64
+    priv with: str
+    /// An offset right at an insertion stays in front of it instead of moving behind.
+    priv after: bool = false
+}
+
+/// Where an offset of the old text is in the new one.
+priv fn moved(at: u64, patches: Vec<Patch>) -> u64 {
+    let added: u64 = 0
+    let removed: u64 = 0
+    for p in patches {
+        if p.from > at || (p.from == at && p.after) { break }
+        if at < p.to || (at == p.to && p.to > p.from && p.after) {
+            // Inside what was replaced: as far in as the new text reaches.
+            return p.from + added - removed + std.num.min(at - p.from, p.with.len())
+        }
+        added += p.with.len()
+        removed += p.to - p.from
+    }
+    at + added - removed
+}
+
+priv fn patched(text: str, from: u64, to: u64, patches: Vec<Patch>) -> Edited {
+    if patches.is_empty() { return Edited { text: text.clone(), from, to, changed: false } }
+    let s = std.text.with_capacity(text.len() + 16)
+    let at: u64 = 0
+    for p in patches {
+        s.push(text[at..p.from])
+        s.push(p.with)
+        at = p.to
+    }
+    s.push(text[at..])
+    let a = boundary(s, moved(from, patches))
+    let c = boundary(s, moved(to, patches))
+    Edited { text: s, from: a, to: std.num.max(a, c), changed: true }
+}
+
+/// The first and last line a selection touches. One that ends at the start of a line leaves that
+/// line out.
+priv fn selected_lines(lines: Vec<Line>, from: u64, to: u64) -> (u64, u64) {
+    let first = line_at(lines, from)
+    let last = line_at(lines, to)
+    if last > first && lines[last].start == to { last -= 1 }
+    (first, last)
+}
+
+/// Removes the lines `at..stop` whole, with one line break.
+priv fn line_cut(text: str, lines: Vec<Line>, at: u64, stop: u64) -> (u64, u64) {
+    if stop < lines.len() { return (lines[at].start, lines[stop].start) }
+    (if at > 0 { lines[at].start - 1 } else { 0 }, text.len())
+}
+
+// Checking off
+
+/// Checks or unchecks the item on line `line`, as a click on its box does. With the options'
+/// `on_check`, an item that becomes checked may move below the others of its group or go away,
+/// and the items nested under it go with it.
+pub fn toggle_line(text: str, from: u64, to: u64, line: u64, o: Options) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    let l = layout(text, o)
+    if line >= l.lines.len() { return unchanged(text, a, c) }
+    toggle_lines(text, a, c, l, line, line, o)
+}
+
+/// Checks the items the selection touches, or unchecks them if all of them are checked.
+pub fn toggle_check(text: str, from: u64, to: u64, o: Options) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    let l = layout(text, o)
+    let (first, last) = selected_lines(l.lines, a, c)
+    toggle_lines(text, a, c, l, first, last, o)
+}
+
+priv fn toggle_lines(text: str, from: u64, to: u64, l: Layout, first: u64, last: u64, o: Options) -> Edited {
+    let in_list = l.head.mode is .List
+    let checkable: Vec<u64> = []
+    let all_checked = true
+    for at in first..last + 1 {
+        let line = l.lines[at]
+        if line.marker is .Checkbox || (in_list && !(line.marker is .None)) {
+            checkable.push(at)
+            if !line.checked { all_checked = false }
+        }
+    }
+    if checkable.is_empty() || (in_list && o.check_trigger.is_empty()) { return unchanged(text, from, to) }
+    let patches: Vec<Patch> = []
+    for at in checkable {
+        let line = l.lines[at]
+        if line.checked != all_checked { continue }
+        if in_list {
+            let end = trim_end(text, line.content_end, line.end)
+            if all_checked {
+                patches.push(Patch { from: line.content_end, to: end, with: "", after: true })
+            } else {
+                let stop = trim_end(text, line.start, line.content_end)
+                patches.push(Patch { from: stop, to: stop, with: " ${o.check_trigger}", after: true })
+            }
+        } else {
+            // The box is the last bracket pair of the marker.
+            let close = std.bytes.find_byte(text, line.marker_start, line.content_start, ']')
+            let open = std.bytes.find_byte(text, line.marker_start, line.content_start, '[')
+            // Written the short way without a dash: `[] ` and `- [ ] `.
+            let blank = if has_at(text, line.marker_start, line.end, "- ") { " " } else { "" }
+            patches.push(Patch { from: open + 1, to: close, with: if all_checked { blank } else { "x" } })
+        }
+    }
+    let done = patched(text, from, to, patches)
+    if all_checked || o.on_check is .Stay || !done.changed { return done }
+    settle(done, checkable, o)
+}
+
+/// Moves or deletes the items on `checked`, which have just been checked.
+priv fn settle(e: Edited, checked: Vec<u64>, o: Options) -> Edited {
+    let r = Edited { text: e.text.clone(), from: e.from, to: e.to, changed: true }
+    for i in 0..checked.len() {
+        // From the last to the first, so that the places of the others stay true.
+        let at = checked[checked.len() - 1 - i]
+        let l = layout(r.text, o)
+        let stop = subtree_end(l.lines, at)
+        if o.on_check is .Delete {
+            let (a, c) = line_cut(r.text, l.lines, at, stop)
+            r = patched(r.text, r.from, r.to, [Patch { from: a, to: c, with: "" }])
+        } else {
+            let end = stop
+            while end < l.lines.len() && !(l.lines[end].marker is .None) && l.lines[end].indent >= l.lines[at].indent { end += 1 }
+            r = rotate_lines(r, l.lines, at, stop, end)
+        }
+    }
+    renumbered(r, false, o)
+}
+
+/// The line after item `at` and everything nested under it.
+priv fn subtree_end(lines: Vec<Line>, at: u64) -> u64 {
+    let stop = at + 1
+    while stop < lines.len() && !(lines[stop].marker is .None) && lines[stop].indent > lines[at].indent { stop += 1 }
+    stop
+}
+
+/// Swaps the lines `a..m` with `m..z`. The selection stays with its text.
+priv fn rotate_lines(e: Edited, lines: Vec<Line>, a: u64, m: u64, z: u64) -> Edited {
+    if a == m || m == z { return Edited { text: e.text.clone(), from: e.from, to: e.to, changed: e.changed } }
+    let start = lines[a].start
+    let middle = lines[m].start
+    let end = lines[z - 1].end
+    let s = std.text.with_capacity(e.text.len())
+    s.push(e.text[0..start])
+    s.push(e.text[middle..end])
+    s.push("\n")
+    s.push(e.text[start..middle - 1])
+    s.push(e.text[end..])
+    Edited { text: s, from: rotated(e.from, start, middle, end), to: rotated(e.to, start, middle, end), changed: true }
+}
+
+/// Where an offset goes when the lines from `start` change places with those from `middle`.
+priv fn rotated(at: u64, start: u64, middle: u64, end: u64) -> u64 {
+    if at < start || at > end { at } else if at < middle { at + (end - middle) + 1 } else { at - (middle - start) }
+}
+
+/// Call it when typing completes the check trigger in front of the caret. In a list note, typing
+/// it checks the item; typing it again unchecks it and both triggers go. The caret goes to the end
+/// of the item's own text, so writing on doesn't break the trigger.
+pub fn apply_trigger(text: str, caret: u64, o: Options) -> Edited {
+    let at = boundary(text, caret)
+    let l = layout(text, o)
+    let here = line_at(l.lines, at)
+    let line = l.lines[here]
+    if !(l.head.mode is .List) || line.marker is .None || o.check_trigger.is_empty() || at < line.content_end
+        || line.content_end == line.end || at != trim_end(text, line.start, line.end) {
+        return unchanged(text, at, at)
+    }
+    let with = if line.checked { " ${o.check_trigger}" } else { "" }
+    let s = "${text[0..line.content_end]}$with${text[line.end..]}"
+    let e = Edited { text: s, from: line.content_end, to: line.content_end, changed: true }
+    if !line.checked || o.on_check is .Stay { return e }
+    settle(e, [here], o)
+}
+
+// Lists
+
+/// Return: splits the line, and in a list carries the marker on, numbers counting up. On an item
+/// without text it ends the list instead. Code keeps its indentation.
+pub fn new_line(text: str, from: u64, to: u64, o: Options) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    let l = layout(text, o)
+    let line = l.lines[line_at(l.lines, a)]
+    if line.kind is .Code {
+        let stop = std.num.min(skip_space(text, line.start, line.end), a)
+        return insert(text, a, c, "\n${text[line.start..stop]}")
+    }
+    if line.marker is .None || a < line.content_start { return insert(text, a, c, "\n") }
+    // Behind the hidden trigger, not in front of it.
+    let at = if a == c && a >= line.content_end { line.end } else { a }
+    let stop = std.num.max(at, c)
+    if l.head.mode is .List {
+        return insert(text, at, stop, "\n${text[line.start..line.marker_start]}")
+    }
+    if a == c && trim_end(text, line.content_start, line.end) == line.content_start {
+        return patched(text, line.start, line.start, [Patch { from: line.start, to: line.end, with: "" }])
+    }
+    let lead = text[line.start..line.marker_start].clone()
+    let marker = match line.marker {
+        .Number => "${read_mark(text, line.start, line.end).number + 1}. ",
+        .Bullet => "- ",
+        _ => {
+            if has_at(text, line.marker_start, line.end, "- ") {
+                "- [ ] "
+            } else if has_at(text, line.marker_start, line.end, "[ ] ") {
+                "[ ] "
+            } else {
+                "[] "
+            }
+        },
+    }
+    let e = insert(text, at, stop, "\n$lead$marker")
+    renumbered(e, false, o)
+}
+
+/// Tab: one level in for the items the selection touches; otherwise a tab at the caret.
+pub fn indent(text: str, from: u64, to: u64, o: Options) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    let l = layout(text, o)
+    let (first, last) = selected_lines(l.lines, a, c)
+    let patches: Vec<Patch> = []
+    let any = first < last
+    for at in first..last + 1 {
+        let line = l.lines[at]
+        if !(line.marker is .None) { any = true }
+        if line.kind is .Keyword || line.start == line.end || line.indent >= MAX_INDENT { continue }
+        patches.push(Patch { from: line.start, to: line.start, with: "\t" })
+    }
+    if !any { return insert(text, a, c, "\t") }
+    let e = patched(text, a, c, patches)
+    renumbered(e, false, o)
+}
+
+/// Shift+Tab: one level out for the lines the selection touches.
+pub fn outdent(text: str, from: u64, to: u64, o: Options) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    let b: [u8] = text
+    let l = layout(text, o)
+    let (first, last) = selected_lines(l.lines, a, c)
+    let patches: Vec<Patch> = []
+    for at in first..last + 1 {
+        let line = l.lines[at]
+        if line.kind is .Keyword { continue }
+        let stop = line.start
+        if stop < line.end && b[stop] == '\t' {
+            stop += 1
+        } else {
+            while stop < line.end && stop < line.start + 4 && b[stop] == ' ' { stop += 1 }
+        }
+        if stop > line.start { patches.push(Patch { from: line.start, to: stop, with: "" }) }
+    }
+    let e = patched(text, a, c, patches)
+    if !e.changed { return e }
+    renumbered(e, false, o)
+}
+
+/// Rewrites the numbers of numbered lists so that each list counts on from its first number. A
+/// list ends at a line that isn't an item, or at an item further out. Call it after an edit that
+/// isn't one of these, such as deleting a line.
+pub fn renumber(text: str, from: u64, to: u64, o: Options) -> Edited { renumber_from(text, from, to, false, o) }
+
+/// The last step of an edit that may have put numbers out of order.
+priv fn renumbered(e: Edited, lowest: bool, o: Options) -> Edited {
+    let r = renumber_from(e.text, e.from, e.to, lowest, o)
+    r.changed = r.changed || e.changed
+    r
+}
+
+/// [[renumber]]; with `lowest`, a list starts at its lowest number, since its first item may have
+/// just come from further down.
+priv fn renumber_from(text: str, from: u64, to: u64, lowest: bool, o: Options) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    let l = layout(text, o)
+    let patches: Vec<Patch> = []
+    if l.head.mode is .List | .Code { return Edited { text: text.clone(), from: a, to: c, changed: false } }
+    // The next number at each level, 0 where no list runs.
+    let next: Vec<u64> = []
+    for at in 0..l.lines.len() {
+        let line = l.lines[at]
+        if line.marker is .None {
+            next.clear()
+            continue
+        }
+        next.truncate(line.indent + 1)
+        for _ in next.len()..line.indent + 1 { next.push(0) }
+        if !(line.marker is .Number) {
+            next[line.indent] = 0
+            continue
+        }
+        let m = read_mark(text, line.start, line.end)
+        let want = next[line.indent]
+        if want == 0 { want = if lowest { lowest_number(text, l.lines, at) } else { m.number } }
+        if want != m.number { patches.push(Patch { from: m.from, to: m.to - 2, with: "$want" }) }
+        next[line.indent] = want + 1
+    }
+    patched(text, a, c, patches)
+}
+
+/// The lowest number of the list that starts on line `at`.
+priv fn lowest_number(text: str, lines: Vec<Line>, at: u64) -> u64 {
+    let least = std.u64.MAX
+    let i = at
+    while i < lines.len() && !(lines[i].marker is .None) && lines[i].indent >= lines[at].indent {
+        if lines[i].indent == lines[at].indent {
+            if !(lines[i].marker is .Number) { break }
+            least = std.num.min(least, read_mark(text, lines[i].start, lines[i].end).number)
+        }
+        i += 1
+    }
+    least
+}
+
+/// Turns the selected lines from plain text to checkboxes, to bullets, to a numbered list and
+/// round to checkboxes again; the first of them decides.
+pub fn cycle_list(text: str, from: u64, to: u64, o: Options) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    let l = layout(text, o)
+    let (first, last) = selected_lines(l.lines, a, c)
+    if l.head.mode is .List | .Code { return unchanged(text, a, c) }
+    let next: MarkerKind = match l.lines[first].marker {
+        .None | .Number => .Checkbox,
+        .Checkbox => .Bullet,
+        .Bullet => .Number,
+    }
+    let patches: Vec<Patch> = []
+    let number: u64 = 1
+    for at in first..last + 1 {
+        let line = l.lines[at]
+        if !(line.kind is .Text) || (line.start == line.end && last > first) { continue }
+        let marker = match next {
+            .Checkbox => "[] ",
+            .Bullet => "- ",
+            _ => "$number. ",
+        }
+        number += 1
+        let start = if line.marker is .None { skip_space(text, line.start, line.end) } else { line.marker_start }
+        let stop = if line.marker is .None { start } else { line.content_start }
+        patches.push(Patch { from: start, to: stop, with: marker })
+    }
+    let e = patched(text, a, c, patches)
+    if !e.changed { return e }
+    renumbered(e, false, o)
+}
+
+// Lines
+
+/// Moves the selected lines up by one, or down; a fenced block moves, and is passed, as a whole.
+pub fn move_lines(text: str, from: u64, to: u64, down: bool, o: Options) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    let l = layout(text, o)
+    let (first, last) = selected_lines(l.lines, a, c)
+    let stop = last + 1
+    let blocks = fenced_blocks(l.lines)
+    for (open, close) in blocks {
+        if first > open && first <= close { first = open }
+        if last >= open && last < close { stop = close + 1 }
+    }
+    let top: u64 = if l.lines[0].kind is .Keyword { 1 } else { 0 }
+    let e = Edited { text: text.clone(), from: a, to: c, changed: false }
+    if first < top { return e }
+    if down {
+        if stop >= l.lines.len() { return e }
+        let end = stop + 1
+        for (open, close) in blocks { if open == stop { end = close + 1 } }
+        e = rotate_lines(e, l.lines, first, stop, end)
+    } else {
+        if first == top { return e }
+        let start = first - 1
+        for (open, close) in blocks { if close == start { start = open } }
+        e = rotate_lines(e, l.lines, start, first, stop)
+    }
+    renumbered(e, true, o)
+}
+
+/// The first and last line of each fenced block; one left open runs to the end.
+priv fn fenced_blocks(lines: Vec<Line>) -> Vec<(u64, u64)> {
+    let blocks: Vec<(u64, u64)> = []
+    let open: Option<u64> = .None
+    for i in 0..lines.len() {
+        if !(lines[i].kind is .Fence) { continue }
+        if open is .Some(start) {
+            blocks.push((start, i))
+            open = .None
+        } else {
+            open = .Some(i)
+        }
+    }
+    if open is .Some(start) { blocks.push((start, lines.len() - 1)) }
+    blocks
+}
+
+/// Takes the line the caret is on out of the note. Gives the note and the line's text.
+pub fn cut_line(text: str, caret: u64, o: Options) -> (Edited, str) {
+    let at = boundary(text, caret)
+    let l = layout(text, o)
+    let here = line_at(l.lines, at)
+    let line = l.lines[here]
+    let taken = text[line.start..line.end].clone()
+    let (a, c) = line_cut(text, l.lines, here, here + 1)
+    let patches: Vec<Patch> = [Patch { from: a, to: c, with: "" }]
+    // The next item takes over the number, in case it's now the list's first.
+    let next = subtree_end(l.lines, here)
+    // In a list note the numbers aren't in the text.
+    if !(l.head.mode is .List) && line.marker is .Number && next < l.lines.len() && l.lines[next].marker is .Number && l.lines[next].indent == line.indent {
+        let m = read_mark(text, l.lines[next].start, l.lines[next].end)
+        patches.push(Patch { from: m.from, to: m.to - 2, with: "${read_mark(text, line.start, line.end).number}" })
+    }
+    let e = patched(text, a, a, patches)
+    e.changed = c > a
+    (renumbered(e, false, o), taken)
+}
+
+/// Puts `// ` in front of the selected lines, or takes it away when all of them have it.
+pub fn toggle_comment(text: str, from: u64, to: u64, o: Options) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    let l = layout(text, o)
+    let (first, last) = selected_lines(l.lines, a, c)
+    let commented = true
+    let any = false
+    for at in first..last + 1 {
+        let line = l.lines[at]
+        if line.kind is .Keyword || trim_end(text, line.start, line.end) == line.start { continue }
+        any = true
+        if !starts_comment(text, line.start, line.end) { commented = false }
+    }
+    let patches: Vec<Patch> = []
+    for at in first..last + 1 {
+        let line = l.lines[at]
+        if line.kind is .Keyword { continue }
+        let start = skip_space(text, line.start, line.end)
+        if any && start == line.end { continue }
+        if any && commented {
+            let stop = start + 2
+            if stop < line.end && has_at(text, stop, line.end, " ") { stop += 1 }
+            patches.push(Patch { from: start, to: stop, with: "" })
+        } else {
+            patches.push(Patch { from: start, to: start, with: "// " })
+        }
+    }
+    patched(text, a, c, patches)
+}
+
+/// Takes the caret's line through `# `, `## `, `### ` and back to none.
+pub fn cycle_heading(text: str, from: u64, to: u64, o: Options) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    let l = layout(text, o)
+    let line = l.lines[line_at(l.lines, a)]
+    if line.kind is .Keyword | .Code | .Fence { return unchanged(text, a, c) }
+    let patch = match line.kind {
+        .Heading(level) => {
+            if level == 3 { Patch { from: line.start, to: line.start + 4, with: "" } } else { Patch { from: line.start, to: line.start, with: "#" } }
+        },
+        _ => Patch { from: line.start, to: line.start, with: "# " },
+    }
+    patched(text, a, c, [patch])
+}
+
+// Marks around words
+
+/// The marks a shortcut puts around text.
+@derive(Copy, Eq, Show)
+pub enum Style { Bold, Italic, Underline, Strike }
+
+priv fn mark_of(style: Style) -> (u8, u64) {
+    match style {
+        .Bold => ('*', 2),
+        .Italic => ('*', 1),
+        .Underline => ('_', 2),
+        .Strike => ('~', 2),
+    }
+}
+
+/// Wraps the selection, or the word at the caret, in `**`, `*`, `__` or `~~`, or takes them away
+/// when they're there. Several lines are wrapped each for itself, their list markers left out. The
+/// selection comes back around the text inside the marks.
+pub fn toggle_mark(text: str, from: u64, to: u64, style: Style, o: Options) -> Edited {
+    let (a, c) = ordered(text, from, to)
+    let b: [u8] = text
+    let (mark, size) = mark_of(style)
+    let pieces: Vec<(u64, u64)> = []
+    if a == c {
+        let start = a
+        let end = a
+        while start > 0 && is_name_byte(b[start - 1]) { start -= 1 }
+        while end < b.len() && is_name_byte(b[end]) { end += 1 }
+        pieces.push((start, end))
+    } else {
+        let l = layout(text, o)
+        let (first, last) = selected_lines(l.lines, a, c)
+        for at in first..last + 1 {
+            let line = l.lines[at]
+            let start = std.num.max(a, line.content_start)
+            let end = std.num.min(c, line.content_end)
+            if start >= end { continue }
+            start = skip_space(b, start, end)
+            end = trim_end(b, start, end)
+            // Marks that were selected along with the text belong outside, but not those of `* a *`.
+            while end - start > 2 && b[start] == mark && b[end - 1] == mark && !is_space(b[start + 1]) && !is_space(b[end - 2]) {
+                start += 1
+                end -= 1
+            }
+            if start < end || first == last { pieces.push((start, end)) }
+        }
+    }
+    if pieces.is_empty() { return unchanged(text, a, c) }
+    // In the count of marks on both sides, italic is the 1 and bold the 2 of `***`.
+    let marked = true
+    for (start, end) in pieces { if marks_around(b, start, end, mark) & size == 0 { marked = false } }
+    let sign = std.text.from_utf8([mark]) ?? ""
+    let with = if size == 2 { "$sign$sign" } else { sign }
+    let patches: Vec<Patch> = []
+    for (start, end) in pieces {
+        if marked {
+            patches.push(Patch { from: start - size, to: start, with: "" })
+            patches.push(Patch { from: end, to: end + size, with: "", after: true })
+        } else if marks_around(b, start, end, mark) & size == 0 {
+            patches.push(Patch { from: start, to: start, with: with.clone() })
+            patches.push(Patch { from: end, to: end, with: with.clone(), after: true })
+        }
+    }
+    let (first, _) = pieces[0]
+    let (_, last) = pieces[pieces.len() - 1]
+    if a == c { patched(text, a, c, patches) } else { patched(text, first, last, patches) }
+}
+
+priv fn is_name_byte(c: u8) -> bool { is_word(c) || c == '\'' }
+
+priv fn marks_around(b: [u8], start: u64, end: u64, mark: u8) -> u64 {
+    let n: u64 = 0
+    while start > n && end + n < b.len() && b[start - 1 - n] == mark && b[end + n] == mark { n += 1 }
+    n
+}
+
+// Keywords
+
+/// One line of the "/" menu.
+@derive(Eq, Show)
+pub struct MenuItem {
+    /// The digit that picks it, from 1.
+    pub number: u64
+    pub keyword: str
+    pub mode: Mode
+}
+
+/// The menu for the caret: the main keywords when it's right behind a `/` that starts its line, or
+/// behind the start of one of them (`/ma`). Empty when there is no menu to show.
+pub fn slash_menu(text: str, caret: u64, o: Options) -> Vec<MenuItem> {
+    let at = boundary(text, caret)
+    let start = line_start(text, at)
+    let items: Vec<MenuItem> = []
+    let b: [u8] = text
+    if !o.keywords_on || at == start || b[start] != '/' || (at < b.len() && b[at] != '\n') { return items }
+    let typed: view str = text[start + 1..at]
+    let number: u64 = 0
+    for k in o.keywords {
+        if k.mode is .Timer | .Paste || k.words.is_empty() { continue }
+        number += 1
+        if k.words[0].starts_with(typed) { items.push(MenuItem { number, keyword: k.words[0].clone(), mode: k.mode }) }
+    }
+    items
+}
+
+priv fn line_start(text: str, at: u64) -> u64 {
+    let b: [u8] = text
+    let start = at
+    while start > 0 && b[start - 1] != '\n' { start -= 1 }
+    start
+}
+
+/// Makes `keyword` the note's: in place of the one it has, whose title stays, or as a new first
+/// line. The `/` typed at the caret to open the menu goes.
+pub fn insert_keyword(text: str, caret: u64, keyword: str, o: Options) -> Edited {
+    let at = boundary(text, caret)
+    let b: [u8] = text
+    let start = line_start(text, at)
+    let rest = text.clone()
+    let place = at
+    if at > start && b[start] == '/' {
+        rest = "${text[0..start]}${text[at..]}"
+        place = start
+    }
+    let head = read_head(rest, std.bytes.find_byte(rest, 0, rest.len(), '\n'), o)
+    if head.key_end > 0 && !(head.mode is .Timer | .Paste) {
+        return patched(rest, std.num.max(place, head.key_end), std.num.max(place, head.key_end), [Patch { from: 0, to: head.key_end, with: keyword.clone() }])
+    }
+    if start == 0 {
+        // On the first line itself: what's on it becomes the title.
+        let more = if rest.is_empty() || rest.starts_with("\n") { "" } else { ": " }
+        return insert(rest, 0, 0, "$keyword$more")
+    }
+    patched(rest, place, place, [Patch { from: 0, to: 0, with: "$keyword\n" }])
+}
+
+/// A command run with Return.
+pub struct Started {
+    pub command: Command
+    /// The note without the command's line.
+    pub edited: Edited
+}
+
+/// What Return does on the caret's line when that is a timer or paste command. The app then runs
+/// the command and shows the note without it; otherwise Return is [[new_line]].
+pub fn run_command(text: str, caret: u64, o: Options) -> Option<Started> {
+    let at = boundary(text, caret)
+    let l = layout(text, o)
+    let line = l.lines[line_at(l.lines, at)]
+    if !(line.kind is .Text | .Keyword) || !(line.marker is .None) && !(l.head.mode is .List) { return .None }
+    let .Some(command) = read_command(text[line.start..line.end], o) else { return .None }
+    let e = patched(text, line.start, line.start, [Patch { from: line.start, to: line.end, with: "" }])
+    .Some(Started { command, edited: e })
+}
+
+/// The variable names that finish what is typed at the caret, three letters or more; `from..to` is
+/// what a chosen name replaces.
+@derive(Eq, Show)
+pub struct Completions {
+    pub from: u64
+    pub to: u64
+    pub names: Vec<str>
+}
+
+/// Suggestions for the caret in a math, sum or avg note, from the variables [[analyze]] found.
+pub fn completions(text: str, caret: u64, a: Analysis) -> Completions {
+    let at = boundary(text, caret)
+    let b: [u8] = text
+    let none = Completions { from: at, to: at, names: [] }
+    if !(a.mode is .Math | .Sum | .Avg) || (at < b.len() && is_word(b[at])) { return none }
+    let line = line_at(a.lines, at)
+    if a.lines[line].kind is .Keyword { return none }
+    // The longest typed stretch that begins a name wins: `food bu` before `bu`.
+    let best = at
+    let from = at
+    let words: u64 = 0
+    while from > a.lines[line].start && words < MAX_NAME_PARTS {
+        from -= 1
+        let starts = is_name_byte(b[from]) && (from == a.lines[line].start || !is_name_byte(b[from - 1])) && !is_continuation(b[from])
+        if !starts { continue }
+        words += 1
+        if at - from < 3 { continue }
+        for v in a.variables {
+            if v.name.len() > at - from && v.line != line && same_word(v.name, 0, at - from, text[from..at]) { best = from }
+        }
+    }
+    if best == at { return none }
+    let names: Vec<str> = []
+    for v in a.variables {
+        if names.len() < 9 && v.name.len() > at - best && v.line != line && same_word(v.name, 0, at - best, text[best..at]) {
+            names.push(v.name.clone())
+        }
+    }
+    Completions { from: best, to: at, names }
+}

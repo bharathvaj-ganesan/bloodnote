@@ -1,0 +1,135 @@
+/// Reading numbers out of text and writing results.
+namespace bloodnote_engine
+
+/// The end of the number that starts at `at`, and its value; `(at, 0)` when none does. Reads
+/// `1,234.5`, `1,00,000` and `.5`, or `1.234,5` with a decimal comma. `grouped` allows the
+/// thousands separators, which are argument separators inside a function's brackets.
+priv fn read_number(b: [u8], at: u64, to: u64, decimal_comma: bool, grouped: bool) -> (u64, f64) {
+    let (point, comma): (u8, u8) = if decimal_comma { (',', '.') } else { ('.', ',') }
+    let digits = ""
+    let i = at
+    while i < to && is_digit(b[i]) {
+        digits.push_byte(b[i] & 127)
+        i += 1
+    }
+    if grouped && i - at >= 1 && i - at <= 3 {
+        // Two or three digits after each separator, three after the last.
+        let j = i
+        let groups = ""
+        while j < to && b[j] == comma {
+            let k = j + 1
+            while k < to && is_digit(b[k]) { k += 1 }
+            let size = k - j - 1
+            if size != 3 && !(size == 2 && k < to && b[k] == comma) { break }
+            for d in j + 1..k { groups.push_byte(b[d] & 127) }
+            j = k
+            if size == 3 {
+                digits.push(groups)
+                groups.clear()
+                i = j
+            }
+        }
+    }
+    if i + 1 < to && b[i] == point && is_digit(b[i + 1]) {
+        if i == at { digits.push("0") }
+        digits.push(".")
+        i += 1
+        while i < to && is_digit(b[i]) {
+            digits.push_byte(b[i] & 127)
+            i += 1
+        }
+    }
+    if i == at { return (at, 0.0) }
+    // A number too long for an f64 reads as infinite, and then there is no answer.
+    (i, std.num.parse_f64(digits) ?? std.f64.INFINITY)
+}
+
+/// `value` with the options' digits and separators. A value too small for them keeps enough digits
+/// to not show as zero.
+pub fn format_number(value: f64, o: Options) -> str {
+    let size = value.abs()
+    if !size.is_finite() { return "undefined" }
+    let digits = std.num.min(o.digits, 7)
+    // Two units in the last place up, so that 8.5 * 1.15 (9.77499..) shows as 9.78.
+    let near: f64 = size * 1.0000000000000004
+    if near >= 1.0e15 {
+        let s = if value < 0.0 { "-" } else { "" }
+        s.push_f64_sci(size, digits.to_u8())
+        return if o.decimal_comma { s.replace(".", ",") } else { s }
+    }
+    // Below a trillionth it's what adding 0.1 and 0.2 leaves over, not a number anyone wrote.
+    if digits > 0 && size >= 1.0e-12 {
+        let least: f64 = 0.5
+        for _ in 0..digits { least /= 10.0 }
+        while near < least && digits < 12 {
+            least /= 10.0
+            digits += 1
+            // One more digit than the first that isn't zero.
+            if near >= least && digits < 12 { digits += 1 }
+        }
+    }
+    let plain = ""
+    plain.push_f64(near, digits.to_u8())
+    let b: [u8] = plain
+    let whole = std.bytes.find_byte(b, 0, b.len(), '.')
+    let s = ""
+    let zero = true
+    for c in b { if c != '0' && c != '.' { zero = false } }
+    if value < 0.0 && !zero { s.push("-") }
+    for i in 0..whole {
+        if o.thousands && i > 0 && (whole - i) % 3 == 0 { s.push(if o.decimal_comma { "." } else { "," }) }
+        s.push_byte(b[i] & 127)
+    }
+    if whole < b.len() {
+        s.push(if o.decimal_comma { "," } else { "." })
+        s.push(plain[whole + 1..])
+    }
+    s
+}
+
+priv fn gcd(a: f64, b: f64) -> f64 {
+    let x = a.abs()
+    let y = b.abs()
+    while y >= 1.0 {
+        let r = x - (x / y).floor() * y
+        x = y
+        y = if r < 0.0 || r >= y { 0.0 } else { r }
+    }
+    x
+}
+
+/// A length in inches as `2' 6 11/16"`: rounded to sixteenths, in lowest terms.
+priv fn format_inches(sixteenths: f64, feet: bool, o: Options) -> str {
+    let whole_options = whole_digits(o)
+    let total = sixteenths.abs()
+    let s = if sixteenths < 0.0 { "-" } else { "" }
+    let ft = if feet { (total / 192.0).floor() } else { 0.0 }
+    let rest = total - ft * 192.0
+    let inches = (rest / 16.0).floor()
+    let part = (rest - inches * 16.0).to_u64()
+    if feet && ft > 0.0 {
+        s.push("${format_number(ft, whole_options)}'")
+        if inches == 0.0 && part == 0 { return s }
+        s.push(" ")
+    }
+    if inches > 0.0 || part == 0 {
+        s.push(format_number(inches, whole_options))
+        if part > 0 { s.push(" ") }
+    }
+    if part > 0 {
+        let top = part
+        let bottom: u64 = 16
+        while top % 2 == 0 {
+            top /= 2
+            bottom /= 2
+        }
+        s.push("$top/$bottom")
+    }
+    s.push("\"")
+    s
+}
+
+/// The number format alone, without digits after the point.
+priv fn whole_digits(o: Options) -> Options {
+    Options { digits: 0, thousands: o.thousands, decimal_comma: o.decimal_comma, ..Options.default() }
+}

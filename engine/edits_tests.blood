@@ -1,0 +1,236 @@
+namespace bloodnote_engine
+
+/// `text` with `|` for the caret, or two for a selection, as text and offsets.
+priv fn marked(text: str) -> (str, u64, u64) {
+    let a = text.find("|") ?? text.len()
+    let rest = "${text[0..a]}${text[std.num.min(a + 1, text.len())..]}"
+    let c = rest.find("|") catch { NotFound {} => return (rest, a, a) }
+    ("${rest[0..c]}${rest[c + 1..]}", a, c)
+}
+
+/// The result written the same way.
+priv fn shown(e: Edited) -> str {
+    if e.from == e.to { "${e.text[0..e.from]}|${e.text[e.from..]}" } else { "${e.text[0..e.from]}|${e.text[e.from..e.to]}|${e.text[e.to..]}" }
+}
+
+priv fn edit(text: str, f: (str, u64, u64, Options) -> Edited) -> str { edit_with(text, Options.default(), f) }
+
+priv fn edit_with(text: str, o: Options, f: (str, u64, u64, Options) -> Edited) -> str {
+    let (t, a, c) = marked(text)
+    shown(f(t, a, c, o))
+}
+
+priv fn do_check(t: str, a: u64, c: u64, o: Options) -> Edited { toggle_check(t, a, c, o) }
+priv fn do_type_x(t: str, a: u64, _c: u64, o: Options) -> Edited { apply_trigger(t, a, o) }
+priv fn do_enter(t: str, a: u64, c: u64, o: Options) -> Edited { new_line(t, a, c, o) }
+priv fn do_tab(t: str, a: u64, c: u64, o: Options) -> Edited { indent(t, a, c, o) }
+priv fn do_back(t: str, a: u64, c: u64, o: Options) -> Edited { outdent(t, a, c, o) }
+priv fn do_cycle(t: str, a: u64, c: u64, o: Options) -> Edited { cycle_list(t, a, c, o) }
+priv fn do_up(t: str, a: u64, c: u64, o: Options) -> Edited { move_lines(t, a, c, false, o) }
+priv fn do_down(t: str, a: u64, c: u64, o: Options) -> Edited { move_lines(t, a, c, true, o) }
+priv fn do_comment(t: str, a: u64, c: u64, o: Options) -> Edited { toggle_comment(t, a, c, o) }
+priv fn do_heading(t: str, a: u64, c: u64, o: Options) -> Edited { cycle_heading(t, a, c, o) }
+priv fn do_bold(t: str, a: u64, c: u64, o: Options) -> Edited { toggle_mark(t, a, c, .Bold, o) }
+priv fn do_italic(t: str, a: u64, c: u64, o: Options) -> Edited { toggle_mark(t, a, c, .Italic, o) }
+priv fn do_math(t: str, a: u64, _c: u64, o: Options) -> Edited { insert_keyword(t, a, "math", o) }
+
+test "checking off" {
+    assert edit("[] a|", do_check) == "[x] a|"
+    assert edit("[x] a|", do_check) == "[] a|" && edit("- [x] a|", do_check) == "- [ ] a|"
+    assert edit("- [ ] |a", do_check) == "- [x] |a"
+    assert edit("- a|", do_check) == "- a|"
+    assert edit("list\nmilk|", do_check) == "list\nmilk| /x"
+    assert edit("list\nmi|lk /x", do_check) == "list\nmi|lk"
+    assert edit("list\n|milk\neggs /x|\nham", do_check) == "list\n|milk /x\neggs /x|\nham"
+    assert edit("list\n|milk /x\neggs /x|\nham", do_check) == "list\n|milk\neggs|\nham"
+    let o = Options.default()
+    assert toggle_line("list\nmilk", 0, 0, 1, o).text == "list\nmilk /x"
+    assert !toggle_line("list\nmilk", 0, 0, 9, o).changed && !toggle_line("list\nmilk", 0, 0, 0, o).changed
+}
+
+test "a checked item can go to the bottom of its group, or away, with what is under it" {
+    let o = Options.default()
+    o.on_check = .MoveToBottom
+    assert edit_with("list\na|\n\ta1\nb\nc\n\nd", o, do_check) == "list\nb\nc\na| /x\n\ta1\n\nd"
+    assert edit_with("1. a|\n2. b\n3. c", o, do_check) == "1. a|\n2. b\n3. c"
+    assert edit_with("[] a|\n[] b", o, do_check) == "[] b\n[x] a|"
+    assert edit_with("[] b\n[] a|", o, do_check) == "[] b\n[x] a|"
+    o.on_check = .Delete
+    assert edit_with("list\na|\n\ta1\nb", o, do_check) == "list\n|b"
+    assert edit_with("list\na\nb|", o, do_check) == "list\na|"
+    assert edit_with("list\na|", o, do_check) == "list|"
+}
+
+test "typing the trigger" {
+    assert edit("list\nmilk /x|\neggs", do_type_x) == "list\nmilk| /x\neggs"
+    assert edit("list\nmilk/x|", do_type_x) == "list\nmilk| /x"
+    assert edit("list\nmilk/x| /x", do_type_x) == "list\nmilk/x| /x"
+    // The caret is in front of the hidden trigger, so typing it again looks like this.
+    assert apply_trigger("list\nmilk /x /x", 15, Options.default()).text == "list\nmilk"
+    assert edit("milk /x|", do_type_x) == "milk /x|"
+    let o = Options.default()
+    o.on_check = .MoveToBottom
+    assert edit_with("list\nmilk /x|\neggs", o, do_type_x) == "list\neggs\nmilk| /x"
+}
+
+test "Return carries a list on and ends it" {
+    for (before, after) in [
+        ("[] a|", "[] a\n[] |")
+        ("[x] a|", "[x] a\n[] |")
+        ("[ ] a|", "[ ] a\n[ ] |")
+        ("- [x] a|", "- [x] a\n- [ ] |")
+        ("- a|", "- a\n- |")
+        ("- a|b", "- a\n- |b")
+        ("1. a|\n2. b", "1. a\n2. |\n3. b")
+        ("\t9. a|", "\t9. a\n\t10. |")
+        ("- a\n- |", "- a\n|")
+        ("- a\n\t- |\n- b", "- a\n|\n- b")
+        ("|- a", "\n|- a")
+        ("plain|", "plain\n|")
+        ("a|bc|d", "a\n|d")
+        ("list\nmilk|", "list\nmilk\n|")
+        ("list\n\tmilk| /x", "list\n\tmilk /x\n\t|")
+        ("list\nmi|lk /x", "list\nmi\n|lk /x")
+        ("code\n  x|", "code\n  x\n  |")
+        ("|", "\n|")
+    ] {
+        std.test.assert_eq_str(before, edit(before, do_enter), after)
+    }
+}
+
+test "Tab and Shift+Tab" {
+    assert edit("- a|", do_tab) == "\t- a|"
+    assert edit("list\na|", do_tab) == "list\n\ta|"
+    assert edit("a|b", do_tab) == "a\t|b"
+    assert edit("1. a\n2. b|\n3. c", do_tab) == "1. a\n\t2. b|\n2. c"
+    assert edit("|- a\n- b|", do_tab) == "\t|- a\n\t- b|"
+    assert edit("\t- a|", do_back) == "- a|"
+    assert edit("    - a|", do_back) == "- a|"
+    assert edit("- a|", do_back) == "- a|"
+    assert edit("list|", do_tab) == "list\t|"
+}
+
+test "numbers stay in order" {
+    assert renumber("4. a\n4. b\n9. c\n\n1. d\n1. e", 0, 0, Options.default()).text == "4. a\n5. b\n6. c\n\n1. d\n2. e"
+    assert renumber("1. a\n\t1. x\n\t5. y\n7. b\n\t3. z", 0, 0, Options.default()).text == "1. a\n\t1. x\n\t2. y\n2. b\n\t3. z"
+    assert !renumber("list\n1. a\n1. b", 0, 0, Options.default()).changed
+    assert !renumber("999999999. a\n1. b", 0, 0, Options.default()).text.is_empty()
+}
+
+test "cycling the kind of list" {
+    assert edit("a|", do_cycle) == "[] a|"
+    assert edit("[x] a|", do_cycle) == "- a|"
+    assert edit("- a|", do_cycle) == "1. a|"
+    assert edit("1. a|", do_cycle) == "[] a|"
+    assert edit("|- a\n- b\n\n- c|", do_cycle) == "|1. a\n2. b\n\n3. c|"
+    assert edit("list\na|", do_cycle) == "list\na|"
+}
+
+test "moving lines" {
+    assert edit("a\nb|\nc", do_up) == "b|\na\nc"
+    assert edit("a\nb|\nc", do_down) == "a\nc\nb|"
+    assert edit("a|\nb", do_up) == "a|\nb" && edit("a\nb|", do_down) == "a\nb|"
+    assert edit("a\n|b\nc|\nd", do_down) == "a\nd\n|b\nc|"
+    assert edit("math\na|", do_up) == "math\na|" && edit("ma|th\na", do_down) == "ma|th\na"
+    assert edit("1. a\n2. b|", do_up) == "1. b|\n2. a"
+    assert edit("x\n4. a|\n5. b\n6. c", do_down) == "x\n4. b\n5. a|\n6. c"
+    // A fenced block moves as one, and is passed as one.
+    assert edit("a\n```\nx|\n```\nb", do_up) == "```\nx|\n```\na\nb"
+    assert edit("a|\n```\nx\n```\nb", do_down) == "```\nx\n```\na|\nb"
+    assert edit("```\nx\n```\nb|", do_up) == "b|\n```\nx\n```"
+}
+
+test "cutting a line" {
+    let (e, line) = cut_line("a\nbé\nc", 3, Options.default())
+    assert line == "bé" && shown(e) == "a\n|c"
+    assert shown(cut_line("a\nb", 3, Options.default()).0) == "a|"
+    assert shown(cut_line("a", 0, Options.default()).0) == "|"
+    assert !cut_line("", 0, Options.default()).0.changed
+    assert cut_line("1. a\n2. b\n3. c", 6, Options.default()).0.text == "1. a\n2. c"
+    assert cut_line("4. a\n\t1. x\n5. b", 0, Options.default()).0.text == "\t1. x\n4. b"
+    // In a list note the numbers aren't in the text.
+    assert cut_line("list\na\né", 5, Options { list_style: .Number, ..Options.default() }).0.text == "list\né"
+    assert cut_line("4. a\n5. b\n6. c", 0, Options.default()).0.text == "4. b\n5. c"
+}
+
+test "comments and headings" {
+    assert edit("a|b", do_comment) == "// a|b" && edit("// a|b", do_comment) == "a|b" && edit("//a|", do_comment) == "a|"
+    assert edit("|a\n// b\n\nc|", do_comment) == "// |a\n// // b\n\n// c|"
+    assert edit("|", do_comment) == "// |" && edit("math|\nx", do_comment) == "math|\nx"
+    assert edit("a|", do_heading) == "# a|" && edit("# a|", do_heading) == "## a|"
+    assert edit("## a|", do_heading) == "### a|" && edit("### a|", do_heading) == "a|"
+}
+
+test "formatting shortcuts" {
+    for (before, after) in [
+        ("a wo|rd b", "a **wo|rd** b")
+        ("a **wo|rd** b", "a wo|rd b")
+        ("a |two words| b", "a **|two words|** b")
+        ("a |**two words**| b", "a |two words| b")
+        ("a | two | b", "a  **|two|**  b")
+        ("*wo|rd*", "***wo|rd***")
+        ("***wo|rd***", "*wo|rd*")
+        ("|", "**|**")
+        ("a | b", "a **|** b")
+        ("日本|語", "**日本|語**")
+        ("|- a\n- b|", "- **|a**\n- **b|**")
+        ("|- **a**\n- b|", "- **|a**\n- **b|**")
+        ("don|'t", "**don|'t**")
+    ] {
+        std.test.assert_eq_str(before, edit(before, do_bold), after)
+    }
+    assert edit("**wo|rd**", do_italic) == "***wo|rd***" && edit("***wo|rd***", do_italic) == "**wo|rd**"
+    let o = Options.default()
+    assert toggle_mark("ab", 0, 2, .Underline, o).text == "__ab__" && toggle_mark("ab", 0, 2, .Strike, o).text == "~~ab~~"
+    assert toggle_mark("list\na b /x", 5, 11, .Bold, o).text == "list\n**a b** /x"
+}
+
+test "the slash menu" {
+    let o = Options.default()
+    let menu = slash_menu("/", 1, o)
+    let names: Vec<str> = []
+    for m in menu { names.push("${m.number} ${m.keyword}") }
+    assert std.text.join(names, ", ") == "1 list, 2 math, 3 sum, 4 avg, 5 count, 6 code"
+    assert slash_menu("a\n/ma\nb", 5, o).len() == 1 && slash_menu("a\n/ma\nb", 5, o)[0].number == 2
+    assert slash_menu("a/", 2, o).is_empty() && slash_menu("//", 2, o).is_empty() && slash_menu("/", 0, o).is_empty()
+    assert slash_menu("/x", 2, o).is_empty()
+    o.keywords_on = false
+    assert slash_menu("/", 1, o).is_empty()
+}
+
+test "inserting a keyword" {
+    assert edit("/|", do_math) == "math|"
+    assert edit("list: Trip\na\n/|\nb", do_math) == "math: Trip\na\n|\nb"
+    assert edit("a\n/ma|", do_math) == "math\na\n|"
+    assert edit("/|\na", do_math) == "math|\na"
+    assert edit("Trip|", do_math) == "math: |Trip"
+    assert edit("list\n5|", do_math) == "math\n5|"
+}
+
+test "commands run on Return and leave the note" {
+    let o = Options.default()
+    let .Some(s) = run_command("note\ntimer 5: Tea\nmore", 10, o) else { fail NotFound {} }
+    assert s.command == .Timer { command: .Countdown(300000), title: "Tea" } && shown(s.edited) == "note\n|\nmore"
+    let .Some(p) = run_command("paste(, )", 9, o) else { fail NotFound {} }
+    assert p.command == .Paste(", ") && shown(p.edited) == "|"
+    assert run_command("note", 2, o).is_none() && run_command("code\ntimer", 8, o).is_none()
+}
+
+test "completing variable names" {
+    let text = "math\nfood budget pp: 23\nfood: 4\nattendees: 9\nattendees * ( foo"
+    let a = analyze(text, NO_CARET, Options.default())
+    let got = completions(text, text.len(), a)
+    assert got.names == ["food budget pp", "food"] && text[got.from..got.to] == "foo"
+    let more = "math\nfood budget pp: 23\n2 * food bu"
+    let b = completions(more, more.len(), analyze(more, NO_CARET, Options.default()))
+    assert b.names == ["food budget pp"] && more[b.from..b.to] == "food bu"
+    assert completions("math\nabc: 1\nab", 14, analyze("math\nabc: 1\nab", NO_CARET, Options.default())).names.is_empty()
+    assert completions("abc", 3, analyze("abc", NO_CARET, Options.default())).names.is_empty()
+}
+
+test "offsets out of range or inside a character are put right" {
+    let o = Options.default()
+    assert insert("é", 1, 1, "x").text == "xé" && insert("é", 99, 5, "x").text == "éx"
+    assert insert("abc", 3, 1, "x").text == "ax"
+    assert new_line("é", 1, 1, o).text == "\né"
+}

@@ -1,0 +1,103 @@
+/// Simple Markdown inside a line: `**bold**`, `*italic*`, `***both***`, `~~struck~~`,
+/// `__underlined__` and `` `code` ``. Marks inside a word don't count, so `2*3*4` is a sum.
+namespace bloodnote_engine
+
+/// A marked stretch: the marks are `open..start` and `end..close`. Code has the role Dimmed.
+@derive(Copy)
+priv struct Markup {
+    priv role: Role
+    priv open: u64
+    priv start: u64
+    priv end: u64
+    priv close: u64
+}
+
+@derive(Copy)
+priv struct Opened {
+    priv role: Role
+    priv open: u64
+    priv start: u64
+}
+
+priv fn is_plain_word(c: u8) -> bool { is_letter(c) || is_digit(c) }
+
+/// Closes `role` if it's open, dropping marks opened inside it that never closed.
+priv fn close_mark(role: Role, end: u64, close: u64, mut open: Vec<Opened>, mut found: Vec<Markup>) {
+    for i in 0..open.len() {
+        if open[i].role == role {
+            found.push(Markup { role, open: open[i].open, start: open[i].start, end, close })
+            open.truncate(i)
+            return
+        }
+    }
+}
+
+priv fn is_open(open: Vec<Opened>, role: Role) -> bool {
+    for m in open { if m.role == role { return true } }
+    false
+}
+
+/// The marked stretches of `b[from..to]`, leaving out what lies in `links` from `link` on.
+priv fn find_markup(b: [u8], from: u64, to: u64, links: Vec<Link>, link: u64) -> Vec<Markup> {
+    let found: Vec<Markup> = []
+    let open: Vec<Opened> = []
+    let next = link
+    let i = from
+    while i < to {
+        if next < links.len() && links[next].start == i {
+            i = links[next].end
+            next += 1
+            continue
+        }
+        let c = b[i]
+        if c == '`' {
+            let close = std.bytes.find_byte(b, i + 1, to, '`')
+            if close < to && close > i + 1 {
+                found.push(Markup { role: .Dimmed, open: i, start: i + 1, end: close, close: close + 1 })
+                i = close + 1
+                while next < links.len() && links[next].start < i { next += 1 }
+                continue
+            }
+        }
+        if c != '*' && c != '~' && c != '_' {
+            i += 1
+            continue
+        }
+        let n: u64 = 0
+        while i + n < to && b[i + n] == c { n += 1 }
+        let end = i + n
+        let usable = if c == '*' { n <= 3 } else { n == 2 }
+        let can_open = usable && end < to && !is_space(b[end]) && !(i > from && is_plain_word(b[i - 1]))
+        let can_close = usable && i > from && !is_space(b[i - 1]) && !(end < to && is_plain_word(b[end]))
+        if c != '*' {
+            let role: Role = if c == '~' { .Strike } else { .Underline }
+            if can_close && is_open(open, role) {
+                close_mark(role, i, end, mut open, mut found)
+            } else if can_open && !is_open(open, role) {
+                open.push(Opened { role, open: i, start: end })
+            }
+        } else if n == 3 {
+            if can_close && is_open(open, .Bold) && is_open(open, .Italic) {
+                if open[open.len() - 1].role is .Bold {
+                    close_mark(.Bold, i, i + 2, mut open, mut found)
+                    close_mark(.Italic, i + 2, end, mut open, mut found)
+                } else {
+                    close_mark(.Italic, i, i + 1, mut open, mut found)
+                    close_mark(.Bold, i + 1, end, mut open, mut found)
+                }
+            } else if can_open && !is_open(open, .Bold) && !is_open(open, .Italic) {
+                open.push(Opened { role: .Bold, open: i, start: i + 2 })
+                open.push(Opened { role: .Italic, open: i + 2, start: end })
+            }
+        } else if usable {
+            let role: Role = if n == 2 { .Bold } else { .Italic }
+            if can_close && is_open(open, role) {
+                close_mark(role, i, end, mut open, mut found)
+            } else if can_open && !is_open(open, role) {
+                open.push(Opened { role, open: i, start: end })
+            }
+        }
+        i = end
+    }
+    found
+}

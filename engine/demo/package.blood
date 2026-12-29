@@ -1,0 +1,8 @@
+/// `bloodnote_engine_demo`: prints what the engine makes of a note file. A package of its own,
+/// because the engine itself has no access to files or the screen.
+Package {
+    name: "bloodnote_engine_demo"
+    entry: "bloodnote_engine_demo.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "bloodnote_engine", source: .Path { path: ".." } }]
+}

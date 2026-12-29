@@ -1,0 +1,18 @@
+{
+  "name": "Scrubs",
+  "appearance": "light",
+  "card": "#CFE9DC",
+  "text": "#0F2F28",
+  "keyword": "#B3202E",
+  "caret": "#B3202E",
+  "result": "#00614E",
+  "variable": "#2F6157",
+  "operator": "#7A4B00",
+  "link": "#17508C",
+  "dimmed": "#517D70",
+  "accent": "#0E8A6F",
+  "selection": "#93D3BB",
+  "checkbox": "#00614E",
+  "paper": "#BBDACC",
+  "scrollbar": "#87B8A5"
+}

@@ -1,0 +1,18 @@
+{
+  "name": "Bloodnote Dark",
+  "appearance": "dark",
+  "card": "#160B0C",
+  "text": "#EFE3DA",
+  "keyword": "#FF4D5A",
+  "caret": "#FF4D5A",
+  "result": "#FF8A5C",
+  "variable": "#C98A86",
+  "operator": "#E0A9A0",
+  "link": "#FF9E9E",
+  "dimmed": "#8F6E6B",
+  "accent": "#D3122B",
+  "selection": "#5A1620",
+  "checkbox": "#FF4D5A",
+  "paper": "#2C1719",
+  "scrollbar": "#5C3236"
+}

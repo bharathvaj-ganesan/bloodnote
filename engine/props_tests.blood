@@ -1,0 +1,195 @@
+/// Properties that hold for any text. Notes are drawn from pieces that mean something to the
+/// engine, emoji, Japanese and random characters, so that they meet in odd ways.
+namespace bloodnote_engine
+
+priv const PIECES: [str; 96] = [
+    "math", "list", "sum", "avg", "count", "code", "code: py", "paste(, )", "timer 5", "math: T", "\n", "\n", "\n", "\n", "\n",
+    " ", " ", " ", "\t", "\r", "5", "12", "1,234.5", ".5", "999999999", "1e9", "+", "-", "*", "/", "x", "÷", "×", "−", "^", "**", "%",
+    " of ", "!", "!!", "(", ")", "√", "∛", "sqrt(", "gcd(", "log(", ",", ";", "=", " =\n", ":", ": ", "guests", "guests: 5\n", "ans", "total =",
+    "$$", "€", "USD", " to ", " in ", "JPY", "cm", "ft", "'", "\"", "lbs", "/x", " /x", "[] ", "[x] ", "- [ ] ", "- ", "1. ", "# ", "## ",
+    "//", "```", "`", "~~", "__", "***", "https://a.com/abcdefgh", "www.b.org/", "me@c.io", "://", "é", "お茶", "予算: 3\n", "👨‍👩‍👧‍👦", "🇯🇵", "\u{301}", "\u{a0}",
+    "“word”", "’",
+]
+
+priv fn draw_note(mut t: std.Tape) -> str {
+    let s = ""
+    for _ in 0..t.pick(40) {
+        if t.pick(12) == 0 { s.push_scalar(t.pick(0x3200).to_u32()) } else { s.push(PIECES[t.pick(PIECES.len())]) }
+    }
+    s
+}
+
+priv fn draw_options(mut t: std.Tape) -> Options {
+    let o = test_options()
+    o.digits = t.pick(9)
+    o.decimal_comma = t.pick(4) == 0
+    o.list_style = [MarkerKind.Checkbox, MarkerKind.Bullet, MarkerKind.Number][t.pick(3)]
+    if t.pick(5) == 0 { o.check_trigger = ["", "x", "✓", " "][t.pick(4)].clone() }
+    if t.pick(5) == 0 { o.currency_symbol = ["", "¥", "kr"][t.pick(3)].clone() }
+    o
+}
+
+priv fn in_text(text: str, from: u64, to: u64) -> bool {
+    from <= to && to <= text.len() && text.is_char_boundary(from) && text.is_char_boundary(to)
+}
+
+test "spans, runs, lines, links and virtual texts fit any text" {
+    verify.property(seed: 7, trials: 6000) { mut t =>
+        let text = draw_note(mut t)
+        let a = analyze(text, t.pick(text.len() + 2), draw_options(mut t))
+        let good = true
+        let before = Span { start: 0, end: NO_CARET, role: .Heading }
+        for s in a.spans {
+            if !in_text(text, s.start, s.end) || s.start == s.end || compare_spans(before, s) is .Greater { good = false }
+            before = s
+        }
+        let at: u64 = 0
+        for r in runs(a.spans) {
+            if r.start < at || !in_text(text, r.start, r.end) || r.start == r.end { good = false }
+            at = r.end
+        }
+        at = 0
+        for l in a.links {
+            if l.start < at || !in_text(text, l.start, l.end) || l.start == l.end || l.url.is_empty() { good = false }
+            at = l.end
+        }
+        // The lines are the text, cut at its line breaks.
+        let next: u64 = 0
+        for l in a.lines {
+            if l.start != next || l.marker_start < l.start || l.content_start < l.marker_start || l.content_end < l.content_start || l.end < l.content_end { good = false }
+            for x in [l.marker_start, l.content_start, l.content_end] { if !text.is_char_boundary(x) { good = false } }
+            if (l.marker is .Number) != !l.label.is_empty() { good = false }
+            next = l.end + 1
+        }
+        if next != text.len() + 1 || a.lines.len() != text.split("\n").len() { good = false }
+        for v in a.virtuals {
+            if v.line >= a.lines.len() || v.at != a.lines[v.line].end || v.text.is_empty() { good = false }
+        }
+        good
+    }
+}
+
+test "checking twice gives the original text" {
+    verify.property(seed: 11, trials: 6000) { mut t =>
+        let o = Options { list_style: [MarkerKind.Checkbox, MarkerKind.Bullet, MarkerKind.Number][t.pick(3)], ..Options.default() }
+        let text = draw_note(mut t)
+        let line = t.pick(text.split("\n").len() + 1)
+        let once = toggle_line(text, 0, 0, line, o).text
+        let twice = toggle_line(once, 0, 0, line, o).text
+        // `- [] ` comes back as `- [ ] `, and a run of triggers as one: said differently, still the same.
+        let tidy = !text.contains("- [] ") && !text.contains("/x")
+        (!tidy || twice == text) && same_checks(text, twice, o)
+            && toggle_line(toggle_line(twice, 0, 0, line, o).text, 0, 0, line, o).text == twice
+    }
+}
+
+priv fn same_checks(a: str, c: str, o: Options) -> bool {
+    let x = layout(a, o).lines
+    let y = layout(c, o).lines
+    if x.len() != y.len() { return false }
+    for i in 0..x.len() {
+        if x[i].checked != y[i].checked || a[x[i].content_start..x[i].content_end] != c[y[i].content_start..y[i].content_end] { return false }
+    }
+    true
+}
+
+test "a tidy item is byte for byte the same after checking twice" {
+    let o = Options.default()
+    for text in ["[] a", "[x] b 🍵", "- [ ] c", "\t- [x] お茶", "list\nmilk", "list\nmilk /x", "list\n\teggs 👨‍👩‍👧‍👦"] {
+        let line = text.split("\n").len() - 1
+        assert toggle_line(toggle_line(text, 0, 0, line, o).text, 0, 0, line, o).text == text
+    }
+}
+
+test "a formatting shortcut twice gives the original text" {
+    verify.property(seed: 13, trials: 6000) { mut t =>
+        let text = draw_note(mut t).replace("\n", " ")
+        let o = Options { keywords_on: false, ..Options.default() }
+        let style = [Style.Bold, Style.Italic, Style.Underline, Style.Strike][t.pick(4)]
+        let a = boundary(text, t.pick(text.len() + 1))
+        let c = boundary(text, t.pick(text.len() + 1))
+        let once = toggle_mark(text, a, c, style, o)
+        let twice = toggle_mark(once.text, once.from, once.to, style, o)
+        // Between empty marks there is nothing left to come back to but the word around them.
+        if a == c && once.text.len() < text.len() && once.from == once.to { return true }
+        if twice.text != text {
+            t.show("text", std.text.fmt_quoted(text))
+            t.show("sel", "$a $c $style")
+            t.show("once", once)
+            t.show("twice", twice)
+        }
+        twice.text == text && in_text(once.text, once.from, once.to)
+    }
+}
+
+test "every edit keeps the selection inside the text and never fails" {
+    verify.property(seed: 17, trials: 6000) { mut t =>
+        let text = draw_note(mut t)
+        let o = draw_options(mut t)
+        o.on_check = [OnCheck.Stay, OnCheck.MoveToBottom, OnCheck.Delete][t.pick(3)]
+        let a = t.pick(text.len() + 3)
+        let c = t.pick(text.len() + 3)
+        let edits: Vec<Edited> = [
+            toggle_check(text, a, c, o), toggle_line(text, a, c, t.pick(8), o), apply_trigger(text, a, o), new_line(text, a, c, o),
+            indent(text, a, c, o), outdent(text, a, c, o), renumber(text, a, c, o), cycle_list(text, a, c, o),
+            move_lines(text, a, c, true, o), move_lines(text, a, c, false, o), cut_line(text, a, o).0, toggle_comment(text, a, c, o),
+            cycle_heading(text, a, c, o), toggle_mark(text, a, c, .Bold, o), insert_keyword(text, a, "sum", o), insert(text, a, c, "é"),
+            append_captured(text, "- 茶 ", ", ", t.bool(), PasteOptions {}),
+        ]
+        if run_command(text, a, o) is .Some(s) { edits.push(s.edited.clone()) }
+        let good = true
+        for i in 0..edits.len() {
+            let e = edits[i]
+            if !in_text(e.text, e.from, e.to) || (!e.changed && e.text != text) {
+                t.show("edit", i)
+                t.show("text", text)
+                t.show("gave", e)
+                good = false
+            }
+        }
+        let _ = slash_menu(text, a, o).len() + completions(text, a, analyze(text, a, o)).names.len()
+        let _ = copy_text(text, a, c, o, CopyOptions { skip_markers: t.bool(), as_unchecked: t.bool(), skip_keyword: t.bool() })
+        let clean = clean_paste(text, PasteOptions { strip_markdown: t.bool(), strip_empty_lines: t.bool(), strip_indent: t.bool() })
+        good && !clean.contains("\r")
+    }
+}
+
+test "matches fit the text, and replacing them all leaves none" {
+    verify.property(seed: 19, trials: 4000) { mut t =>
+        let text = draw_note(mut t)
+        let term = PIECES[t.pick(PIECES.len())]
+        let mode = [FindMode.Contains, FindMode.Word, FindMode.StartsWith, FindMode.EndsWith, FindMode.Regex][t.pick(5)]
+        let f = FindOptions { mode, case_sensitive: t.bool() }
+        let matches = find_all(text, term, f) catch { BadPattern { .. } => return mode is .Regex }
+        let good = true
+        let at: u64 = 0
+        for m in matches {
+            if m.start < at || !in_text(text, m.start, m.end) || m.start == m.end { good = false }
+            at = m.end
+        }
+        let e = replace_all(text, term, "", f) catch { BadPattern { .. } => return false }
+        let gone: u64 = 0
+        for m in matches { gone += m.end - m.start }
+        good && e.text.len() + gone == text.len()
+    }
+}
+
+test "long hostile lines still end" {
+    let n: u64 = 50_000
+    let o = test_options()
+    for (piece, end) in [
+        ("(", " ="), (")", " ="), ("√", "4 ="), ("-", "4 ="), ("2^", "2 ="), ("5!", " ="), ("5 to ", " ="), ("in cm to ", "cm ="), ("1,", "111 ="),
+        ("a b ", ": 5"), ("a:", " ="), ("*a ", ""), ("**a", ""), ("`", ""), ("/x ", ""), ("a@", ".com"), ("https://", ""), ("sqrt(", "4 ="),
+        ("gcd(1,", "1 ="), ("5 x ", "="), ("ans ", "="), ("%", " ="), ("=", ""), ("$$", "5 ="), ("👨‍👩‍👧‍👦", " 5 ="), ("5 ft ", "6 in to cm ="),
+        ("1. ", ""), ("[", ""), ("/", ""), (":", ""), ("9", " ="), ("9 * ", "9 ="),
+    ] {
+        let line = std.text.with_capacity(n * piece.len())
+        for _ in 0..n { line.push(piece) }
+        line.push(end)
+        for head in ["math\na: 1\na b: 2\n4 =\n", "list\n", "sum\n", ""] {
+            let text = "$head$line"
+            let a = analyze(text, text.len(), o)
+            assert a.lines[a.lines.len() - 1].end == text.len()
+        }
+    }
+}

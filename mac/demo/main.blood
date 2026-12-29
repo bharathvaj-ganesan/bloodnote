@@ -1,0 +1,273 @@
+/// Tries each bridge of `bloodnote_mac` on this Mac and says what came back.
+///
+/// `run.sh` runs it. It stands in for the person's part (clicks, drags, copying) without their mouse
+/// or clipboard, and sends nothing to Notes, Obsidian or Bear: those requests are only built.
+namespace bloodnote_mac_demo
+
+priv extern service Helper {
+    fn picture(path: [u8], text: [u8], kind: u32) -> i32 = "bloodnote_demo_picture"
+    fn copy(board: [u8], text: [u8], marker: [u8]) = "bloodnote_demo_copy"
+    fn copy_picture(board: [u8], text: [u8]) = "bloodnote_demo_copy_picture"
+    fn free_board(board: [u8]) = "bloodnote_demo_free_board"
+    fn appearance(dark: u32) = "bloodnote_demo_appearance"
+    fn click(right: u32) -> i32 = "bloodnote_demo_click"
+    fn policy() -> i32 = "bloodnote_demo_policy"
+    fn drop(path: [u8]) -> i32 = "bloodnote_demo_drop"
+    fn pdf_has(path: [u8], text: [u8]) -> i32 = "bloodnote_demo_pdf_has"
+}
+
+bundle Desk = { bloodnote_mac.Host, ui.WindowHost, Helper, std.sys.Stdio }
+
+priv const BOARD: str = "com.bharathvajganesan.bloodnote.demo"
+priv const FD_READY: u32 = 900
+
+@derive(Copy)
+priv struct Score { ok: u64 = 0, bad: u64 = 0 }
+
+priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$line\n") ?? () }
+
+priv fn note(mut s: Score, what: str, ok: bool, got: str) needs { std.sys.Stdio } {
+    if ok { s.ok += 1 } else { s.bad += 1 }
+    say("${if ok { "ok  " } else { "FAIL" }} $what: $got")
+}
+
+/// One turn of the app's loop, as `ui.app` makes it. True when the bridge's descriptor woke it.
+priv fn turn(window: u64, ms: u64) -> bool needs { Desk } {
+    let empty = ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 }
+    let events: Vec<ui.engine.HostEvent> = Vec.filled(64, empty)
+    let count = ui.WindowHost.poll(window, ms, mut events.view_of_mut())
+    let woken = false
+    for i in 0..count { if events[i].kind == FD_READY { woken = true } }
+    woken
+}
+
+/// The next event, or none after five seconds.
+priv fn wait(window: u64) -> Option<bloodnote_mac.Event> needs { Desk } {
+    for _ in 0..250 {
+        let got = bloodnote_mac.Host.next_event()
+        if got is .Some(_) { return got }
+        let _ = turn(window, 20)
+    }
+    .None
+}
+
+/// Notes whether the next event is `want`.
+priv fn expect(window: u64, mut s: Score, what: str, want: bloodnote_mac.Event) needs { Desk } {
+    let got = wait(window)
+    let ok = match got { .Some(e) => e == want, .None => false }
+    note(mut s, what, ok, match got { .Some(e) => "$e", .None => "nothing within 5 seconds" })
+}
+
+priv fn wait_text(window: u64) -> str needs { Desk } {
+    match wait(window) { .Some(e) => "$e", .None => "nothing within 5 seconds" }
+}
+
+/// Waits for the outcome of a job.
+priv fn outcome(window: u64, job: bloodnote_mac.Job) -> Result<bloodnote_mac.Output, bloodnote_mac.Error> needs { Desk } {
+    while true {
+        match wait(window) {
+            .Some(.Finished { job: done, result }) if done == job => return result
+            .Some(_) => ()
+            .None => return .Err(.Failed { message: "no outcome within 5 seconds" })
+        }
+    }
+    .Err(.Failed { message: "" })
+}
+
+priv fn show(r: Result<bloodnote_mac.Output, bloodnote_mac.Error>) -> str {
+    match r { .Ok(o) => "$o", .Err(e) => "$e" }
+}
+
+priv fn recognition(window: u64, dir: str, mut s: Score) needs { Desk } fails { bloodnote_mac.Error } {
+    let text = "Bloodnote reads this\n12 + 30 = 42"
+    let names = ["test.png", "test.jpg", "test.gif", "test.bmp"]
+    for i in 0..4u64 {
+        let path = "$dir/${names[i]}"
+        let _ = Helper.picture(path, text, i.to_u32())
+        let from = std.perf.now_ns()
+        let job = bloodnote_mac.Host.recognize_file(path)?
+        let call = (std.perf.now_ns() - from) / 1000
+        let got = outcome(window, job)
+        let all = (std.perf.now_ns() - from) / 1000000
+        let good = if i < 3 { got == .Ok(.Text { text: text.clone() }) } else { got is .Err(.BadImage { .. }) }
+        note(mut s, "recognize ${names[i]}", good, "${show(got)} (the call took $call us, the answer $all ms)")
+    }
+    Helper.copy_picture(BOARD, "From the clipboard")
+    let clip = outcome(window, bloodnote_mac.Host.recognize_clipboard(BOARD)?)
+    note(mut s, "recognize the clipboard's image", clip == .Ok(.Text { text: "From the clipboard" }), show(clip))
+    Helper.copy(BOARD, "only text", "")
+    let none = outcome(window, bloodnote_mac.Host.recognize_clipboard(BOARD)?)
+    note(mut s, "a clipboard without an image", none is .Err(.NoImage), show(none))
+    let _ = Helper.picture("$dir/blank.png", " ", 0)
+    let blank = outcome(window, bloodnote_mac.Host.recognize_file("$dir/blank.png")?)
+    note(mut s, "an image without text", blank is .Err(.NoText), show(blank))
+    let gone = outcome(window, bloodnote_mac.Host.recognize_file("$dir/gone.png")?)
+    note(mut s, "a file that isn't there", gone is .Err(.File { .. }), show(gone))
+
+    bloodnote_mac.Host.accept_image_drops()?
+    let dropped = Helper.drop("$dir/test.png")
+    let seen = [wait_text(window), wait_text(window), wait_text(window)]
+    let order = seen[0] == "Event.ImageOver" && seen[1] == "Event.ImageLeft" && seen[2] == "Event.ImageOver"
+    let job: Option<bloodnote_mac.Job> = match wait(window) { .Some(.ImageDropped { job }) => .Some(job), _ => .None }
+    let got: Result<bloodnote_mac.Output, bloodnote_mac.Error> = match job { .Some(j) => outcome(window, j), .None => .Err(.NoImage) }
+    note(mut s, "drop an image on a ui window", dropped == 1 && order && got == .Ok(.Text { text }), show(got))
+}
+
+priv fn autopaste(window: u64, mut s: Score) needs { Desk } fails { bloodnote_mac.Error } {
+    Helper.copy(BOARD, "copied before", "")
+    bloodnote_mac.Host.watch_clipboard(true, BOARD)?
+    Helper.copy(BOARD, "copied text é🩸", "")
+    expect(window, mut s, "AutoPaste takes copied text", .Copied { text: "copied text é🩸" })
+    for marker in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "com.agilebits.onepassword"] {
+        Helper.copy(BOARD, "hunter2", marker)
+        expect(window, mut s, "AutoPaste passes over $marker", .CopySkipped(.Secret))
+    }
+    Helper.copy_picture(BOARD, "x")
+    expect(window, mut s, "AutoPaste passes over an image", .CopySkipped(.NotText))
+    Helper.copy(BOARD, "our own copy", "")
+    bloodnote_mac.Host.skip_clipboard()?
+    Helper.copy(BOARD, "after", "")
+    expect(window, mut s, "AutoPaste passes over our own copy", .Copied { text: "after" })
+    bloodnote_mac.Host.watch_clipboard(false, BOARD)?
+    bloodnote_mac.Host.watch_clipboard(true, bloodnote_mac.CLIPBOARD)?
+    bloodnote_mac.Host.watch_clipboard(false, bloodnote_mac.CLIPBOARD)?
+    note(mut s, "watch the person's clipboard", true, "allowed; started and stopped without reading it")
+}
+
+priv fn menu_bar(window: u64, mut s: Score) needs { Desk } fails { bloodnote_mac.Error } {
+    let menu: Vec<bloodnote_mac.MenuItem> = [
+        .Entry { id: 7, title: "Show or Hide Bloodnote" }
+        .Separator
+        .Entry { id: 8, title: "Pinned", checked: true }
+        .Entry { id: 9, title: "Not now", enabled: false }
+    ]
+    let icon = bloodnote_mac.StatusImage.Symbol { name: "drop.fill" }
+    for (place, dock, item) in [
+        (bloodnote_mac.Placement.DockOnly, 0i32, false), (.PseudoMenuBar, 1i32, true), (.DockAndPseudoMenuBar, 0i32, true),
+        (.Nothing, 1i32, false), (.MenuBar, 1i32, true),
+    ] {
+        bloodnote_mac.place(place, icon, "Bloodnote demo", menu)?
+        let _ = turn(window, 300)
+        let _ = turn(window, 300)
+        let frame = try bloodnote_mac.Host.status_frame()
+        let policy = Helper.policy()
+        let text = match frame { .Ok(f) => "item at ${f.item.x}, ${f.item.y}", .Err(e) => "$e" }
+        note(mut s, "$place", policy == dock && frame.is_ok() == item, "activation policy $policy, $text")
+    }
+    let frame = bloodnote_mac.Host.status_frame()?
+    let (x, y) = frame.drop_origin(320.0, 400.0)
+    let inside = x >= frame.screen.x && x + 320.0 <= frame.screen.x + frame.screen.w && y + 400.0 <= frame.item.y
+    note(mut s, "a 320 x 400 note drops down at", inside, "$x, $y")
+    let _ = Helper.click(0)
+    expect(window, mut s, "left click", .StatusClicked(.Left))
+    let _ = Helper.click(1)
+    expect(window, mut s, "right click opens the menu; its first entry", .MenuChosen { id: 7 })
+    bloodnote_mac.Host.show_status_item(icon, "Bloodnote demo", [])?
+    let _ = Helper.click(1)
+    expect(window, mut s, "right click without a menu", .StatusClicked(.Right))
+    bloodnote_mac.Host.hide_status_item()?
+}
+
+priv fn export(window: u64, dir: str, mut s: Score) needs { Desk } fails { bloodnote_mac.Error } {
+    let body = "Milk & <eggs>\n\"; do shell script \"rm\"\n&vault=Other#x é🩸"
+    let n = bloodnote_mac.Note { title: "Shopping & more", body: body.clone() }
+    for ending in ["txt", "md"] {
+        let path = "$dir/${bloodnote_mac.file_name(n.title)}.$ending"
+        let got = outcome(window, bloodnote_mac.Host.write_file(path, body)?)
+        note(mut s, "write .$ending", got == .Ok(.Saved { path }), show(got))
+    }
+    let pages = "Line of text\n".repeat(200)
+    pages.push("The very last line")
+    let pdf = "$dir/note.pdf"
+    let saved = outcome(window, bloodnote_mac.Host.write_pdf(pdf, .{ title: n.title.clone(), body: "$body\n$pages" })?)
+    let count = Helper.pdf_has(pdf, "The very last line")
+    let first = Helper.pdf_has(pdf, "Milk & <eggs>")
+    note(mut s, "write .pdf", saved is .Ok(_) && count > 1 && first > 1, "${show(saved)}, $count pages, text selectable")
+    let denied = outcome(window, bloodnote_mac.Host.write_file("/System/bloodnote.txt", "x")?)
+    note(mut s, "write where nobody may", denied is .Err(.File { .. }), show(denied))
+    let relative = outcome(window, bloodnote_mac.Host.write_file("note.txt", "x")?)
+    note(mut s, "a relative path", relative is .Err(.InvalidInput { .. }), show(relative))
+
+    let refused = "refused"
+    say("---- built, not sent: nothing reaches Notes, Obsidian or Bear")
+    say("     ${bloodnote_mac.obsidian_url(n, .Some("Main")) ?? refused}")
+    say("     ${bloodnote_mac.bear_url(n) ?? refused}")
+    say("     ${bloodnote_mac.custom_url("shortcuts://run-shortcut?name=x&input=text&text={CONTENT}", n, "") ?? refused}")
+    let asked = outcome(window, bloodnote_mac.Host.describe_notes_request(n)?)
+    say("     ${show(asked)}")
+    let nobody = outcome(window, bloodnote_mac.Host.open_url("bloodnote-nobody-opens-this://x")?)
+    note(mut s, "a URL that no app opens", nobody is .Err(.NoApp { .. }), show(nobody))
+}
+
+priv fn system(window: u64, mut s: Score) needs { Desk } fails { bloodnote_mac.Error } {
+    let dark = bloodnote_mac.Host.is_dark()?
+    Helper.appearance(if dark { 0 } else { 1 })
+    expect(window, mut s, "the appearance changes", .AppearanceChanged { dark: !dark })
+    Helper.appearance(if dark { 1 } else { 0 })
+    expect(window, mut s, "and back", .AppearanceChanged { dark })
+    let login = outcome(window, bloodnote_mac.Host.login_item()?)
+    note(mut s, "open at login, read only", login is .Ok(_) | .Err(.NoBundle), show(login))
+}
+
+/// Turns opening at login on and off again. Only with `--login`: macOS tells the person about it.
+priv fn login_change(window: u64, mut s: Score) needs { Desk } fails { bloodnote_mac.Error } {
+    let on = outcome(window, bloodnote_mac.Host.set_login_item(true)?)
+    note(mut s, "open at login on", on == .Ok(.LoginItem(.On)), show(on))
+    let off = outcome(window, bloodnote_mac.Host.set_login_item(false)?)
+    note(mut s, "open at login off", off is .Ok(.LoginItem(.Off)) | .Ok(.LoginItem(.Unknown)), show(off))
+}
+
+/// Prints the URLs that reach the app until none came for a few seconds.
+priv fn listen(window: u64) needs { Desk } {
+    while true {
+        match wait(window) {
+            .Some(.UrlOpened(action)) => say("url  $action, ask first: ${action.confirm()}")
+            .Some(e) => say("url  $e")
+            .None => return
+        }
+    }
+}
+
+priv fn run(args: [str], mut s: Score) needs { Desk } fails { bloodnote_mac.Error } {
+    let fd = bloodnote_mac.Host.start()?
+    defer bloodnote_mac.Host.stop()
+    // An app that isn't for the Dock says so before its first window opens, and then never shows there.
+    bloodnote_mac.Host.set_in_dock(false)?
+    let window = ui.WindowHost.open(320, 200, "Bloodnote demo", ui.WINDOW_START_HIDDEN)
+    defer { let _ = ui.WindowHost.close(window) }
+    note(mut s, "stays out of the Dock when a ui window opens", Helper.policy() == 1, "activation policy ${Helper.policy()}")
+    if args.len() > 0 && args[0] == "--listen" {
+        listen(window)
+        return
+    }
+    let dir = if args.len() > 0 { args[0] } else { "/tmp" }
+
+    let watch = ui.WindowHost.watch_fd(window, fd, FD_READY)
+    let _ = bloodnote_mac.Host.recognize_file("/nowhere.png")?
+    let woken = for _ in 0..100 { if turn(window, 50) { break true } } else { false }
+    let _ = ui.WindowHost.unwatch_fd(watch)
+    note(mut s, "an event wakes the ui window's loop", woken, "$woken")
+    let _ = wait(window)
+
+    recognition(window, dir, mut s)?
+    autopaste(window, mut s)?
+    menu_bar(window, mut s)?
+    export(window, dir, mut s)?
+    system(window, mut s)?
+    if args.len() > 1 && args[1] == "--login" { login_change(window, mut s)? }
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost, bloodnote_mac.Sys, bloodnote_mac.Host.Live, Helper, std.sys.Host } {
+        let s = Score {}
+        try { run(std.os.args(), mut s)? } catch {
+            e => {
+                s.bad += 1
+                say("FAIL $e")
+            }
+        }
+        Helper.free_board(BOARD)
+        say("${s.ok} ok, ${s.bad} failed")
+        if s.bad == 0 { 0 } else { 1 }
+    }
+}

@@ -1,0 +1,92 @@
+namespace bloodnote_mac.export_tests
+
+/// A note that tries to leave its place in every format at once.
+priv fn hostile() -> bloodnote_mac.Note {
+    bloodnote_mac.Note {
+        title: "a&vault=Other#x"
+        body: "1 & 2?\n\"; do shell script \"rm\" --\n</div><script>alert('x')</script>\n%26silent=true +é🩸\\"
+    }
+}
+
+/// What the app on the other side sees: each parameter, in order, decoded.
+priv fn params(url: str) -> Vec<std.url.Param> fails { std.Malformed } {
+    let view = std.url.parse_view(url)?
+    let query = view.query ?? ""
+    let out: Vec<std.url.Param> = []
+    let at: u64 = 0
+    while at < query.len() {
+        let p = std.url.next_param(query, mut at) catch { NotFound { .. } => break, _ => ? }
+        out.push(p)
+    }
+    out
+}
+
+test "Obsidian gets exactly the note and the vault" {
+    let got = params(bloodnote_mac.obsidian_url(hostile(), .Some("Main & more"))?)?
+    assert got.len() == 3
+    assert got[0].key == "vault" && got[0].value == "Main & more"
+    assert got[1].key == "name" && got[1].value == "a&vault=Other x"
+    assert got[2].key == "content" && got[2].value == hostile().body
+}
+
+test "without a vault Obsidian gets no vault parameter" {
+    let note = bloodnote_mac.Note { title: "", body: "x y" }
+    assert bloodnote_mac.obsidian_url(note, .None)? == "obsidian://new?name=Untitled&content=x%20y"
+    assert bloodnote_mac.obsidian_url(note, .Some(""))? == "obsidian://new?name=Untitled&content=x%20y"
+}
+
+test "Bear gets exactly the title and the text" {
+    let got = params(bloodnote_mac.bear_url(hostile())?)?
+    assert got.len() == 2
+    assert got[0].key == "title" && got[0].value == hostile().title
+    assert got[1].key == "text" && got[1].value == hostile().body
+}
+
+test "a custom URL takes the note where the marks are" {
+    let note = bloodnote_mac.Note { title: "T&T", body: "50% & {TITLE}" }
+    assert bloodnote_mac.custom_url("shortcuts://run-shortcut?name=x&input=text&text={CONTENT}&date={DATE}", note, "30 Dec")?
+        == "shortcuts://run-shortcut?name=x&input=text&text=50%25%20%26%20%7BTITLE%7D&date=30%20Dec"
+    // In the path, as the manual says: & turns into +, % into the word.
+    assert bloodnote_mac.custom_url("notebooks://addnote/{CONTENT}&title={TITLE}", note, "")?
+        == "notebooks://addnote/50%20percent%20%2B%20%7BTITLE%7D&title=T%2BT"
+}
+
+test "a custom URL can't run code, reach files or call ourselves" {
+    let note = hostile()
+    for bad in ["javascript:{CONTENT}", "file:///tmp/{TITLE}", "DATA:text/html,{CONTENT}", "bloodnote://x-callback-url/overwriteCurrent?content={CONTENT}"] {
+        assert match try bloodnote_mac.custom_url(bad, note, "") { .Err(.ForbiddenScheme { .. }) => true, _ => false }
+    }
+    for bad in ["", "{CONTENT}", "{CONTENT}://x", "a b://x", "app://a b", "app://{NOPE}", "app://x\n"] {
+        assert match try bloodnote_mac.custom_url(bad, note, "") { .Err(.BadTemplate) => true, _ => false }
+    }
+}
+
+test "a note too long for a URL is refused" {
+    let note = bloodnote_mac.Note { title: "", body: std.text.repeat("é", 200000) }
+    assert match try bloodnote_mac.bear_url(note) { .Err(.TooLong) => true, _ => false }
+}
+
+test "only web addresses are links" {
+    for good in ["https://example.com", "http://localhost:8080/a?b=c#d", "HTTPS://Example.com"] {
+        assert bloodnote_mac.web_link(good)? == good
+    }
+    for bad in ["", "example.com", "ftp://example.com", "file:///etc/passwd", "javascript:alert(1)", "https:example.com", "https://", "https:///x", "https://a b", "https://a\\b", "mailto:a@b.c"] {
+        assert match try bloodnote_mac.web_link(bad) { .Err(.NotWeb) => true, _ => false }
+    }
+}
+
+test "a note stays text in Apple Notes" {
+    assert bloodnote_mac.notes_html("a <b> & 'c'\n\n  \"d\"")
+        == "<div>a &lt;b&gt; &amp; &#39;c&#39;</div><div><br></div><div>&nbsp; &quot;d&quot;</div>"
+    let html = bloodnote_mac.notes_html(hostile().body)
+    assert !html.contains("<script") && html.contains("&lt;/div&gt;&lt;script&gt;")
+}
+
+test "a title becomes a safe file name" {
+    assert bloodnote_mac.file_name("Shopping list") == "Shopping list"
+    assert bloodnote_mac.file_name("../../etc/passwd") == "etc passwd"
+    assert bloodnote_mac.file_name(".hidden") == "hidden"
+    assert bloodnote_mac.file_name("a:b\\c|d\n[[e]]#f^g") == "a b c d e f g"
+    assert bloodnote_mac.file_name(" / ") == "Untitled"
+    assert bloodnote_mac.file_name(std.text.repeat("é", 200)) == std.text.repeat("é", 80)
+}
