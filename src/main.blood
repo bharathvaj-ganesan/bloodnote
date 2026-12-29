@@ -225,7 +225,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
         measure(mut s, host)
         while !s.fx.is_empty() {
             let todo = std.mem.take(mut s.fx)
-            for f in move todo { do_one(move f, mut r, mut s, mut store, host, dir, live, mut ending) }
+            for f in move todo { do_one(move f, mut r, mut s, mut store, host, dir, live, playing, mut ending) }
         }
         save(mut s, mut store)
         outside(mut look, s, host, live)
@@ -369,7 +369,7 @@ priv fn confirm(title: str, body: str, yes: str, quiet: bool) -> u64 needs { blo
     bloodnote.native.Mac.confirm(title, body, yes, if quiet { 1 } else { 0 })
 }
 
-priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, host: u64, dir: str, live: bool, mut ending: bool)
+priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, host: u64, dir: str, live: bool, playing: bool, mut ending: bool)
     needs { std.sys.Host, ui.WindowHost, bloodnote.native.Mac } {
     match move f {
         .Open(url) => { if live { let _ = bloodnote.native.Mac.open_url(url) } }
@@ -379,7 +379,7 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
         .Hide => { if live { bloodnote.native.Mac.yield_focus() } }
         .Pin => { if live { bloodnote.native.Mac.set_pinned(host, if s.pinned { 1 } else { 0 }) } }
         .Minimize => { if live { bloodnote.native.Mac.minimize(host) } }
-        .Grip => { if live { follow_pointer(mut s, host) } }
+        .Grip => { if live { follow_pointer(mut s, host, playing) } }
         .Hotkey => { if live { hotkey(mut s, host) } }
         .Folder => { if live { let _ = bloodnote.native.Mac.reveal(dir) } }
         .Themes => {
@@ -433,10 +433,15 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
 }
 
 /// Moves or resizes the window after the pointer, from where the press began.
-priv fn follow_pointer(mut s: State, host: u64) needs { bloodnote.native.Mac } {
+priv fn follow_pointer(mut s: State, host: u64, playing: bool) needs { bloodnote.native.Mac } {
     let .Some(g) = s.grip else { return }
     let p: [f64; 2] = [0.0, 0.0]
-    let _ = bloodnote.native.Mac.pointer(mut p)
+    if playing {
+        // A script moves no real pointer; its places count from where the window was at the press.
+        let f = g.frame
+        if f[2] == 0.0 { let _ = bloodnote.native.Mac.frame(host, mut f) }
+        p = [f[0] + s.over_x.to_f64(), f[1] + f[3] - s.over_y.to_f64()]
+    } else { let _ = bloodnote.native.Mac.pointer(mut p) }
     if g.frame[2] == 0.0 {
         let f: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
         let _ = bloodnote.native.Mac.frame(host, mut f)

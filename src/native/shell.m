@@ -414,3 +414,28 @@ void bn_fake_key(uint64_t host, const uint8_t *chars, uint64_t n, uint32_t keyco
         }
     }
 }
+
+// Text from an input method: still being composed, or committed.
+void bn_fake_ime(uint64_t host, const uint8_t *text, uint64_t n, uint64_t commit) {
+    @autoreleasepool {
+        for (NSView *v in win_of(host).contentView.subviews) {
+            if (![v conformsToProtocol:@protocol(NSTextInputClient)]) continue;
+            NSView<NSTextInputClient> *c = (NSView<NSTextInputClient> *)v;
+            NSString *s = text_of(text, n);
+            NSRange none = NSMakeRange(NSNotFound, 0);
+            if (commit) [c insertText:s replacementRange:none];
+            else [c setMarkedText:s selectedRange:NSMakeRange(s.length, 0) replacementRange:none];
+            NSRect r = [c firstRectForCharacterRange:NSMakeRange(0, 0) actualRange:NULL];
+            fprintf(stderr, "candidates at %.0f %.0f\n", r.origin.x - v.window.frame.origin.x, NSMaxY(v.window.frame) - r.origin.y);
+            return;
+        }
+    }
+}
+
+// One line about the window, for scripts.
+void bn_log(uint64_t host) {
+    NSWindow *w = win_of(host);
+    NSRect f = w.frame;
+    fprintf(stderr, "window %.0f %.0f %.0f %.0f key %d visible %d hidden %d level %ld\n", f.origin.x, f.origin.y, f.size.width, f.size.height,
+        w.isKeyWindow, w.isVisible, NSApp.isHidden, (long)w.level);
+}

@@ -154,6 +154,9 @@ pub struct State {
     selecting: bool = false
     drag_from: u64 = 0
     grip: Option<Grip> = .None
+    /// Where the pointer is in the window.
+    over_x: f32 = 0.0
+    over_y: f32 = 0.0
     cursor: Cursor = .Arrow
     hover_link: Option<(u64, u64)> = .None
     slash_at: u64 = 0
@@ -1012,6 +1015,8 @@ priv fn State.link_under(s: State, x: f32, y: f32) -> Option<(u64, u64)> {
 }
 
 priv fn State.down(mut s: State, x: f32, y: f32, clicks: u32, m: ui.Mods) {
+    s.over_x = x
+    s.over_y = y
     let e = s.edge(x, y)
     if e != 0 || y < TOP_BAR - 2.0 {
         // 0 moves the window.
@@ -1084,6 +1089,8 @@ priv fn State.result_under(s: State, tx: f32, ty: f32) -> Option<str> {
 }
 
 priv fn State.dragged(mut s: State, x: f32, y: f32) {
+    s.over_x = x
+    s.over_y = y
     if s.grip is .Some(_) {
         s.fx.push(.Grip)
         return

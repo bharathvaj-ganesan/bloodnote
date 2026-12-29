@@ -5,13 +5,14 @@
 ///   wait MS             type TEXT           paste TEXT          key cmd+shift+1
 ///   click X Y [N] [cmd|cmd+shift|shift]     drag X Y X2 Y2 MS   move X Y
 ///   swipe left|right    pull DX MS          scroll DY           size W H
+///   ime TEXT            commit TEXT         hotkey              log
 ///   shot PATH           shot settings PATH  light | dark        tab N      drop      quit
 /// `swipe right` is fingers moving right: the older note. `pull` drags the page and holds it.
 namespace bloodnote.script
 
 enum Act {
     Wait(u64), Text(str), Paste(str), Key { code: i32, mods: u32 }, Mouse { kind: u32, x: f32, y: f32, mods: u32 }
-    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Size { w: f32, h: f32 }, Dark(bool), Quit
+    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Ime { text: str, commit: bool }, Hotkey, Log, Size { w: f32, h: f32 }, Dark(bool), Quit
 }
 
 pub struct Script { steps: Vec<Act> = [], next: u64 = 0, due: u64 = 0 }
@@ -129,6 +130,10 @@ pub fn parse(text: str) -> Result<Script, str> {
             }
             "size" => out.push(.Size { w: number(a[0]), h: number(a[a.len() - 1]) })
             "shot" => out.push(.Shot { path: a[a.len() - 1].clone(), settings: a.len() > 1 })
+            "ime" => out.push(.Ime { text: rest, commit: false })
+            "commit" => out.push(.Ime { text: rest, commit: true })
+            "hotkey" => out.push(.Hotkey)
+            "log" => out.push(.Log)
             "tab" => out.push(.Tab(std.num.parse_u64(rest) ?? 0))
             "light" => out.push(.Dark(false))
             "dark" => out.push(.Dark(true))
@@ -153,7 +158,17 @@ pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodn
                 if t == " " { key(host, 32, 0) } else { let _ = ui.WindowHost.post_event(host, 8, 0, 0, one.to_i64()) }
             }
             .Paste(t) => { bloodnote.app.tell(mut r, mut s, .Pasted { text: t.clone(), plain: false }) }
-            .Key { code, mods } => { key(host, code, mods) }
+            .Key { code, mods } => {
+                let ch: Option<(u64, str)> = if code < 128 { bloodnote.command.carbon(.Char { ch: code.to_u32() }) } else { .None }
+                if live && mods & 1 != 0 && ch is .Some((hw, _)) {
+                    // Command chords go through the menu bar, as from a keyboard.
+                    let one: [u8; 1] = [code.to_u8()]
+                    bloodnote.native.Mac.fake_key(host, one, hw.to_u32(), mods)
+                } else { key(host, code, mods) }
+            }
+            .Ime { text, commit } => { if live { bloodnote.native.Mac.fake_ime(host, text, if commit { 1 } else { 0 }) } }
+            .Hotkey => { let _ = ui.WindowHost.post_event(host, 11, 0, 1, 0) }
+            .Log => { if live { bloodnote.native.Mac.log(host) } }
             .Mouse { kind, x, y, mods } => { let _ = ui.WindowHost.post_event(host, kind.to_u64(), mods.to_u64(), (x * 16.0).to_i64(), (y * 16.0).to_i64()) }
             .Scroll { bits, dx, dy } => {
                 if live && bits & 0xf0 == 0 {

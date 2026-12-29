@@ -33,5 +33,7 @@ pub extern service Mac {
     fn capture(host: u64, path: [u8]) -> u64 = "bn_capture"
     fn fake_scroll(host: u64, dx: f64, dy: f64, phase: u64, momentum: u64) = "bn_fake_scroll"
     fn fake_mouse(host: u64, kind: u32, x: f64, y: f64, mods: u32, clicks: u64) = "bn_fake_mouse"
+    fn fake_ime(host: u64, text: [u8], commit: u64) = "bn_fake_ime"
+    fn log(host: u64) = "bn_log"
     fn fake_key(host: u64, chars: [u8], keycode: u32, mods: u32) = "bn_fake_key"
 }
