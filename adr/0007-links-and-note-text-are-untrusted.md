@@ -17,7 +17,7 @@ Other apps can control Bloodnote with `bloodnote://` links, as they can Antinote
 - **Note text stays text:** it is percent-encoded in addresses and escaped in HTML. Apple Notes gets typed values, never a script.
 - **Links in notes:** the bridge's check for them, `web_link`, accepts only `http` and `https`.
 
-The question, the list of apps and the limits arrive with pull request [#10](https://github.com/bharathvaj-ganesan/bloodnote/pull/10). Its record 0025 describes them. Until it is merged, `main` has only the bridge's older check, which refuses a list of schemes.
+The app shows the questions and counts the links; [0025](0025-the-bridge-is-state-and-effects.md) says how it is wired.
 
 The code is in [`mac/url_action.blood`](../mac/url_action.blood) and [`mac/export.blood`](../mac/export.blood). The rules for each link are in [`mac/README.md`](../mac/README.md).
 

@@ -36,11 +36,11 @@ for rest in 'overwriteCurrent?content=x' 'search?searchTerm=a&x-success=https%3A
     open -g -a "$app" "$url/$rest"
 done
 # A long note, to see that macOS passes it whole.
-long=$(head -c 200000 /dev/zero | tr '\0' a)
+long=$(head -c 100000 /dev/zero | tr '\0' a)
 open -g -a "$app" "$url/appendToCurrent?content=$long"
 sleep 9
 cut -c1-150 "$out/urls"
 long_got=$(grep -o 'a*' "$out/urls" | awk '{ if (length > n) n = length } END { print n }')
-echo "longest text received: $long_got of 200000 characters"
-[ "$(grep -c '^url' "$out/urls")" = 5 ] && [ "$long_got" = 200000 ] || { echo "FAIL URLs"; status=1; }
+echo "longest text received: $long_got of 100000 characters"
+[ "$(grep -c '^url' "$out/urls")" = 5 ] && [ "$long_got" = 100000 ] || { echo "FAIL URLs"; status=1; }
 exit $status

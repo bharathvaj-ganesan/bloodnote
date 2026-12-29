@@ -9,7 +9,7 @@ pub enum Command {
     Pin, Toggle, Bigger, Smaller
     Previous, Next, Front, Promote
     Bold, Italic, Underline, Strike, Heading, Marker, Check, LineUp, LineDown
-    OpenLink, Settings, Minimize
+    OpenLink, Settings, Minimize, Export(bloodnote.app.Target)
 }
 
 /// `mods`: 1 Command, 2 Shift, 4 Option, 8 Control. `key` is the unshifted character, or a host key
@@ -26,6 +26,12 @@ pub fn table() -> Vec<Entry> {
         Entry { command: .Settings, menu: "Bloodnote", title: "Settings…", key: ',', mods: 1 }
         Entry { command: .New, menu: "File", title: "New Note", key: 'n', mods: 1 }
         Entry { command: .Close, menu: "File", title: "Close Window", key: 'w', mods: 1 }
+        Entry { command: .Export(.Text), menu: "File", title: "Export as Plain Text…", key: 0, mods: 0, line: true }
+        Entry { command: .Export(.Markdown), menu: "File", title: "Export as Markdown…", key: 0, mods: 0 }
+        Entry { command: .Export(.Pdf), menu: "File", title: "Export as PDF…", key: 0, mods: 0 }
+        Entry { command: .Export(.AppleNotes), menu: "File", title: "Send to Apple Notes", key: 0, mods: 0 }
+        Entry { command: .Export(.Obsidian), menu: "File", title: "Send to Obsidian", key: 0, mods: 0 }
+        Entry { command: .Export(.Bear), menu: "File", title: "Send to Bear", key: 0, mods: 0 }
         Entry { command: .Delete, menu: "File", title: "Delete Note…", key: 'd', mods: 1, line: true }
         Entry { command: .Recover, menu: "File", title: "Recover Notes from The Void…", key: 0, mods: 0 }
         Entry { command: .EmptyVoid, menu: "File", title: "Empty The Void…", key: 0, mods: 0 }

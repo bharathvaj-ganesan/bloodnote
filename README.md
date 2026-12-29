@@ -1,6 +1,6 @@
 # Bloodnote
 
-A scratchpad for your Mac. Press Option-A, type, and press it again to go back to what you were doing. Notes can do sums, convert units and currencies, keep checklists and run timers. Written in [Blood](https://blood-lang.org).
+A scratchpad for your Mac. Press Option-A, type, and press it again to go back to what you were doing. Notes can do sums, convert units and currencies, keep checklists, run timers and read the text in pictures. Written in [Blood](https://blood-lang.org).
 
 [![Watch the film](docs/media/film.jpg)](docs/media/film.mp4)
 
@@ -54,6 +54,36 @@ It also does this:
 - You can search all notes, and find and replace in one.
 - Deleted notes wait in The Void, where you can bring them back until it is emptied.
 
+### With the rest of your Mac
+
+- **Dock and menu bar:** Bloodnote starts in both. In Settings, General you can choose one, neither, or a note that drops down from the menu bar icon. Click the icon to show or hide the note, or right-click it for a menu.
+- **Export:** the File menu saves a note as plain text, Markdown or PDF, or sends it to Apple Notes, Obsidian or Bear. Answers and totals are included. **Sending to those three apps hasn't been tried with the real apps yet.**
+- **Text from images:** drop a JPG, PNG or still GIF on a note, or paste a picture. Your Mac reads the text in it, and the picture isn't sent anywhere.
+- **AutoPaste:** type `paste` and Return, and whatever you copy next is added to the note. `paste(, )` puts a comma between the copies instead of a new line. Esc stops it. Copies that a password manager marks as secret are skipped, but a password from an app that doesn't mark it lands in the note.
+- **Open at login:** a switch in Settings, General.
+
+### Links from other apps
+
+Raycast, Shortcuts, a script or a web page can open these:
+
+| Link | What it does |
+|---|---|
+| `bloodnote://` | Shows Bloodnote |
+| `bloodnote://x-callback-url/createNote?content=Hello` | Makes a note |
+| `bloodnote://x-callback-url/appendToCurrent?content=Hello` | Adds a line to the note you have open |
+| `bloodnote://x-callback-url/overwriteCurrent?content=Hello` | Replaces the text of that note, after asking you |
+| `bloodnote://x-callback-url/search?searchTerm=milk` | Opens the search |
+| `bloodnote://x-callback-url/promoteAndOpen?noteId=12` | Moves a note to the front and opens it |
+| `bloodnote://x-callback-url/togglePin` | Pins or unpins the window |
+| `bloodnote://x-callback-url/hotkey` | Shows or hides Bloodnote |
+| `bloodnote://x-callback-url/reloadDB` | Saves what you typed, then reads the notes file again |
+
+Write spaces and other special characters the way web addresses do, such as `%20` for a space.
+
+A search can hand the notes it finds, with their ids, to another app: add `&x-success=` and that app's address. Bloodnote asks you first and names the app. Only Raycast, Alfred, Shortcuts, Obsidian and Bear can get notes this way.
+
+A link can bring at most 100,000 bytes of text. Ten links a minute can add text or ask a question, and the rest are ignored.
+
 ## Shortcuts
 
 | Keys | Does |
@@ -85,7 +115,7 @@ You can change Option-A in Settings.
 
 Your notes are in one SQLite file on your Mac, in `~/Library/Application Support/Bloodnote`. Bloodnote doesn't make backups, so copy that folder if you need one. They aren't encrypted by Bloodnote.
 
-The only thing Bloodnote asks the network for is exchange rates, for currencies in `math` notes. They come from the free [exchange-api](https://github.com/fawazahmed0/exchange-api). The request doesn't contain anything from your notes. There is no account, no sync, no tracking and no update check. When you open a link, your browser does what it always does.
+The only thing Bloodnote itself asks the network for is exchange rates, for currencies in `math` notes. They come from the free [exchange-api](https://github.com/fawazahmed0/exchange-api). The request doesn't contain anything from your notes. There is no account, no sync, no tracking and no update check. When you open a link, your browser does what it always does. When you send a note to another app, that app may sync it or send it on.
 
 To remove everything, delete the app and that folder.
 
@@ -115,8 +145,8 @@ Bloodnote comes with 14 themes, seven dark and seven light. Bloodnote Dark and B
 
 - It runs only on Macs with Apple silicon.
 - Notes don't sync between Macs, and there is no iPhone or iPad app.
-- It can't read text from images, collect what you copy, export notes, live in the menu bar or answer links from other apps yet.
-- There are no extensions.
+- Sending notes to Apple Notes, Obsidian and Bear hasn't been tried with the real apps.
+- It has no slotted notes, split screen, automatic backups or extensions.
 - Apple hasn't checked the app.
 - Blood itself is at an early stage and still changing.
 
