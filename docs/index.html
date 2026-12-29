@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bloodnote: a Mac scratchpad that does the math</title>
+<meta name="description" content="A free, open-source scratchpad for Mac. Press Option+A, type, and sums, unit conversions, checklists and timers work inside the note.">
+<meta name="theme-color" content="#b00e23">
+<link rel="canonical" href="https://bharathvaj-ganesan.github.io/bloodnote/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Bloodnote">
+<meta property="og:title" content="Bloodnote: a Mac scratchpad that does the math">
+<meta property="og:description" content="A free, open-source scratchpad for Mac. Press Option+A, type, and sums, unit conversions, checklists and timers work inside the note.">
+<meta property="og:url" content="https://bharathvaj-ganesan.github.io/bloodnote/">
+<meta property="og:image" content="https://bharathvaj-ganesan.github.io/bloodnote/media/card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Bloodnote, the Mac scratchpad that does the math">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="media/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="media/icon-180.png">
+<link rel="preload" href="fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add("js")</script>
+</head>
+<body>
+<a class="skip" href="#features">Skip to the features</a>
+<header class="top">
+<div class="wrap">
+<a class="mark" href="./"><img src="media/icon.svg" alt="" width="34" height="34">Bloodnote</a>
+<button class="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="bars" d="M4 7h16M4 12h16M4 17h16"/><path class="x" d="m6 6 12 12M18 6 6 18"/></svg></button>
+<nav aria-label="Main"><ul class="links" id="menu">
+<li><a href="#features">Features</a></li>
+<li><a href="#themes">Themes</a></li>
+<li><a href="#film">Film</a></li>
+<li><a href="#questions">Questions</a></li>
+<li><a href="manual.html">Manual</a></li>
+<li><a href="https://github.com/bharathvaj-ganesan/bloodnote">GitHub</a></li>
+</ul></nav>
+</div>
+</header>
+
+<main id="top">
+<div class="hero">
+<div class="wrap body">
+<h1><span class="name">Bloodnote</span><span class="sr">, a scratchpad for Mac</span></h1>
+<div class="split">
+<div>
+<p class="say">The Mac scratchpad that does the math.</p>
+<p class="sub">Press Option+A and type. Sums, conversions, checklists and timers work inside the note, then Option+A puts it away.</p>
+<div class="btns"><a class="btn btn-main" href="https://github.com/bharathvaj-ganesan/bloodnote/releases/latest/download/bloodnote-mac-arm64.zip">Download for Mac</a><a class="btn btn-line" href="https://github.com/bharathvaj-ganesan/bloodnote">View on GitHub</a></div>
+<p class="facts">Free and open source, MIT.<br>Apple silicon, macOS 15 or later.</p>
+</div>
+<div id="hero-note"><div class="note"><div class="ed" aria-label="Math note. Change a number and the results follow.">math: Friday dinner
+
+people: 6
+pizza: 14.50 x 4 =
+drinks: 23
+
+bill: pizza + drinks + 10% =
+bill / people =</div><div class="toast" aria-hidden="true"></div></div></div>
+</div>
+</div>
+</div>
+
+<div id="features">
+<nav class="strip" aria-label="Features"><div class="wrap"><ul><li><a href="#swipe">Swipe</a></li><li><a href="#lists">Lists</a></li><li><a href="#links">Links</a></li><li><a href="#paste">Paste</a></li><li><a href="#math">Math</a></li><li><a href="#variables">Variables</a></li><li><a href="#totals">Totals</a></li><li><a href="#units">Units</a></li><li><a href="#hotkey">Hotkey</a></li><li><a href="#timer">Timer</a></li><li><a href="#search">Search</a></li><li><a href="#autopaste">AutoPaste</a></li></ul>
+<button class="pause" type="button" aria-label="Pause the demonstrations" aria-pressed="false"><svg viewBox="0 0 18 18" aria-hidden="true"><path class="stop" d="M3 2h4v14H3zM11 2h4v14h-4z"/><path class="go" d="M4 1.5v15l12-7.5z"/></svg></button></div></nav>
+
+<section class="group">
+<div class="wrap">
+<div class="head"><h2>Notes you write and throw away</h2>
+<p class="lead">These cards are small web versions of the app’s features. Click into any of them and type.</p></div>
+<div class="feats">
+<article class="f w" id="swipe">
+<div class="stage"><div class="track" tabindex="0" role="group" aria-label="Four notes, scroll sideways"><div class="note"><div class="ed" aria-label="First note">Dentist moved to
+Thursday 14:20
+
+Ask about the night guard</div><div class="toast" aria-hidden="true"></div></div><div class="note"><div class="ed" aria-label="Second note">math: Paint for the hall
+
+wall: 7.2 x 2.6 =
+coats: 2
+
+wall x coats =</div><div class="toast" aria-hidden="true"></div></div><div class="note"><div class="ed" aria-label="Third note">Wifi at the cabin
+borrowed-ladder-9
+
+Key is under the blue pot</div><div class="toast" aria-hidden="true"></div></div><div class="note"><div class="ed" aria-label="Fourth note, empty"></div><div class="toast" aria-hidden="true"></div></div></div><div class="arrows"><button type="button" aria-label="Previous note">&larr;</button><button type="button" aria-label="Next note">&rarr;</button></div></div>
+<h3>Swipe between notes</h3>
+<p>Two fingers, left or right. Going past the newest note starts another, and an empty note deletes itself when you leave it.</p>
+</article>
+<article class="f" id="lists">
+<div class="stage"><div class="note"><div class="ed" aria-label="Checklist note">list: Before we leave
+Water the ferns
+Turn off the boiler /x
+Windows, all of them
+Spare key to Ida /x</div><div class="toast" aria-hidden="true"></div></div></div>
+<h3>Make a checklist</h3>
+<p>Type <code>list</code> on the first line and every line under it gets a box. End a line with <code>/x</code> to check it off.</p>
+</article>
+<article class="f" id="links">
+<div class="stage"><div class="note"><div class="ed" aria-label="Note with links">Read before Monday:
+
+https://github.com/anomalyco/blood/blob/main/docs/guide/README.md
+
+https://www.sqlite.org/whentouse.html</div><div class="toast" aria-hidden="true"></div></div></div>
+<h3>Shrink long links</h3>
+<p>A pasted address shrinks to its site and its last few characters. Copy it and you still get the whole thing.</p>
+</article>
+<article class="f w" id="paste">
+<div class="stage tall"><div class="pair"><div class="doc" aria-hidden="true"><h4>Packing for the coast</h4><ol><li><b>Tent</b> and the <i>short</i> pegs</li><li><mark>Stove, two gas cans</mark></li><li>Rain jackets</li></ol></div><div class="note"><div class="ed" aria-label="Note with pasted text">Packing for the coast
+Tent and the short pegs
+Stove, two gas cans
+Rain jackets</div><div class="toast" aria-hidden="true"></div></div></div><div class="keycap" aria-hidden="true">⌘V</div></div>
+<h3>Paste plain text</h3>
+<p>Fonts, bullets, numbering and indents come off on the way in. Command+Shift+V pastes the text as it was.</p>
+</article>
+</div>
+</div>
+</section>
+
+<section class="group on-light">
+<div class="wrap">
+<div class="head"><h2>Numbers in plain words</h2></div>
+<div class="feats">
+<article class="f" id="math">
+<div class="stage"><div class="note" data-theme="light"><div class="ed" aria-label="Math note">math: Saturday market
+
+$4.25 for figs + $21 for cheese =
+
+240 + (23 / 8) x 6 =
+
+20% of 84 =</div><div class="toast" aria-hidden="true"></div></div></div>
+<h3>Do math in words</h3>
+<p>Start with <code>math</code>, then write the sum as you would say it. End the line with <code>=</code> for the answer.</p>
+</article>
+<article class="f w" id="variables">
+<div class="stage"><div class="note" data-theme="light"><div class="ed" aria-label="Note with variables">math: Shelf job
+
+hours: 6.5
+rate: 40
+wood: 118
+
+labor: hours x rate =
+labor + wood =
+labor + wood + 20% =</div><div class="toast" aria-hidden="true"></div></div></div>
+<h3>Name a number once</h3>
+<p>Write <code>rate: 40</code> and use <code>rate</code> on any line below. Change the 40 and every answer that depends on it changes.</p>
+</article>
+<article class="f w" id="totals">
+<div class="stage col"><fieldset class="seg"><legend class="sr">Keyword on line one</legend><label><input type="radio" name="total" value="sum" checked><span>sum</span></label><label><input type="radio" name="total" value="avg"><span>avg</span></label><label><input type="radio" name="total" value="count"><span>count</span></label></fieldset><div class="note" data-theme="light"><div class="ed" aria-label="Note with totals">sum
+Lemons 2.40
+Bus there and back 5.60
+Lunch 11
+// already paid: 30</div><div class="foot"></div><div class="toast" aria-hidden="true"></div></div></div>
+<h3>Sum, average, count</h3>
+<p>The first word decides. <code>sum</code> adds every number in the note, <code>avg</code> averages them, and <code>count</code> counts items, lines, words and characters.</p>
+</article>
+<article class="f" id="units">
+<div class="stage"><div class="note" data-theme="light"><div class="ed" aria-label="Note with conversions">math
+
+10 miles to km =
+32 oz to lbs =
+6 ft to cm =
+
+40 USD to EUR =
+900 JPY to USD =</div><div class="toast" aria-hidden="true"></div></div></div>
+<h3>Convert units and money</h3>
+<p>Distances, weights and currencies. The app gets exchange rates once a day; this card uses example rates.</p>
+</article>
+</div>
+</div>
+</section>
+
+<section class="group">
+<div class="wrap">
+<div class="head"><h2>Open it, time it, find it</h2></div>
+<div class="feats">
+<article class="f w" id="hotkey">
+<div class="stage"><div class="desk"><div class="doc" aria-hidden="true"><h4>Notes on the kitchen quote</h4>The fitter can start on the ninth if the tiles are here by then. He needs the gas moved first, and that is a separate visit with a separate bill.</div><div class="note"><div class="ed" aria-label="Note over another window">Ask who moves the gas</div><div class="toast" aria-hidden="true"></div></div><button class="hot" type="button" aria-pressed="true" aria-label="Option A: show or hide the note"><span>⌥</span><span>A</span></button></div></div>
+<h3>Open notes with Option+A</h3>
+<p>The shortcut works from any app: once to show the note, again to hide it. Try the keys.</p>
+</article>
+<article class="f" id="timer">
+<div class="stage"><div class="note"><div class="ed" aria-label="Note with a timer">Tea on the left burner
+
+Call the garage
+Back before the school run</div><div class="tl" aria-hidden="true"><b></b><i></i><u></u></div><div class="toast" aria-hidden="true"></div></div></div>
+<h3>Start a timer</h3>
+<p><code>timer 5</code> counts down, <code>timer</code> counts up, and <code>timer 25 5</code> alternates work and rest. The dotted line shows how far along you are.</p>
+</article>
+<article class="f" id="search">
+<div class="stage"><div class="note"><div class="find"><label class="sr" for="find">Search the sample notes</label><input id="find" type="search" placeholder="Search notes" autocomplete="off" spellcheck="false"></div><ul class="hits"><li><b>math: March</b> rent: 1200, power: 64</li><li><b>list: Before we leave</b> Water the ferns</li><li><b>Van for Saturday</b> Who rents by the hour?</li><li><b>Wifi at the cabin</b> borrowed-ladder-9</li></ul></div></div>
+<h3>Search your notes</h3>
+<p>Command+F looks through all of them as you type.</p>
+</article>
+<article class="f w" id="autopaste">
+<div class="stage tall"><div class="pair"><div class="names"><button type="button">Loft on Harbour Row</button><button type="button">Garden flat, no lift</button><button type="button">Two rooms by the canal</button><button type="button">Top floor, shared yard</button></div><div class="note"><div class="ed" aria-label="Note collecting copied text">Loft on Harbour Row
+Two rooms by the canal
+Top floor, shared yard</div><div class="clip" aria-hidden="true"></div><div class="toast" aria-hidden="true"></div></div></div><div class="keycap" aria-hidden="true">⌘C</div></div>
+<h3>Collect text with AutoPaste</h3>
+<p>Type <code>paste</code> and press Return. Everything you copy after that, in any app, lands in the note on its own line. Click a line in the white list to try it.</p>
+</article>
+</div>
+</div>
+</section>
+</div>
+
+<section class="looks" id="themes" data-theme="dark">
+<div class="wrap">
+<div>
+<h2>Themes and paper</h2>
+<p class="lead">Set one theme for light mode and one for dark mode, then choose the paper under your text.</p>
+<fieldset><legend>Theme</legend><div class="pick">
+<label><input type="radio" name="theme" value="dark" checked><span>Dark</span></label>
+<label><input type="radio" name="theme" value="light"><span>Light</span></label>
+</div></fieldset>
+<fieldset><legend>Paper</legend><div class="pick">
+<label><input type="radio" name="paper" value="blank"><span>Blank</span></label>
+<label><input type="radio" name="paper" value="lines" checked><span>Lines</span></label>
+<label><input type="radio" name="paper" value="dots"><span>Dots</span></label>
+<label><input type="radio" name="paper" value="small"><span>Small grid</span></label>
+<label><input type="radio" name="paper" value="large"><span>Large grid</span></label>
+</div></fieldset>
+</div>
+<div class="note paper-lines"><div class="ed" aria-label="Note showing the theme and paper">math: Blood oranges
+
+crates: 14
+kilos per crate: 9.5
+price: 2.80
+
+fruit: crates x kilos per crate =
+fruit x price =
+
+// leave two crates for Ida
+
+133 kg to lbs =</div><div class="toast" aria-hidden="true"></div></div>
+</div>
+</section>
+
+<section class="modes" id="modes">
+<div class="wrap">
+<div class="head"><h2>Dock, menu bar or dropdown</h2></div>
+<div class="three">
+<div class="m1"><div class="mac" aria-hidden="true"><div class="bar"><span>9:41</span></div><div class="note">Dentist moved to
+Thursday 14:20</div><div class="dock"><i></i><i></i><img src="media/icon.svg" alt="" loading="lazy"><i></i></div></div><h3>Dock</h3><p>A normal app with a normal window, in the Dock next to the others.</p></div>
+<div class="m2"><div class="mac" aria-hidden="true"><div class="bar"><img src="media/icon.svg" alt="" loading="lazy"><span>9:41</span></div><div class="note">Dentist moved to
+Thursday 14:20</div></div><h3>Menu bar</h3><p>Out of the Dock. The window floats where you left it, over fullscreen apps too.</p></div>
+<div class="m3"><div class="mac" aria-hidden="true"><div class="bar"><img src="media/icon.svg" alt="" loading="lazy"><span>9:41</span></div><div class="note">Dentist moved to
+Thursday 14:20</div></div><h3>Dropdown</h3><p>The note hangs from its icon in the menu bar and closes when you click away.</p></div>
+</div>
+<p class="after">Command+P pins the note above other windows. The keywords, shortcuts and timer commands are all in the <a href="manual.html">user manual</a>.</p>
+</div>
+</section>
+
+<section class="film" id="film">
+<div class="wrap">
+<div class="head"><h2>Bloodnote on film</h2></div>
+<div class="screen"><div class="stand"><img src="media/icon.svg" alt="" loading="lazy"><span>The film isn’t here yet.</span></div><img class="poster" data-src="media/film.jpg" alt="" hidden><button class="play" type="button" hidden><span><svg viewBox="0 0 22 22" aria-hidden="true"><path d="M5 2v18l15-9z"/></svg>Play the film</span></button></div>
+</div>
+</section>
+
+<section class="get" id="download">
+<div class="wrap">
+<div><h2>Download and first open</h2>
+<p>Apple hasn’t checked this app, so macOS stops it the first time. You allow it once, in System Settings.</p>
+<div class="btns"><a class="btn btn-main" href="https://github.com/bharathvaj-ganesan/bloodnote/releases/latest/download/bloodnote-mac-arm64.zip">Download for Mac</a><a class="btn btn-line" href="https://github.com/bharathvaj-ganesan/bloodnote">View on GitHub</a></div>
+<p class="facts">Free and open source, MIT.<br>Apple silicon, macOS 15 or later.</p></div>
+<ol class="steps">
+<li>Unzip the download and move <b>Bloodnote</b> to your Applications folder.</li>
+<li>Open it. macOS says it can’t check the app. Click <b>Done</b>.</li>
+<li>Go to <b>System Settings, Privacy &amp; Security</b>, scroll down to Security and click <b>Open Anyway</b>.</li>
+<li>Confirm with your password or Touch ID. After that it opens like any other app.</li>
+</ol>
+</div>
+</section>
+
+<section class="faq" id="questions">
+<div class="wrap">
+<h2>Questions</h2>
+<div>
+<details open><summary>What does it cost?</summary><p>Nothing. Bloodnote is open source under the MIT license, so you can also read, change and build it yourself.</p></details>
+<details><summary>Where are my notes?</summary><p>On your Mac, in a SQLite database in <code>~/Library/Application Support/Bloodnote</code>. There is no account and no sync.</p></details>
+<details><summary>Does it use the network?</summary><p>Only to fetch exchange rates. Your notes are never sent anywhere.</p></details>
+<details><summary>Is there a version for Windows or Linux?</summary><p>No. It needs a Mac with Apple silicon and macOS 15 or later, so Intel Macs are out as well.</p></details>
+<details><summary>Is this Antinote?</summary><p>No. <a href="https://antinote.io/">Antinote</a> is a paid Mac app by another developer, and Bloodnote is modeled on how it works. Bloodnote is independent, not affiliated with it, and uses none of its code or artwork. If you like the idea, look at the original too.</p></details>
+<details><summary>Why is it called Bloodnote?</summary><p>It is written in <a href="https://blood-lang.org">Blood</a>, a young programming language from Anomaly. The language is still pre-alpha and Bloodnote is at version 0.1, so expect rough edges and <a href="https://github.com/bharathvaj-ganesan/bloodnote/issues">report them</a>.</p></details>
+</div>
+</div>
+</section>
+</main>
+<footer class="end">
+<div class="wrap">
+<a class="mark" href="./"><img src="media/icon.svg" alt="" width="34" height="34" loading="lazy">Bloodnote</a>
+<ul>
+<li><a href="manual.html">Manual</a></li>
+<li><a href="https://github.com/bharathvaj-ganesan/bloodnote">Source</a></li>
+<li><a href="https://github.com/bharathvaj-ganesan/bloodnote/releases">Releases</a></li>
+<li><a href="https://github.com/bharathvaj-ganesan/bloodnote/issues">Report a bug</a></li>
+</ul>
+<p>Bloodnote is free under the MIT license and written in <a href="https://blood-lang.org">Blood</a>. It is an independent project inspired by <a href="https://antinote.io/">Antinote</a>, with no affiliation to it or its makers. Mac and macOS are trademarks of Apple Inc.</p>
+</div>
+</footer>
+<div class="sr" id="say" aria-live="polite"></div>
+<script src="note.js"></script>
+<script src="site.js"></script>
+</body>
+</html>
