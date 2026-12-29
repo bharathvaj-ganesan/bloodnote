@@ -1,0 +1,196 @@
+/// The Settings window.
+namespace bloodnote.app
+
+pub const TABS: [str; 6] = ["General", "Appearance", "Notes", "Editor", "Keywords", "Shortcuts"]
+
+priv fn words(size: f32, color: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, 0), color: .Some(color) } }
+
+fn draw_settings(s: State, mut v: ui.View<Msg>) {
+    let c = s.colors()
+    v.col("settings", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(c.card) }) }) { mut v =>
+        v.row("tabs", ui.Box { h: .Fixed { pt: 74.0 }, align: .End, justify: .Center, gap: 4.0, pad: ui.Insets { left: 10.0, top: 30.0, right: 10.0, bottom: 8.0 } }) { mut v =>
+            for i in 0..TABS.len() { chip(mut v, TABS[i], TABS[i], s.tab == i, c, .Tab(i)) }
+        }
+        v.rect("rule", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.12)) }) })
+        v.scroll("body", ui.Box { h: .Fill, gap: 2.0, pad: ui.Insets.xy(26.0, 14.0) }) { mut v =>
+            match s.tab {
+                0 => general(mut v, s, c)
+                1 => appearance(mut v, s, c)
+                2 => notes(mut v, s, c)
+                3 => editor(mut v, s, c)
+                4 => keywords(mut v, s, c)
+                _ => shortcuts(mut v, s, c)
+            }
+        }
+    }
+    v.on_input() { move e =>
+        match move e.kind {
+            .Key { key, .. } => if s.recording { .Send(.Recorded { key, mods: e.mods }) } else { .Pass }
+            .Text { .. } => if s.recording { .Take } else { .Pass }
+            _ => .Pass
+        }
+    }
+    v.key(.Char { ch: 'w' }, ui.Mods { cmd: true }, .CloseSettings)
+    v.key(.Escape, ui.Mods {}, .CloseSettings)
+}
+
+priv fn heading(mut v: ui.View<Msg>, text: str, c: bloodnote.theme.Colors) {
+    let st = v.style(ui.Style { font: ui.Font.sized(11.0, 2), color: .Some(c.keyword), pad: ui.Insets { left: 0.0, top: 12.0, right: 0.0, bottom: 4.0 } })
+    v.text(text, text, st)
+}
+
+priv fn line(mut v: ui.View<Msg>, key: str, label: str, c: bloodnote.theme.Colors, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { min_h: 32.0, align: .Center, gap: 12.0 }) { mut v =>
+        v.text("label", label, v.style(words(12.5, c.text)))
+        v.space()
+        body(mut v)
+    }
+}
+
+priv fn toggle(mut v: ui.View<Msg>, key: str, label: str, on: bool, c: bloodnote.theme.Colors, move x: Setting) {
+    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(c.text.with_alpha(0.04)), radius: 6.0 })
+    v.row(key, ui.Box { h: .Fixed { pt: 32.0 }, align: .Center, gap: 12.0, style: st }) { mut v =>
+        v.text("label", label, v.style(words(12.5, c.text)))
+        v.space()
+        let track = v.style(ui.Style { corners: .Capsule, bg: .Some(if on { c.accent } else { ui.Color.over_srgb(c.card, c.text, 0.22) }), transition: .Curve(motion.SNAP.enter) })
+        v.row("track", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 19.0 }, justify: if on { .End } else { .Start }, align: .Center, pad: ui.Insets.all(2.0), style: track }) { mut v =>
+            v.rect("knob", ui.Box { w: .Fixed { pt: 15.0 }, h: .Fixed { pt: 15.0 }, style: v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.srgb(255, 255, 255, 0.95)), animate: true }) })
+        }
+    }
+    v.on_click(.Set(move x))
+    v.describe_switch(on)
+}
+
+priv fn choice(mut v: ui.View<Msg>, key: str, label: str, names: [str], at: u64, c: bloodnote.theme.Colors, pick: |u64| -> Setting) {
+    line(mut v, key, label, c) { mut v =>
+        v.row("set", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
+            for i in 0..names.len() { chip(mut v, names[i], names[i], i == at, c, .Set(pick(i))) }
+        }
+    }
+}
+
+priv fn note(mut v: ui.View<Msg>, text: str, c: bloodnote.theme.Colors) {
+    v.text(text, text, v.style(ui.Style { font: ui.Font.sized(11.0, 0), color: .Some(c.dimmed), pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 6.0 } }))
+}
+
+priv fn general(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    let p = s.prefs
+    heading(mut v, "Notes", c)
+    toggle(mut v, "start", "Start with a new note", p.start_new, c, .StartNew)
+    choice(mut v, "after", "New note after", bloodnote.prefs.NEW_AFTER, p.new_after, c) { i => .NewAfter(i) }
+    note(mut v, "Counted from when Bloodnote's window loses the keyboard.", c)
+    heading(mut v, "Window", c)
+    toggle(mut v, "pin", "Restore pin state on open", p.restore_pin, c, .RestorePin)
+    toggle(mut v, "blur", "Hide when it loses focus and isn't pinned", p.hide_unfocused, c, .HideUnfocused)
+    heading(mut v, "Exchange rates", c)
+    toggle(mut v, "online", "Download exchange rates", p.online, c, .Online)
+    note(mut v, if s.rates.is_empty() { "Only when a note converts a currency, and at most once a day." } else { "Only when a note converts a currency, and at most once a day. Now using rates of ${s.rates.date}." }, c)
+    heading(mut v, "Copy", c)
+    toggle(mut v, "bare", "Leave the keyword out when copying a note", p.copy_bare, c, .CopyBare)
+    heading(mut v, "Paste", c)
+    toggle(mut v, "spaces", "Strip spaces at line ends", p.paste.strip_indent, c, .PasteSpaces)
+    toggle(mut v, "bullets", "Strip bullets", p.paste.strip_bullets, c, .PasteBullets)
+    toggle(mut v, "numbers", "Strip list numbers", p.paste.strip_numbers, c, .PasteNumbers)
+    toggle(mut v, "markdown", "Strip Markdown", p.paste.strip_markdown, c, .PasteMarkdown)
+    toggle(mut v, "empty", "Strip empty lines", p.paste.strip_empty_lines, c, .PasteEmpty)
+}
+
+priv fn appearance(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    let p = s.prefs
+    heading(mut v, "Theme", c)
+    choice(mut v, "look", "Appearance", ["System", "Light", "Dark"], match p.look { .System => 0, .Light => 1, .Dark => 2 }, c) { i => .Look(match i { 1 => .Light, 2 => .Dark, _ => .System }) }
+    for i in 0..s.themes.len() {
+        let t = s.themes[i]
+        v.row_at("theme", i, ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 10.0 }) { mut v =>
+            let sw = v.style(ui.Style { bg: .Some(t.colors.card), radius: 5.0, border_w: 1.0, border: .Some(c.text.with_alpha(0.2)), pad: ui.Insets.xy(6.0, 0.0) })
+            v.row("swatch", ui.Box { w: .Fixed { pt: 74.0 }, h: .Fixed { pt: 22.0 }, align: .Center, gap: 4.0, style: sw }) { mut v =>
+                for (k, x) in [("a", t.colors.text), ("b", t.colors.keyword), ("c", t.colors.result), ("d", t.colors.variable), ("e", t.colors.dimmed)] {
+                    v.rect(k, ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: v.style(ui.Style { corners: .Circle, bg: .Some(x) }) })
+                }
+            }
+            v.text("name", t.name, v.style(words(12.5, c.text)))
+            v.space()
+            chip(mut v, "light", "Light", p.theme_light == t.name, c, .Set(.Theme { name: t.name.clone(), dark: false }))
+            chip(mut v, "dark", "Dark", p.theme_dark == t.name, c, .Set(.Theme { name: t.name.clone(), dark: true }))
+        }
+    }
+    line(mut v, "files", "Your own themes are JSON files", c) { mut v =>
+        chip(mut v, "folder", "Open folder", false, c, .Set(.Folder))
+        chip(mut v, "reload", "Reload", false, c, .Set(.Reload))
+    }
+    heading(mut v, "Text", c)
+    choice(mut v, "size", "Size", bloodnote.prefs.SIZES, p.size, c) { i => .Size(i) }
+    toggle(mut v, "double", "Double text size", p.double, c, .Double)
+    heading(mut v, "Paper", c)
+    choice(mut v, "paper", "Type", bloodnote.prefs.PAPERS, bloodnote.prefs.paper_index(p.paper), c) { i => .Paper(i) }
+    choice(mut v, "ink", "Lines", bloodnote.prefs.INKS, p.ink, c) { i => .Ink(i) }
+    heading(mut v, "Window", c)
+    toggle(mut v, "glass", "Translucent", p.translucent, c, .Translucent)
+    if p.translucent {
+        choice(mut v, "opacity", "Card colour over it", ["0%", "20%", "40%", "60%", "80%", "90%"], match p.opacity { 0 => 0, 20 => 1, 40 => 2, 60 => 3, 80 => 4, _ => 5 }, c) { i => .Opacity(match i { 0 => 0, 1 => 20, 2 => 40, 3 => 60, 4 => 80, _ => 90 }) }
+    }
+    toggle(mut v, "count", "Show note count in the bottom bar", p.count, c, .Count)
+}
+
+priv fn notes(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    let p = s.prefs
+    heading(mut v, "Old notes", c)
+    choice(mut v, "old", "Delete unmodified after", bloodnote.prefs.DELETE_AFTER, p.delete_after, c) { i => .DeleteAfter(i) }
+    line(mut v, "sweep", "Do it now", c) { mut v => chip(mut v, "go", "Delete…", false, c, .Set(.Sweep)) }
+    note(mut v, "Without a time chosen above, this means notes untouched for a week.", c)
+    heading(mut v, "Deleting", c)
+    toggle(mut v, "ask", "Ask before deleting a note", p.ask_delete, c, .AskDelete)
+    heading(mut v, "The Void", c)
+    choice(mut v, "void", "Empty itself after", bloodnote.prefs.EMPTY_AFTER, p.empty_after, c) { i => .EmptyAfter(i) }
+    line(mut v, "back", "Deleted notes wait there until it is emptied", c) { mut v =>
+        chip(mut v, "recover", "Recover…", false, c, .Do(.Recover))
+        chip(mut v, "empty", "Empty…", false, c, .Do(.EmptyVoid))
+    }
+    heading(mut v, "Storage", c)
+    line(mut v, "where", "Notes are kept in one SQLite file on this Mac", c) { mut v => chip(mut v, "open", "Open folder", false, c, .Set(.Folder)) }
+}
+
+priv fn editor(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    let p = s.prefs
+    heading(mut v, "Links", c)
+    toggle(mut v, "links", "Detect and highlight links", p.links, c, .Links)
+    toggle(mut v, "short", "Shorten long links", p.shorten, c, .Shorten)
+    heading(mut v, "List notes", c)
+    choice(mut v, "style", "Lines become", bloodnote.prefs.LIST_STYLES, p.list_style, c) { i => .ListStyle(i) }
+    choice(mut v, "done", "A checked item", bloodnote.prefs.ON_CHECK, p.on_check, c) { i => .OnCheck(i) }
+    heading(mut v, "Lists in any note", c)
+    toggle(mut v, "boxes", "Checkboxes from [] and [x]", p.checkboxes, c, .Checkboxes)
+    toggle(mut v, "bullets", "Bullets from -", p.bullets, c, .Bullets)
+    toggle(mut v, "numbers", "Numbers from 1.", p.numbers, c, .Numbers)
+}
+
+priv fn keywords(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    let p = s.prefs
+    heading(mut v, "On the first line of a note", c)
+    toggle(mut v, "on", "Keywords", p.keywords_on, c, .KeywordsOn)
+    for i in 0..p.words.len() {
+        let mode = p.words[i].mode
+        v.row_at("word", i, ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 12.0 }) { mut v =>
+            v.text("what", bloodnote.analysis.describe(mode), v.style(words(12.5, c.text)))
+            v.space()
+            v.field("words", bloodnote.analysis.describe(mode), if i < s.drafts.len() { s.drafts[i].clone() } else { std.text.join(p.words[i].words, ", ") }, ui.FieldSpec { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 26.0 }, style: v.style(small_field(c, p.words[i].words.is_empty())) }) { move t => .Set(.Words { mode, text: t }) }
+        }
+    }
+    line(mut v, "check", "Check off a list line by typing", c) { mut v =>
+        v.field("trigger", "Check trigger", p.check, ui.FieldSpec { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 26.0 }, style: v.style(small_field(c, p.check.is_empty())) }) { move t => .Set(.CheckWord(t)) }
+    }
+    note(mut v, "Separate words with commas. The first is the one the / menu types.", c)
+}
+
+priv fn shortcuts(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
+    heading(mut v, "From any app", c)
+    line(mut v, "hot", "Show or hide Bloodnote", c) { mut v =>
+        let now = "${bloodnote.command.chord(0, s.prefs.hot_mods.to_u32())}${s.prefs.hot_name}"
+        chip(mut v, "record", if s.recording { "Press a shortcut…" } else { now }, s.recording, c, .Set(.Record))
+    }
+    heading(mut v, "In Bloodnote", c)
+    for e in bloodnote.command.table() {
+        if e.mods == 0 { continue }
+        line(mut v, e.title, e.title, c) { mut v => v.text("keys", bloodnote.command.chord(e.key, e.mods), v.style(ui.Style { font: mono(12.0), color: .Some(c.dimmed) })) }
+    }
+}

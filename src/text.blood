@@ -1,0 +1,82 @@
+/// Byte-offset helpers over a note's UTF-8 text. No styling and no keywords here.
+namespace bloodnote.text
+
+/// Start of the line that holds byte `at`.
+pub fn line_start(s: str, at: u64) -> u64 {
+    let i = std.num.min(at, s.len())
+    while i > 0 && s.byte(i - 1) != '\n' { i -= 1 }
+    i
+}
+
+/// End of the line that holds byte `at`, before its newline.
+pub fn line_end(s: str, at: u64) -> u64 {
+    let i = std.num.min(at, s.len())
+    while i < s.len() && s.byte(i) != '\n' { i += 1 }
+    i
+}
+
+/// First byte in `lo..hi` that isn't a space or tab, or `hi`.
+pub fn skip_blank(s: str, lo: u64, hi: u64) -> u64 {
+    let i = lo
+    while i < hi && (s.byte(i) == ' ' || s.byte(i) == '\t') { i += 1 }
+    i
+}
+
+/// `hi` moved left over trailing spaces and tabs, never before `lo`.
+pub fn trim_right(s: str, lo: u64, hi: u64) -> u64 {
+    let i = hi
+    while i > lo && (s.byte(i - 1) == ' ' || s.byte(i - 1) == '\t') { i -= 1 }
+    i
+}
+
+/// Whether `s[at..]` starts with `what`.
+pub fn starts_at(s: str, at: u64, what: str) -> bool {
+    if at > s.len() || what.len() > s.len() - at { return false }
+    for i in 0..what.len() { if s.byte(at + i) != what.byte(i) { return false } }
+    true
+}
+
+pub fn lower(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+
+/// ASCII case-insensitive `starts_at`.
+pub fn starts_at_any_case(s: str, at: u64, what: str) -> bool {
+    if at > s.len() || what.len() > s.len() - at { return false }
+    for i in 0..what.len() { if lower(s.byte(at + i)) != lower(what.byte(i)) { return false } }
+    true
+}
+
+pub fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+pub fn is_word(b: u8) -> bool { is_digit(b) || b == '_' || b >= 128 || (lower(b) >= 'a' && lower(b) <= 'z') }
+
+/// Whether nothing but white space is in `s`.
+pub fn is_blank(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b != ' ' && b != '\n' && b != '\t' && b != '\r' { return false }
+    }
+    true
+}
+
+/// `s` with `lo..hi` replaced by `mid`.
+pub fn splice(s: str, lo: u64, hi: u64, mid: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len() + mid.len())
+    out.push_str(s[0..lo])
+    out.push_str(mid)
+    out.push_str(s[hi..s.len()])
+    out.to_str() ?? s.clone()
+}
+
+/// Every place `needle` occurs in `s`, without overlaps.
+pub fn find_all(s: str, needle: str, any_case: bool) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    if needle.is_empty() { return out }
+    let i: u64 = 0
+    while i + needle.len() <= s.len() {
+        let hit = if any_case { starts_at_any_case(s, i, needle) } else { starts_at(s, i, needle) }
+        if hit && s.is_char_boundary(i) {
+            out.push((i, i + needle.len()))
+            i += needle.len()
+        } else { i += 1 }
+    }
+    out
+}

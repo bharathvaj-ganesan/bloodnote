@@ -1,0 +1,21 @@
+Package {
+    name: "bloodnote"
+    version: "0.1.0"
+    entry: "bloodnote.app.main"
+    ffi: .Some { value: Ffi {
+        symbols: ["bn_*"]
+        macos: Link {
+            c_sources: ["src/native/shell.m"]
+            c_flags: ["-fobjc-arc"]
+            frameworks: ["AppKit", "Carbon"]
+        }
+    } }
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "motion", source: .Blood }
+        Dep { name: "bloodnote_engine", caps: [] }
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
+    ]
+}

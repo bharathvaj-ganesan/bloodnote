@@ -1,0 +1,231 @@
+/// A note being edited: its text, selection and undo history, with every caret movement worked out
+/// on the laid-out rows. No drawing, no keywords, no storage.
+namespace bloodnote.editor
+
+/// One undoable replacement, with the selection from before it.
+struct Step { at: u64, removed: str, inserted: str, anchor: u64, caret: u64, typed: bool }
+
+pub struct Doc {
+    text: str
+    anchor: u64 = 0
+    caret: u64 = 0
+    /// The caret stands at the end of the upper row where a line wraps.
+    up: bool = false
+    /// Column that Up and Down keep while they pass shorter rows.
+    goal: Option<f32> = .None
+    undo: Vec<Step> = []
+    redo: Vec<Step> = []
+    /// The last thing that happened was typing, so the next letter joins its undo step.
+    typing: bool = false
+    /// Goes up with every change of the text.
+    rev: u64 = 0
+}
+
+const HISTORY: u64 = 400
+
+pub fn Doc.new(move text: str) -> Doc { Doc { text: move text } }
+pub fn Doc.lo(d: Doc) -> u64 { std.num.min(d.anchor, d.caret) }
+pub fn Doc.hi(d: Doc) -> u64 { std.num.max(d.anchor, d.caret) }
+pub fn Doc.has_selection(d: Doc) -> bool { d.anchor != d.caret }
+pub fn Doc.selected(d: Doc) -> str { d.text[d.lo()..d.hi()].clone() }
+
+pub fn Doc.place(mut d: Doc, at: u64, extend: bool) {
+    d.caret = std.num.min(at, d.text.len())
+    if !extend { d.anchor = d.caret }
+    d.up = false
+    d.goal = .None
+    d.typing = false
+}
+
+pub fn Doc.select(mut d: Doc, anchor: u64, caret: u64) {
+    d.place(anchor, false)
+    d.place(caret, true)
+}
+
+/// Replaces `lo..hi`. `typed` steps right after each other undo together, word by word.
+pub fn Doc.replace(mut d: Doc, lo: u64, hi: u64, with: str, typed: bool) {
+    if lo > hi || hi > d.text.len() || (lo == hi && with.is_empty()) { return }
+    let joined = false
+    if typed && d.typing && lo == hi && d.undo.len() > 0 {
+        let k = d.undo.len() - 1
+        let u = d.undo[k]
+        if u.typed && u.at + u.inserted.len() == lo && !(with.len() == 1 && with == " " && !u.inserted.ends_with(" ")) && !with.contains("\n") {
+            d.undo[k].inserted.push(with)
+            joined = true
+        }
+    }
+    if !joined {
+        d.undo.push(Step { at: lo, removed: d.text[lo..hi].clone(), inserted: with.clone(), anchor: d.anchor, caret: d.caret, typed })
+        if d.undo.len() > HISTORY { d.undo.drop_front(1) }
+    }
+    d.redo.clear()
+    d.text = bloodnote.text.splice(d.text, lo, hi, with)
+    d.rev += 1
+    d.place(lo + with.len(), false)
+    d.typing = typed
+}
+
+/// Types `s` over the selection.
+pub fn Doc.insert(mut d: Doc, s: str, typed: bool) { d.replace(d.lo(), d.hi(), s, typed) }
+
+/// Takes over an edit the engine worked out, as one undo step around what really changed.
+pub fn Doc.take(mut d: Doc, e: bloodnote_engine.Edited) {
+    if e.changed && e.text != d.text {
+        let most = std.num.min(d.text.len(), e.text.len())
+        let lo: u64 = 0
+        while lo < most && d.text.byte(lo) == e.text.byte(lo) { lo += 1 }
+        while !d.text.is_char_boundary(lo) || !e.text.is_char_boundary(lo) { lo -= 1 }
+        let same: u64 = 0
+        while same < most - lo && d.text.byte(d.text.len() - 1 - same) == e.text.byte(e.text.len() - 1 - same) { same += 1 }
+        while !d.text.is_char_boundary(d.text.len() - same) || !e.text.is_char_boundary(e.text.len() - same) { same -= 1 }
+        let with = e.text[lo..e.text.len() - same].clone()
+        d.replace(lo, d.text.len() - same, with, false)
+    }
+    d.select(e.from, e.to)
+}
+
+/// Like `take`, in the same undo step as the edit just before it.
+pub fn Doc.take_along(mut d: Doc, e: bloodnote_engine.Edited) {
+    if !e.changed || e.text == d.text {
+        d.select(e.from, e.to)
+        return
+    }
+    let _ = d.undo_step()
+    d.take(e)
+}
+
+pub fn Doc.undo_step(mut d: Doc) -> bool {
+    let u = try { d.undo.pop()? } catch { NotFound { .. } => return false }
+    d.text = bloodnote.text.splice(d.text, u.at, u.at + u.inserted.len(), u.removed)
+    d.rev += 1
+    let (a, c) = (u.anchor, u.caret)
+    d.redo.push(move u)
+    d.place(a, false)
+    d.place(c, true)
+    true
+}
+
+pub fn Doc.redo_step(mut d: Doc) -> bool {
+    let u = try { d.redo.pop()? } catch { NotFound { .. } => return false }
+    d.text = bloodnote.text.splice(d.text, u.at, u.at + u.removed.len(), u.inserted)
+    d.rev += 1
+    let at = u.at + u.inserted.len()
+    d.undo.push(move u)
+    d.place(at, false)
+    true
+}
+
+@derive(Copy, Eq, Show)
+pub enum Move { Left, Right, WordLeft, WordRight, Up, Down, RowStart, RowEnd, Top, Bottom, PageUp, PageDown }
+
+/// The nearest place a caret may stand before or after `at`: hidden marker characters and the
+/// middle of a short link are skipped.
+priv fn stop(l: bloodnote.layout.Layout, at: u64, right: bool) -> Option<u64> {
+    let best: Option<u64> = .None
+    for r in l.rows {
+        if !r.real { continue }
+        for i in r.first..r.last {
+            let c = l.cells[i].lo
+            if right && c > at { return .Some(c) }
+            if !right && c < at { best = .Some(c) }
+            if !right && c >= at { return best }
+        }
+        if r.ends {
+            if right && r.hi > at { return .Some(r.hi) }
+            if !right && r.hi < at { best = .Some(r.hi) }
+            if !right && r.hi >= at { return best }
+        }
+    }
+    best
+}
+
+/// `at`, or the next stop in the direction of travel when the caret can't stand there.
+priv fn settle(l: bloodnote.layout.Layout, at: u64, right: bool) -> u64 {
+    let before = stop(l, at + 1, false)
+    if before == .Some(at) { return at }
+    if right { stop(l, at, true) ?? (before ?? 0) } else { before ?? (stop(l, at, true) ?? 0) }
+}
+
+/// Moves the caret. `page` is how many rows Page Up and Page Down pass.
+pub fn Doc.go(mut d: Doc, l: bloodnote.layout.Layout, how: Move, extend: bool, page: u64) {
+    if l.rows.is_empty() { return }
+    let bytes = std.bytes.of_str(d.text)
+    let n = d.text.len()
+    match how {
+        .Left => {
+            if d.has_selection() && !extend { d.place(d.lo(), false) } else { d.place(stop(l, d.caret, false) ?? 0, extend) }
+        }
+        .Right => {
+            if d.has_selection() && !extend { d.place(d.hi(), false) } else { d.place(stop(l, d.caret, true) ?? n, extend) }
+        }
+        .WordLeft => { d.place(settle(l, ui.edit_step(bytes, 0, n, d.caret, false, .Word), false), extend) }
+        .WordRight => { d.place(settle(l, ui.edit_step(bytes, 0, n, d.caret, true, .Word), true), extend) }
+        .RowStart => { d.place(l.rows[l.row_of(d.caret, d.up)].lo, extend) }
+        .RowEnd => {
+            let r = l.rows[l.row_of(d.caret, d.up)]
+            d.place(r.hi, extend)
+            d.up = !r.ends
+        }
+        .Top => { d.place(settle(l, 0, true), extend) }
+        .Bottom => { d.place(n, extend) }
+        .Up | .Down | .PageUp | .PageDown => {
+            let row = l.row_of(d.caret, d.up)
+            let x = d.goal ?? l.x_of(row, d.caret)
+            let count = if how is .PageUp | .PageDown { std.num.max(page, 1) } else { 1 }
+            let back = how is .Up | .PageUp
+            let to = row
+            for _ in 0..count {
+                if back && to > 0 { to -= 1 } else if !back && to + 1 < l.rows.len() && l.rows[to + 1].real { to += 1 }
+            }
+            if to == row {
+                d.place(if back { settle(l, 0, true) } else { n }, extend)
+            } else {
+                let (at, up) = l.byte_at(to, x)
+                d.place(at, extend)
+                d.up = up
+            }
+            d.goal = .Some(x)
+        }
+    }
+}
+
+/// What Backspace (`right` false) or Delete takes away over one character, word or row, or the
+/// selection. Hidden characters go with what the person sees them belong to.
+pub fn Doc.reach(d: Doc, l: bloodnote.layout.Layout, a: bloodnote.analysis.Analysis, right: bool, unit: ui.CaretUnit) -> (u64, u64) {
+    let (lo, hi) = (d.lo(), d.hi())
+    if lo == hi {
+        let at = d.caret
+        // Right after a checkbox or bullet, Backspace takes the marker away.
+        if !right { for m in a.markers { if m.hi == at && m.hi > m.lo { return (m.lo, m.hi) } } }
+        let bytes = std.bytes.of_str(d.text)
+        let n = d.text.len()
+        let to = match unit {
+            .Line => {
+                let r = l.rows[l.row_of(at, d.up)]
+                if right { if r.hi > at { r.hi } else { stop(l, at, true) ?? at } } else if r.lo < at { r.lo } else { stop(l, at, false) ?? at }
+            }
+            .Word => settle(l, ui.edit_step(bytes, 0, n, at, right, .Word), right)
+            _ => {
+                let near = stop(l, at, right) ?? at
+                // Inside a short link one step hides many bytes; erase one letter all the same.
+                if a.link_at(at) is .Some(_) && a.link_at(near) is .Some(_) { ui.edit_step(bytes, 0, n, at, right, .Grapheme) } else { near }
+            }
+        }
+        lo = std.num.min(at, to)
+        hi = std.num.max(at, to)
+    }
+    (lo, hi)
+}
+
+/// Bytes a click with `clicks` presses selects around `at`.
+pub fn Doc.pick(mut d: Doc, at: u64, clicks: u32) {
+    if clicks >= 3 {
+        let hi = bloodnote.text.line_end(d.text, at)
+        d.select(bloodnote.text.line_start(d.text, at), std.num.min(hi + 1, d.text.len()))
+    } else if clicks == 2 {
+        let lo = bloodnote.text.line_start(d.text, at)
+        let bytes = std.bytes.of_str(d.text)
+        let (a, b) = ui.edit_run(bytes, lo, bloodnote.text.line_end(d.text, at) - lo, at - lo)
+        d.select(lo + a, lo + b)
+    } else { d.place(at, false) }
+}

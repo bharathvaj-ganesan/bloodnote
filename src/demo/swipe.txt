@@ -1,0 +1,31 @@
+# Film shot: three swipes back through the notes.
+theme Bloodnote Dark
+window 326 176
+notes
+Party at midnight.
+Invite everyone.
+---
+math: Party
+
+3 pizzas x $14 + $6 tip =
+---
+math: Party
+guests: 40
+slices: guests x 2 =
+pizzas: slices / 8 =
+cost: pizzas x $14 =
+---
+list: Before sunrise
+Order 10 pizzas /x
+Hide the coffin /x
+Uninvite the sun /x
+end
+caret none
+start
+wait 400
+swipe right
+wait 428
+swipe right
+wait 428
+swipe right
+wait 528

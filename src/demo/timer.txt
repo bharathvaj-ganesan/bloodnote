@@ -1,0 +1,16 @@
+# Film shot: a minute in 2.375 seconds, after a still of 0.375.
+theme Bloodnote Dark
+window 240 176
+text XL
+notes
+One minute
+to midnight.
+
+end
+timer-speed 0
+type timer 1
+key enter
+start
+wait 375
+timer-speed 25.263
+wait 2625

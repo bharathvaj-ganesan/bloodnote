@@ -1,0 +1,141 @@
+/// The seam between the note's text and what the person sees.
+///
+/// `bloodnote_engine` reads the text. This file turns its answer into what the layout and the view
+/// need: colours and letter styles by byte range, links with the bytes each part of their short form
+/// stands for, the gutter's markers with what to hide, and lines that aren't in the note. No view
+/// parses text, and the engine knows nothing about pixels.
+namespace bloodnote.analysis
+
+/// What a range of text is. The theme gives each role its colour. `Bold`, `Italic`, `Underline`,
+/// `Strike` and the headings add to whatever colour is already there.
+@derive(Copy, Eq, Show)
+pub enum Role {
+    Text, Keyword, Title, Variable, Operator, Result, Link, Comment, Dimmed
+    Heading1, Heading2, Heading3, Bold, Italic, Underline, Strike
+}
+
+/// Bytes `lo..hi` of the note have `role`. Later spans win over earlier ones.
+@derive(Copy, Eq, Show)
+pub struct Span { lo: u64, hi: u64, role: Role }
+
+/// A link `lo..hi` drawn short: `+`, the bytes `host..head`, `/...`, the bytes `tail..stop`, `trail`.
+@derive(Eq, Show)
+pub struct Shrink { lo: u64, hi: u64, host: u64, head: u64, tail: u64, stop: u64, trail: str }
+
+/// An address and what to open for it. `whole` is whether the person expanded it.
+@derive(Eq, Show)
+pub struct Link { lo: u64, hi: u64, url: str }
+
+/// Text that isn't in the note, shown right after byte `after` (the end of a line). A click copies
+/// `copy`, if it holds anything.
+@derive(Eq, Show)
+pub struct Virtual { after: u64, text: str, role: Role, copy: str }
+
+/// A line that isn't in the note, shown below everything (`Total: 37.25`) after `gap` empty lines.
+@derive(Eq, Show)
+pub struct Footer { text: str, role: Role, gap: u64, copy: str }
+
+@derive(Copy, Eq, Show)
+pub enum MarkKind { Checkbox, Bullet, Number }
+
+/// A checkbox, bullet or number in the gutter of line `no`, which starts at `line`. The marker's own
+/// characters `lo..hi` aren't drawn, nor is what follows `stop`: the ` /x` of a checked item.
+@derive(Eq, Show)
+pub struct Marker { no: u64, line: u64, lo: u64, hi: u64, stop: u64, end: u64, kind: MarkKind, checked: bool, indent: u64, label: str }
+
+/// The gutter's clock: short rows of digits over a dotted line, `progress` of it lit.
+@derive(Eq, Show)
+pub struct Timer { rows: Vec<str>, progress: f32, upwards: bool = false, paused: bool = false }
+
+pub struct Analysis {
+    mode: bloodnote_engine.Mode = .Plain
+    title: str = ""
+    spans: Vec<Span> = []
+    links: Vec<Link> = []
+    shrinks: Vec<Shrink> = []
+    virtuals: Vec<Virtual> = []
+    footers: Vec<Footer> = []
+    markers: Vec<Marker> = []
+    /// Dimmed lines under the first line that teach a mode, while there is nothing else.
+    hints: Vec<str> = []
+}
+
+/// What the `/` menu and Settings say each keyword does.
+pub fn describe(m: bloodnote_engine.Mode) -> str {
+    match m {
+        .List => "check things off"
+        .Math => "calculate as you type"
+        .Sum => "add up every number"
+        .Avg => "average every number"
+        .Count => "count lines and words"
+        .Code => "keep a snippet"
+        .Timer => "count up, or down"
+        .Paste => "collect what you copy"
+        .Plain => ""
+    }
+}
+
+pub fn mode_of(s: str, o: bloodnote_engine.Options) -> bloodnote_engine.Mode {
+    let first = s[0..bloodnote.text.line_end(s, 0)].clone()
+    bloodnote_engine.analyze(first, bloodnote_engine.NO_CARET, o).mode
+}
+
+/// `caret` is `.None` while nothing is being typed; a link stays whole while the caret is in it.
+pub fn analyze(s: str, caret: Option<u64>, o: bloodnote_engine.Options) -> Analysis {
+    let e = bloodnote_engine.analyze(s, caret ?? bloodnote_engine.NO_CARET, o)
+    let a = Analysis { mode: e.mode, title: e.title.clone() }
+    let no: u64 = 0
+    for p in e.spans {
+        while no + 1 < e.lines.len() && e.lines[no + 1].start <= p.start { no += 1 }
+        // The engine marks the numbers it adds up; Antinote leaves them in the text's colour.
+        if p.role is .Result && (e.mode is .Sum | .Avg) { continue }
+        let role: Role = match p.role {
+            .Keyword => .Keyword, .Title => .Title, .Variable => .Variable, .Operator => .Operator, .Result => .Result, .Link => .Link
+            .Comment => .Comment, .Dimmed => .Dimmed, .Bold => .Bold, .Italic => .Italic, .Underline => .Underline, .Strike => .Strike
+            .Heading => match e.lines[no].kind { .Heading(level) => if level == 1 { .Heading1 } else if level == 2 { .Heading2 } else { .Heading3 }, _ => .Heading3 }
+        }
+        // The colon after the keyword belongs to it.
+        let hi = if role is .Keyword && p.start == 0 && p.end < s.len() && s.byte(p.end) == ':' { p.end + 1 } else { p.end }
+        a.spans.push(Span { lo: p.start, hi, role })
+    }
+    for v in e.virtuals {
+        let role: Role = if v.role is .Result { .Result } else { .Dimmed }
+        match v.place {
+            .AfterLine => { a.virtuals.push(Virtual { after: v.at, text: v.text.clone(), role, copy: v.copy.clone() }) }
+            .End => { a.footers.push(Footer { text: v.text.clone(), role, gap: if a.footers.is_empty() { 1 } else { 0 }, copy: v.copy.clone() }) }
+        }
+    }
+    for i in 0..e.lines.len() {
+        let l = e.lines[i]
+        let kind: MarkKind = match l.marker { .None => continue, .Checkbox => .Checkbox, .Bullet => .Bullet, .Number => .Number }
+        a.markers.push(Marker {
+            no: i, line: l.start, lo: l.start, hi: l.content_start, stop: l.content_end, end: l.end, kind, checked: l.checked, indent: l.indent, label: l.label.clone()
+        })
+    }
+    for k in e.links {
+        a.links.push(Link { lo: k.start, hi: k.end, url: k.url.clone() })
+        if shrink(s, k) is .Some(x) { a.shrinks.push(x) }
+    }
+    if !e.hint.is_empty() { a.hints = e.hint.split("\n") }
+    a
+}
+
+/// Finds the note's bytes behind each part of the engine's `+host/...ending+[2]`.
+priv fn shrink(s: str, k: bloodnote_engine.Link) -> Option<Shrink> {
+    if k.display.is_empty() { return .None }
+    let whole = s[k.start..k.end].clone()
+    let host = try { whole.find("://")? + 3 } catch { NotFound { .. } => 0 }
+    let dots = try { k.display.find("/...")? } catch { NotFound { .. } => return .None }
+    let plus = try { k.display.find_from("+", dots)? } catch { NotFound { .. } => return .None }
+    let stop = whole.len()
+    let head = host + dots - 1
+    while stop > head && whole.byte(stop - 1) == '/' { stop -= 1 }
+    let tail = stop - (plus - dots - 4)
+    .Some(Shrink { lo: k.start, hi: k.end, host: k.start + host, head: k.start + head, tail: k.start + tail, stop: k.start + stop, trail: k.display[plus..k.display.len()].clone() })
+}
+
+/// The link the byte `at` is on, its ends included.
+pub fn Analysis.link_at(a: Analysis, at: u64) -> Option<view Link> from { a } {
+    for i in 0..a.links.len() { if at >= a.links[i].lo && at <= a.links[i].hi { return a.links.get_view(i) } }
+    .None
+}

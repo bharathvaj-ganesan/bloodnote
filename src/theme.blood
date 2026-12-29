@@ -1,0 +1,123 @@
+/// Colour themes: two built in, more from JSON files.
+///
+/// A theme file is one object with `name`, `appearance` (`dark` or `light`) and `#RRGGBB` colours;
+/// `themes/README.md` lists them. Only `card` and `text` must be there, the rest falls back. The
+/// colours may also stand in an object called `colors`.
+namespace bloodnote.theme
+
+pub struct Colors {
+    card: ui.Color, text: ui.Color, keyword: ui.Color, caret: ui.Color, result: ui.Color, variable: ui.Color, operator: ui.Color
+    link: ui.Color, dimmed: ui.Color, accent: ui.Color, selection: ui.Color, checkbox: ui.Color, paper: ui.Color, scrollbar: ui.Color
+}
+
+pub struct Theme { name: str, dark: bool, colors: Colors }
+
+/// In the order of the fields.
+priv fn made(c: [u32; 14]) -> Colors {
+    Colors {
+        card: ui.Color.from_rgb(c[0], 1.0), text: ui.Color.from_rgb(c[1], 1.0), keyword: ui.Color.from_rgb(c[2], 1.0)
+        caret: ui.Color.from_rgb(c[3], 1.0), result: ui.Color.from_rgb(c[4], 1.0), variable: ui.Color.from_rgb(c[5], 1.0)
+        operator: ui.Color.from_rgb(c[6], 1.0), link: ui.Color.from_rgb(c[7], 1.0), dimmed: ui.Color.from_rgb(c[8], 1.0)
+        accent: ui.Color.from_rgb(c[9], 1.0), selection: ui.Color.from_rgb(c[10], 1.0), checkbox: ui.Color.from_rgb(c[11], 1.0)
+        paper: ui.Color.from_rgb(c[12], 1.0), scrollbar: ui.Color.from_rgb(c[13], 1.0)
+    }
+}
+
+/// The same as `themes/bloodnote-dark.json`.
+pub fn dark() -> Theme {
+    Theme { name: "Bloodnote Dark", dark: true, colors: made([0x160B0C, 0xEFE3DA, 0xFF4D5A, 0xFF4D5A, 0xFF8A5C, 0xC98A86, 0xE0A9A0, 0xFF9E9E, 0x8F6E6B, 0xD3122B, 0x5A1620, 0xFF4D5A, 0x2C1719, 0x5C3236]) }
+}
+
+/// The same as `themes/bloodnote-light.json`.
+pub fn light() -> Theme {
+    Theme { name: "Bloodnote Light", dark: false, colors: made([0xFBF4EF, 0x2A1213, 0xB00E23, 0xB00E23, 0xA63A00, 0x7D3B3B, 0x8A3F36, 0xA11A4B, 0x8A6A66, 0xB00E23, 0xF5C9C6, 0xB00E23, 0xEBDCD4, 0xD3B3AC]) }
+}
+
+pub fn hex(s: str) -> Option<ui.Color> {
+    let from: u64 = if s.starts_with("#") { 1 } else { 0 }
+    if s.len() != from + 6 { return .None }
+    let n: u32 = 0
+    for i in from..s.len() {
+        let b = bloodnote.text.lower(s.byte(i))
+        let d = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else { return .None }
+        n = n * 16 + d.to_u32()
+    }
+    .Some(ui.Color.from_rgb(n, 1.0))
+}
+
+priv fn color(v: std.json.Value, name: str) -> Option<ui.Color> {
+    if v.get_view("colors") is .Some(c) { return plain_color(c, name) }
+    plain_color(v, name)
+}
+
+priv fn plain_color(v: std.json.Value, name: str) -> Option<ui.Color> {
+    let .Some(x) = v.get_view(name) else { return .None }
+    let .Some(s) = x.as_str() else { return .None }
+    hex(s)
+}
+
+/// `.None` when it isn't JSON or lacks `card` or `text`.
+pub fn parse(json: str, fallback_name: str) -> Option<Theme> {
+    let v = try { std.json.Value.parse(json)? } catch { std.json.Bad { .. } => return .None }
+    let name = match v.get_view("name") { .Some(n) => n.as_str() ?? fallback_name.clone(), .None => fallback_name.clone() }
+    let look = match v.get_view("appearance") { .Some(n) => n.as_str() ?? "", .None => "" }
+    let card = color(v, "card")?
+    let text = color(v, "text")?
+    let is_dark = if look == "dark" { true } else if look == "light" { false } else { card.r + card.g + card.b < 0.6 }
+    let base = if is_dark { dark().colors } else { light().colors }
+    let keyword = color(v, "keyword") ?? base.keyword
+    let result = color(v, "result") ?? base.result
+    let dimmed = color(v, "dimmed") ?? base.dimmed
+    let accent = color(v, "accent") ?? keyword
+    .Some(Theme { name, dark: is_dark, colors: Colors {
+        card, text, keyword, result, dimmed, accent
+        caret: color(v, "caret") ?? keyword
+        variable: color(v, "variable") ?? base.variable
+        operator: color(v, "operator") ?? accent
+        link: color(v, "link") ?? result
+        selection: color(v, "selection") ?? base.selection
+        checkbox: color(v, "checkbox") ?? keyword
+        paper: color(v, "paper") ?? ui.Color.over_srgb(card, text, 0.12)
+        scrollbar: color(v, "scrollbar") ?? color(v, "selection") ?? base.scrollbar
+    } })
+}
+
+/// Every readable `*.json` in `dir`, by file name. A folder that isn't there has none.
+pub fn load_dir(dir: str) -> Vec<Theme> needs { std.sys.Fs } {
+    let out: Vec<Theme> = []
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return out }
+    for e in entries {
+        if !e.name.ends_with(".json") { continue }
+        let text = try { std.sys.Fs.read_text(std.path.join(dir, e.name))? } catch { std.sys.IoError { .. } | std.Malformed { .. } => continue }
+        let stem = e.name[0..e.name.len() - 5].clone()
+        if parse(text, stem) is .Some(t) { out.push(t) }
+    }
+    out
+}
+
+/// The two built-in themes and those in `dirs`. A file with a built-in's name replaces it.
+pub fn all(dirs: [str]) -> Vec<Theme> needs { std.sys.Fs } {
+    let out: Vec<Theme> = [dark(), light()]
+    for d in dirs {
+        for t in move load_dir(d) {
+            let at: Option<u64> = .None
+            for i in 0..out.len() { if out[i].name == t.name { at = .Some(i) } }
+            if at is .Some(i) { out[i] = t } else { out.push(t) }
+        }
+    }
+    out
+}
+
+pub fn Colors.of(c: Colors, r: bloodnote.analysis.Role) -> ui.Color {
+    match r {
+        .Keyword => c.keyword
+        .Title => c.keyword
+        .Variable => c.variable
+        .Operator => c.operator
+        .Result => c.result
+        .Link => c.link
+        .Comment => c.dimmed
+        .Dimmed => c.dimmed
+        _ => c.text
+    }
+}

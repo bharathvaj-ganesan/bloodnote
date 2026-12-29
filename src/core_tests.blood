@@ -1,0 +1,163 @@
+namespace bloodnote.core_tests
+
+priv fn plan(s: str) -> bloodnote.layout.Layout {
+    let o = bloodnote_engine.Options.default()
+    let a = bloodnote.analysis.analyze(s, .None, o)
+    bloodnote.layout.build(s, a, bloodnote.layout.Metrics { advance: 10.0, width: 100.0 }, bloodnote.layout.Widths {})
+}
+
+priv fn rows(l: bloodnote.layout.Layout) -> str {
+    let out: Vec<str> = []
+    for r in l.rows {
+        let t = ""
+        for i in r.first..r.last { t.push(l.shown[l.cells[i].at..l.cells[i].at + l.cells[i].len]) }
+        out.push(t)
+    }
+    std.text.join(out, "|")
+}
+
+test "rows break at spaces, long words anywhere, and spaces hang" {
+    assert rows(plan("one two three four")) == "one two |three four"
+    assert rows(plan("abcdefghijklmno")) == "abcdefghij|klmno"
+    assert rows(plan("0123456789 x")) == "0123456789 |x"
+    assert rows(plan("")) == ""
+    assert rows(plan("a\n\nb\n")) == "a||b|"
+}
+
+test "a long link is drawn short and the caret skips what is hidden" {
+    let s = "see https://docs.google.com/presentation/d/1n2JEw7ZYnUfotien now"
+    let l = plan(s)
+    assert rows(l).replace("|", "") == "see +docs.google.com/...fotien+ now"
+    let d = bloodnote.editor.Doc.new(s.clone())
+    d.place(4, false)
+    d.go(l, .Right, false, 1)
+    assert d.caret == 12
+    let head = s.find("/presentation")?
+    d.place(head, false)
+    d.go(l, .Right, false, 1)
+    assert d.caret == s.find("fotien")?
+    d.go(l, .Left, false, 1)
+    assert d.caret == head
+}
+
+test "same link twice gets a number" {
+    let u = "https://docs.google.com/presentation/d/1n2JEw7ZYnUfotien"
+    assert rows(plan("$u\n$u")).replace("|", "").ends_with("fotien+[2]")
+}
+
+test "caret and click agree on every stop" {
+    let s = "list\none two three four\n[] nested\nhéllo wörld 日本語 👩‍👩‍👧 end\n"
+    let l = plan(s)
+    let d = bloodnote.editor.Doc.new(s.clone())
+    d.go(l, .Top, false, 1)
+    let seen: u64 = 0
+    while d.caret < s.len() {
+        let row = l.row_of(d.caret, d.up)
+        let (at, _) = l.byte_at(row, l.x_of(row, d.caret) + 0.1)
+        assert at == d.caret
+        let was = d.caret
+        d.go(l, .Right, false, 1)
+        assert d.caret > was
+        assert s.is_char_boundary(d.caret)
+        seen += 1
+        assert seen < 200
+    }
+    assert seen > 30 && d.caret == s.len()
+    while d.caret > 0 {
+        let was = d.caret
+        d.go(l, .Left, false, 1)
+        assert d.caret < was
+        seen -= 1
+    }
+    assert seen == 0
+}
+
+test "up and down keep the column" {
+    let s = "abcdefgh\nab\nabcdefgh"
+    let l = plan(s)
+    let d = bloodnote.editor.Doc.new(s.clone())
+    d.place(6, false)
+    d.go(l, .Down, false, 1)
+    assert d.caret == 11
+    d.go(l, .Down, false, 1)
+    assert d.caret == 18
+    d.go(l, .Down, false, 1)
+    assert d.caret == s.len()
+    d.go(l, .Up, true, 1)
+    assert d.has_selection()
+}
+
+test "row end before a wrap keeps the caret on its row" {
+    let s = "one two three four"
+    let l = plan(s)
+    let d = bloodnote.editor.Doc.new(s.clone())
+    d.go(l, .RowEnd, false, 1)
+    assert d.caret == 8 && l.row_of(d.caret, d.up) == 0
+    d.go(l, .RowStart, false, 1)
+    assert d.caret == 0
+}
+
+test "typing undoes by words and redo brings it back" {
+    let d = bloodnote.editor.Doc.new("")
+    for c in ["h", "i", " ", "y", "o", "u"] { d.insert(c, true) }
+    assert d.text == "hi you"
+    assert d.undo_step()
+    assert d.text == "hi"
+    assert d.undo_step()
+    assert d.text == ""
+    assert !d.undo_step()
+    assert d.redo_step() && d.redo_step()
+    assert d.text == "hi you"
+    d.insert("!", true)
+    assert !d.redo_step()
+}
+
+test "find is case-insensitive on request and keeps offsets" {
+    assert bloodnote.text.find_all("Aa aA", "aa", true).len() == 2
+    assert bloodnote.text.find_all("Aa aA", "aa", false).len() == 0
+}
+
+test "a checked item shows no trigger and the caret can't get into it" {
+    let s = "list\nmilk /x\nbread"
+    let l = plan(s)
+    assert rows(l) == "list|milk|bread"
+    let d = bloodnote.editor.Doc.new(s.clone())
+    d.place(8, false)
+    d.go(l, .Right, false, 1)
+    assert d.caret == 9
+    d.go(l, .Right, false, 1)
+    assert d.caret == 13
+    d.go(l, .Left, false, 1)
+    assert d.caret == 9
+    d.go(l, .RowEnd, false, 1)
+    assert d.caret == 9
+}
+
+test "an engine's edit is one undo step around what changed" {
+    let d = bloodnote.editor.Doc.new("aé\nb")
+    d.take(bloodnote_engine.Edited { text: "aè\nb", from: 1, to: 3, changed: true })
+    assert d.text == "aè\nb" && d.selected() == "è"
+    assert d.undo_step() && d.text == "aé\nb"
+    d.replace(0, 1, "", false)
+    d.take_along(bloodnote_engine.Edited { text: "é\nbc", from: 0, to: 0, changed: true })
+    assert d.undo_step() && d.text == "aé\nb" && !d.undo_step()
+}
+
+test "answers, footers and hidden parts come from the engine" {
+    let o = bloodnote_engine.Options.default()
+    let a = bloodnote.analysis.analyze("sum: Trip\n$$2, $$25\n$$6.25", .None, o)
+    assert a.title == "Trip" && a.footers[0].text == "Total: 33.25" && a.footers[0].copy == "33.25"
+    assert rows(plan("math\n1+1 =")) == "math|1+1 = 2.00" || rows(plan("math\n1+1 =")).replace("|", "") == "math1+1 = 2.00"
+    let h = bloodnote.analysis.analyze("## Two", .None, o)
+    let big = false
+    for p in h.spans { if p.role is .Heading2 { big = true } }
+    assert big
+}
+
+test "numbers in sum and avg notes keep the text's colour" {
+    for s in ["sum\n$$2 and 3\n1 + 1 =", "avg\n$$2 and 3"] {
+        let a = bloodnote.analysis.analyze(s, .None, bloodnote_engine.Options.default())
+        for p in a.spans { assert !(p.role is .Result) }
+        assert a.footers[0].role is .Result
+    }
+}

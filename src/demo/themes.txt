@@ -1,0 +1,19 @@
+# Film shot: three changes of theme.
+theme Bloodnote Dark
+window 326 373
+text L
+notes
+math: Party
+guests: 40
+slices: guests x 2 =
+pizzas: slices / 8 =
+cost: pizzas x $14 =
+end
+caret none
+start
+theme Oxblood
+wait 500
+theme Venous
+wait 425
+theme Oxblood
+wait 1075

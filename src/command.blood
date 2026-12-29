@@ -1,0 +1,103 @@
+/// Everything a menu item or a shortcut can ask for, in one table: the menu bar, the keys and the
+/// Shortcuts page of Settings all read it.
+namespace bloodnote.command
+
+@derive(Copy, Eq, Show)
+pub enum Command {
+    New, Close, Delete, Recover, EmptyVoid
+    PasteAsIs, Search, Find, Comment
+    Pin, Toggle, Bigger, Smaller
+    Previous, Next, Front, Promote
+    Bold, Italic, Underline, Strike, Heading, Marker, Check, LineUp, LineDown
+    OpenLink, Settings, Minimize
+}
+
+/// `mods`: 1 Command, 2 Shift, 4 Option, 8 Control. `key` is the unshifted character, or a host key
+/// code for arrows and Return. 0 means no shortcut.
+pub struct Entry { command: Command, menu: str, title: str, key: u32, mods: u32, line: bool = false }
+
+pub const UP: u32 = 63232
+pub const DOWN: u32 = 63233
+pub const RETURN: u32 = 13
+
+/// In menu order. `line` puts a separator above the item.
+pub fn table() -> Vec<Entry> {
+    [
+        Entry { command: .Settings, menu: "Bloodnote", title: "Settings…", key: ',', mods: 1 }
+        Entry { command: .New, menu: "File", title: "New Note", key: 'n', mods: 1 }
+        Entry { command: .Close, menu: "File", title: "Close Window", key: 'w', mods: 1 }
+        Entry { command: .Delete, menu: "File", title: "Delete Note…", key: 'd', mods: 1, line: true }
+        Entry { command: .Recover, menu: "File", title: "Recover Notes from The Void…", key: 0, mods: 0 }
+        Entry { command: .EmptyVoid, menu: "File", title: "Empty The Void…", key: 0, mods: 0 }
+        Entry { command: .PasteAsIs, menu: "Edit", title: "Paste As Is", key: 'v', mods: 3, line: true }
+        Entry { command: .Search, menu: "Edit", title: "Search Notes", key: 'f', mods: 1, line: true }
+        Entry { command: .Find, menu: "Edit", title: "Find and Replace", key: 'f', mods: 3 }
+        Entry { command: .OpenLink, menu: "Edit", title: "Open Link", key: RETURN, mods: 1, line: true }
+        Entry { command: .Bold, menu: "Format", title: "Bold", key: 'b', mods: 1 }
+        Entry { command: .Italic, menu: "Format", title: "Italic", key: 'i', mods: 1 }
+        Entry { command: .Underline, menu: "Format", title: "Underline", key: 'u', mods: 1 }
+        Entry { command: .Strike, menu: "Format", title: "Strikethrough", key: 'x', mods: 3 }
+        Entry { command: .Heading, menu: "Format", title: "Cycle Heading", key: 'h', mods: 3 }
+        Entry { command: .Comment, menu: "Format", title: "Comment Out", key: '/', mods: 1 }
+        Entry { command: .Check, menu: "Format", title: "Check Off Line", key: 'k', mods: 3, line: true }
+        Entry { command: .Marker, menu: "Format", title: "Checkbox, Bullet, Number", key: 'm', mods: 3 }
+        Entry { command: .LineUp, menu: "Format", title: "Move Line Up", key: UP, mods: 4, line: true }
+        Entry { command: .LineDown, menu: "Format", title: "Move Line Down", key: DOWN, mods: 4 }
+        Entry { command: .Previous, menu: "Notes", title: "Previous Note", key: '[', mods: 1 }
+        Entry { command: .Next, menu: "Notes", title: "Next Note", key: ']', mods: 1 }
+        Entry { command: .Front, menu: "Notes", title: "Jump to Front", key: '1', mods: 1, line: true }
+        Entry { command: .Promote, menu: "Notes", title: "Promote Note", key: '1', mods: 3 }
+        Entry { command: .Pin, menu: "View", title: "Pin to Top", key: 'p', mods: 1 }
+        Entry { command: .Toggle, menu: "View", title: "Hide or Show Bloodnote", key: 'o', mods: 1 }
+        Entry { command: .Bigger, menu: "View", title: "Bigger Text", key: '+', mods: 1, line: true }
+        Entry { command: .Smaller, menu: "View", title: "Smaller Text", key: '-', mods: 1 }
+        Entry { command: .Minimize, menu: "Window", title: "Minimize", key: 'm', mods: 1 }
+    ]
+}
+
+/// The command a key asks for.
+pub fn of_key(key: ui.KeyIn, m: ui.Mods) -> Option<Command> {
+    let mods: u32 = (if m.cmd { 1 } else { 0 }) + (if m.shift { 2 } else { 0 }) + (if m.opt { 4 } else { 0 }) + (if m.ctrl { 8 } else { 0 })
+    let code: u32 = match key {
+        .Char { ch } => if ch == '=' { '+' } else { ch }
+        .Up => UP
+        .Down => DOWN
+        .Enter => RETURN
+        _ => return .None
+    }
+    if mods == 0 { return .None }
+    // Command and plus is typed with Shift on most keyboards.
+    if code == '+' && (mods == 1 || mods == 3) { return .Some(.Bigger) }
+    for e in table() { if e.key == code && e.mods == mods { return .Some(e.command) } }
+    .None
+}
+
+/// `⌥⌘P`, the way menus write it.
+pub fn chord(key: u32, mods: u32) -> str {
+    let s = ""
+    if mods & 8 != 0 { s.push("⌃") }
+    if mods & 4 != 0 { s.push("⌥") }
+    if mods & 2 != 0 { s.push("⇧") }
+    if mods & 1 != 0 { s.push("⌘") }
+    if key == UP { s.push("↑") } else if key == DOWN { s.push("↓") } else if key == RETURN { s.push("↩") }
+    else if key >= 'a' && key <= 'z' { s.push_byte((key - 32).to_u8()) } else if key < 128 { s.push_byte(key.to_u8()) }
+    s
+}
+
+/// The hardware key code macOS wants for a global shortcut, and the key's name.
+pub fn carbon(key: ui.KeyIn) -> Option<(u64, str)> {
+    let ch: u32 = match key {
+        .Char { ch } => ch
+        .Space => return .Some((49, "Space"))
+        _ => return .None
+    }
+    // US layout, by key code.
+    let codes: [(u32, u64); 47] = [
+        ('a', 0), ('s', 1), ('d', 2), ('f', 3), ('h', 4), ('g', 5), ('z', 6), ('x', 7), ('c', 8), ('v', 9), ('b', 11), ('q', 12), ('w', 13), ('e', 14)
+        ('r', 15), ('y', 16), ('t', 17), ('1', 18), ('2', 19), ('3', 20), ('4', 21), ('6', 22), ('5', 23), ('=', 24), ('9', 25), ('7', 26), ('-', 27)
+        ('8', 28), ('0', 29), (']', 30), ('o', 31), ('u', 32), ('[', 33), ('i', 34), ('p', 35), ('l', 37), ('j', 38), (39, 39), ('k', 40), (';', 41)
+        (92, 42), (',', 43), ('/', 44), ('n', 45), ('m', 46), ('.', 47), ('`', 50)
+    ]
+    for (c, code) in codes { if c == ch { return .Some((code, chord(ch, 0))) } }
+    .None
+}

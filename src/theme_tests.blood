@@ -1,0 +1,28 @@
+namespace bloodnote.theme_tests
+
+test "a theme file needs a card and a text colour, the rest falls back" {
+    let .Some(t) = bloodnote.theme.parse(r##"{"name":"Clot","appearance":"dark","colors":{"card":"#100000","text":"#ffffff","keyword":"#ff0000"}}"##, "file") else { assert false }
+    assert t.name == "Clot" && t.dark
+    assert t.colors.caret == t.colors.keyword
+    assert t.colors.result == bloodnote.theme.dark().colors.result
+    assert bloodnote.theme.parse("{\"card\":\"#100000\"}", "x") is .None
+    assert bloodnote.theme.parse("nonsense", "x") is .None
+    let .Some(flat) = bloodnote.theme.parse("{\"card\":\"#FFFFFF\",\"text\":\"#000000\"}", "Plain") else { assert false }
+    assert !flat.dark && flat.name == "Plain"
+}
+
+test "the built-in themes are the files in themes/, and every file there loads" {
+    provide { std.sys.Host } {
+        let all = bloodnote.theme.load_dir("themes")
+        assert all.len() >= 2
+        let same: u64 = 0
+        for t in all {
+            for b in [bloodnote.theme.dark(), bloodnote.theme.light()] {
+                if b.name != t.name { continue }
+                same += 1
+                assert b.dark == t.dark && b.colors.operator == t.colors.operator && b.colors.paper == t.colors.paper && b.colors.scrollbar == t.colors.scrollbar
+            }
+        }
+        assert same == 2
+    }
+}
