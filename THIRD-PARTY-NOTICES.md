@@ -1,115 +1,37 @@
 # Third-party notices
 
-Bloodnote is under the [MIT License](LICENSE). The app you download also contains the work below, under its own terms. All of it comes in through Blood 0.0.25: its standard library, its `ui`, `ui.desktop`, `bsqlite`, `regex` and `syntax` packages, and the small packages those use. Apple's frameworks are part of macOS and aren't included.
+Bloodnote is under the [MIT License](LICENSE). It also uses the work below, under its own terms. The full license texts are in [`licenses/`](licenses). The app carries the ones for the work it contains, and [the repository](https://github.com/bharathvaj-ganesan/bloodnote/tree/main/licenses) has them all.
 
-If Bloodnote starts to use another package, it belongs here too. `package.lock` lists them, and [Blood's own notices](https://github.com/anomalyco/blood/blob/v0.0.25/THIRD-PARTY-NOTICES.md) say what each contains.
+## In the app
 
-| Work | Where it is used | License |
-|---|---|---|
-| [Blood](https://github.com/anomalyco/blood) | Standard library, runtime, window (`ui`), save dialog (`ui.desktop`), the notes file (`bsqlite`, written in Blood, not SQLite's own code), find and replace (`regex`) and coloured code (`syntax`) | MIT |
-| [Unicode data](https://www.unicode.org/) | Text handling, also in `regex` | Unicode License V3 |
-| [Żmij](https://github.com/vitaut/zmij) | Writing numbers as text | MIT |
-| [Dragonbox](https://github.com/jk-jeon/dragonbox) | Writing numbers as text | Apache 2.0 with LLVM exceptions |
-| [FDLIBM](https://www.netlib.org/fdlibm/) | Logarithms and other maths | FDLIBM notice |
-| [musl](https://musl.libc.org/) | Logarithms and other maths | MIT |
+All of this comes in through Blood 0.0.25: its standard library, its `ui`, `ui.app`, `ui.desktop`, `ui.tokens`, `motion`, `bsqlite`, `regex` and `syntax` packages, and the small packages those use. Apple's frameworks are part of macOS and aren't included.
+
+If Bloodnote starts to use another package, it belongs here too. `package.lock` lists them, and [Blood's own notices](licenses/Blood-THIRD-PARTY-NOTICES.md) say what each contains.
+
+| Work | Where it is used | Copyright | License |
+|---|---|---|---|
+| [Blood](https://github.com/anomalyco/blood) | Standard library, runtime, window (`ui`), save dialog (`ui.desktop`), the notes file (`bsqlite`, written in Blood, not SQLite's own code), find and replace (`regex`) and coloured code (`syntax`) | Copyright (c) 2026 Anomaly | [MIT](licenses/Blood-LICENSE.txt) |
+| [Unicode data](https://www.unicode.org/) | Text handling, also in `regex` | Copyright © 1991-2026 Unicode, Inc. | [Unicode License V3](licenses/Blood-UNICODE-LICENSE.txt) |
+| [Żmij](https://github.com/vitaut/zmij) | Writing numbers as text | Copyright (c) 2025 Victor Zverovich | [MIT](licenses/Zmij-LICENSE.txt) |
+| [Dragonbox](https://github.com/jk-jeon/dragonbox) | Writing numbers as text | Copyright 2020-2025 Junekey Jeon | [Apache 2.0 with LLVM exceptions](licenses/Dragonbox-LICENSE-Apache2-LLVM.txt) |
+| [FDLIBM](https://www.netlib.org/fdlibm/) | Logarithms and other maths | Copyright (C) 1993, 2004 by Sun Microsystems, Inc. All rights reserved. | [FDLIBM notice](licenses/FDLIBM-LICENSE.txt) |
+| [musl](https://musl.libc.org/) | Logarithms and other maths | Copyright © 2005-2020 Rich Felker, et al. | [MIT](licenses/musl-COPYRIGHT.txt) |
 
 Not every build contains all of them, because the compiler leaves out what isn't used.
 
-## MIT License
-
-For these works:
-
-- Blood: Copyright (c) 2026 Anomaly
-- Żmij: Copyright (c) 2025 Victor Zverovich
-- musl: Copyright © 2005-2020 Rich Felker, et al.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-## Unicode License V3
-
-UNICODE LICENSE V3
-
-COPYRIGHT AND PERMISSION NOTICE
-
-Copyright © 1991-2026 Unicode, Inc.
-
-NOTICE TO USER: Carefully read the following legal agreement. BY
-DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
-SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
-TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
-DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
-
-Permission is hereby granted, free of charge, to any person obtaining a
-copy of data files and any associated documentation (the "Data Files") or
-software and any associated documentation (the "Software") to deal in the
-Data Files or Software without restriction, including without limitation
-the rights to use, copy, modify, merge, publish, distribute, and/or sell
-copies of the Data Files or Software, and to permit persons to whom the
-Data Files or Software are furnished to do so, provided that either (a)
-this copyright and permission notice appear with all copies of the Data
-Files or Software, or (b) this copyright and permission notice appear in
-associated Documentation.
-
-THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
-KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
-THIRD PARTY RIGHTS.
-
-IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
-BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
-OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
-WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
-ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
-FILES OR SOFTWARE.
-
-Except as contained in this notice, the name of a copyright holder shall
-not be used in advertising or otherwise to promote the sale, use or other
-dealings in these Data Files or Software without prior written
-authorization of the copyright holder.
-
-## Dragonbox
-
-Copyright 2020-2025 Junekey Jeon
-
-Licensed under the [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0) with the LLVM Exceptions, which say:
-
-> As an exception, if, as a result of your compiling your source code, portions
-> of this Software are embedded into an Object form of such source code, you
-> may redistribute such embedded portions in such Object form without complying
-> with the conditions of Sections 4(a), 4(b) and 4(d) of the License.
-
-## FDLIBM
-
-Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
-
-Developed at SunPro, a Sun Microsystems, Inc. business.
-Permission to use, copy, modify, and distribute this software
-is freely granted, provided that this notice is preserved.
-
 ## Exchange rates, from the network
 
-Rates for currencies come from [exchange-api](https://github.com/fawazahmed0/exchange-api) by fawazahmed0, which is dedicated to the public domain under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). CC0 asks for no credit; this is a thank you. Bloodnote downloads the rates while it runs, and contains none of that project's code.
+Rates for currencies come from [exchange-api](https://github.com/fawazahmed0/exchange-api) by fawazahmed0, which is dedicated to the public domain under [CC0 1.0](licenses/exchange-api-LICENSE.txt). CC0 asks for no credit; this is a thank you. Bloodnote downloads the rates while it runs, and contains none of that project's code.
 
-## Bricolage Grotesque, in the wordmark
+## In the wordmark, the website and the film
 
-The Bloodnote wordmark in `assets/` is drawn from the letters of [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) Bold, with one letter changed. It is a picture made of outlines. The font itself is not in the repository, and the app contains neither the font nor the wordmark.
+The app contains none of this.
 
-Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
+| Work | Where it is used | Copyright | License |
+|---|---|---|---|
+| [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) | The wordmark in `assets/`, drawn from the outlines of its Bold letters with one letter changed. The film's titles use its ExtraBold, included in `film/assets/fonts/` | Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage) | [SIL Open Font License 1.1](licenses/Bricolage-Grotesque-OFL.txt) |
+| [Funnel Display and Funnel Sans](https://github.com/Dicotype/Funnel) | The website's text, included in `docs/fonts/` | Copyright 2024 The Funnel Project Authors (https://github.com/Dicotype/Funnel) | [SIL Open Font License 1.1](licenses/Funnel-OFL.txt) |
+| [DejaVu Sans Mono](https://dejavu-fonts.github.io/) | The film's stand-in for the app's text, included in `film/assets/fonts/` | Copyright (c) 2003 by Bitstream, Inc. All Rights Reserved. Copyright (c) 2006 by Tavmjong Bah. All Rights Reserved. DejaVu changes are in public domain | [Bitstream Vera and Arev licenses](licenses/DejaVu-LICENSE.txt) |
+| Recordings from [Freesound](https://freesound.org/) | The film's music and effects. [`film/README.md`](film/README.md#sources) names each one and its author | Dedicated to the public domain | [CC0 1.0](licenses/Freesound-CC0-LICENSE.txt) |
 
-The font is under the [SIL Open Font License, Version 1.1](https://openfontlicense.org/open-font-license-official-text/).
+[GSAP](https://gsap.com/) moves things in the film. Its page loads GSAP from the network while the film is made, under [GSAP's standard license](https://gsap.com/standard-license). It isn't in this repository, so there is no copy of that license here.
