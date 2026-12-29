@@ -153,3 +153,11 @@ test "answers, footers and hidden parts come from the engine" {
     for p in h.spans { if p.role is .Heading2 { big = true } }
     assert big
 }
+
+test "numbers in sum and avg notes keep the text's colour" {
+    for s in ["sum\n$$2 and 3\n1 + 1 =", "avg\n$$2 and 3"] {
+        let a = bloodnote.analysis.analyze(s, .None, bloodnote_engine.Options.default())
+        for p in a.spans { assert !(p.role is .Result) }
+        assert a.footers[0].role is .Result
+    }
+}
