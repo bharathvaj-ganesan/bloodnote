@@ -87,6 +87,8 @@ pub fn analyze(s: str, caret: Option<u64>, o: bloodnote_engine.Options) -> Analy
     let no: u64 = 0
     for p in e.spans {
         while no + 1 < e.lines.len() && e.lines[no + 1].start <= p.start { no += 1 }
+        // The engine marks the numbers it adds up; Antinote leaves them in the text's colour.
+        if p.role is .Result && (e.mode is .Sum | .Avg) { continue }
         let role: Role = match p.role {
             .Keyword => .Keyword, .Title => .Title, .Variable => .Variable, .Operator => .Operator, .Result => .Result, .Link => .Link
             .Comment => .Comment, .Dimmed => .Dimmed, .Bold => .Bold, .Italic => .Italic, .Underline => .Underline, .Strike => .Strike

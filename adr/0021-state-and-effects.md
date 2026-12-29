@@ -20,5 +20,5 @@ A note must be saved on every keystroke, and nearly every action also touches th
 ## Consequences
 
 - Swiping, search, drag to reorder, delete and settings are tested without a window.
-- A killed app loses nothing it had drawn. A power failure can lose the last moments (`synchronous=NORMAL`).
-- `--script` and `--headless` play the same messages, for tests and films.
+- A killed app keeps what was typed up to the last turn of its loop. A power failure can lose the last moments (`synchronous=NORMAL`).
+- Scripts and films play the same messages (0023).

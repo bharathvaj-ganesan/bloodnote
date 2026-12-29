@@ -21,4 +21,5 @@ A note needs coloured words, answers that aren't in its text, links drawn short,
 
 - Layout and editing are plain functions with tests that need no window or font.
 - What AppKit text views do for free is missing until built: spell checking, Look Up, dragging selected text, right-to-left paragraphs. VoiceOver reads the note as one text and can't move through it.
-- Each keystroke lays out the whole note: about 19 ms for a 100 kB note with 1,200 links on an Apple Silicon Mac, with the stand-in analysis.
+- Each keystroke analyses and lays out the whole note: about 1.4 ms for a 100 kB note with 1,200 links on an Apple Silicon Mac. Time grows with the note's length.
+- What isn't shown, such as a checked item's ` /x`, has no place in the rows, so caret and clicks can't land in it. Deleting needed rules of its own.
