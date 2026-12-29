@@ -5,7 +5,7 @@ namespace bloodnote.app
 
 pub const PAD_LEFT: f32 = 42.0
 pub const PAD_RIGHT: f32 = 36.0
-pub const TOP: f32 = 29.0
+pub const TOP: f32 = 28.6
 pub const TOP_BAR: f32 = 27.0
 pub const BOTTOM_BAR: f32 = 36.0
 /// Room left under the last line when a note is scrolled to its end.
@@ -271,8 +271,10 @@ pub fn State.colors(s: State) -> bloodnote.theme.Colors {
 pub fn State.metrics(s: State) -> bloodnote.layout.Metrics {
     let size = s.prefs.points()
     let k = size / 13.0
+    // On lined paper every row stands on a line, so lists give up their own spacing.
+    let lined = s.prefs.paper is .Lines
     bloodnote.layout.Metrics {
-        size, advance: s.advance * size, row: 21.0 * k, list_row: 18.0 * k, list_gap: 8.4 * k
+        size, advance: s.advance * size, row: 20.9 * k, list_row: if lined { 20.9 * k } else { 18.0 * k }, list_gap: if lined { 0.0 } else { 8.2 * k }
         width: std.num.max(s.w - PAD_LEFT - PAD_RIGHT, 60.0)
     }
 }

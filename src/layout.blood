@@ -47,9 +47,9 @@ pub struct Metrics {
     size: f32 = 13.0
     /// Width of one ASCII character at `size`.
     advance: f32 = 7.826
-    row: f32 = 21.0
+    row: f32 = 20.9
     list_row: f32 = 18.0
-    list_gap: f32 = 8.4
+    list_gap: f32 = 8.2
     width: f32 = 247.0
 }
 

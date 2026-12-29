@@ -86,15 +86,14 @@ priv fn paint_paper(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     // The theme's paper colour is the middle strength.
     let color = match s.prefs.ink { 0 => ui.Color.over_srgb(c.card, c.paper, 0.55), 1 => c.paper, _ => ui.Color.over_srgb(c.paper, c.text, 0.18) }
     let m = s.metrics()
-    let row = if s.notes[s.cur].a.mode is .List { m.list_row + m.list_gap } else { m.row }
     let scroll = if s.panel is .None | .Find { s.notes[s.cur].scroll } else { 0.0 }
     match s.prefs.paper {
         .Blank => {}
         .Lines => {
-            let y = TOP + (if s.notes[s.cur].a.mode is .List { row - m.list_gap * 0.5 } else { row + 1.0 }) - rest(scroll, row)
+            let y = TOP + m.row + 1.0 - rest(scroll, m.row)
             while y < s.h {
                 if y > TOP - 2.0 { paper_line(mut v, s.zoom, box_at(0.0, y, s.w, 1.0), color) }
-                y += row
+                y += m.row
             }
         }
         .Dots => {
@@ -130,7 +129,7 @@ priv fn paper_line(mut v: ui.View<Msg>, zoom: f32, at: ui.Rect, fill: ui.Color) 
 priv fn rest(x: f32, step: f32) -> f32 { x - std.f32.floor(x / step) * step }
 
 /// How far below its row's top a line of text sits, so it stands where the caret does.
-priv fn drop_of(s: State, a: bloodnote.analysis.Analysis) -> f32 { s.prefs.points() / 13.0 * (if a.mode is .List { 0.6 } else { 2.5 }) }
+priv fn drop_of(s: State, a: bloodnote.analysis.Analysis) -> f32 { s.prefs.points() / 13.0 * (if a.mode is .List && !(s.prefs.paper is .Lines) { 0.6 } else { 2.5 }) }
 
 priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: u64, dx: f32) {
     let n = s.notes[i]

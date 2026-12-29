@@ -8,6 +8,7 @@
 ///   timer TOP BOTTOM SHARE   shows the gutter timer, SHARE of its dots lit
 ///   ime TEXT            commit TEXT         hotkey              log
 ///   shot PATH           shot settings PATH  light | dark        tab N      drop      quit
+///   do MENU TITLE       such as `do Empty The Void…`
 ///   film DIR            cut
 /// `film` writes DIR/00001.png and on, one picture for every 1/60 s of a clock of its own, so the
 /// film runs smoothly however long a picture takes to write. `cut` ends it.
@@ -16,7 +17,7 @@ namespace bloodnote.script
 
 enum Act {
     Wait(u64), Text(str), Paste(str), Key { code: i32, mods: u32 }, Mouse { kind: u32, x: f32, y: f32, mods: u32 }
-    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Ime { text: str, commit: bool }, Hotkey, Log, Film(str), Cut, Timer { top: str, bottom: str, share: f32 }, Size { w: f32, h: f32 }, Dark(bool), Quit
+    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Ime { text: str, commit: bool }, Hotkey, Log, Film(str), Cut, Do(bloodnote.command.Command), Timer { top: str, bottom: str, share: f32 }, Size { w: f32, h: f32 }, Dark(bool), Quit
 }
 
 pub struct Script { steps: Vec<Act> = [], next: u64 = 0, due: u64 = 0, film: str = "", frame: u64 = 0 }
@@ -35,6 +36,12 @@ priv fn code_of(s: str) -> Option<i32> {
         "delete" => 63272, "home" => 63273, "end" => 63275, "pageup" => 63276, "pagedown" => 63277, "plus" => 43, "minus" => 45
         _ => if s.len() == 1 { s.byte(0).to_i32() } else { return .None }
     })
+}
+
+/// The command whose menu title is `title`.
+priv fn command_of(title: str) -> Option<bloodnote.command.Command> {
+    for e in bloodnote.command.table() { if e.title == title { return .Some(e.command) } }
+    .None
 }
 
 /// The steps of the script in `path`, or what is wrong with it.
@@ -140,6 +147,10 @@ pub fn parse(text: str) -> Result<Script, str> {
             "log" => out.push(.Log)
             "film" => out.push(.Film(rest))
             "cut" => out.push(.Cut)
+            "do" => {
+                let .Some(c) = command_of(rest) else { return .Err("line $no: unknown command $rest") }
+                out.push(.Do(c))
+            }
             "timer" => {
                 if a.len() < 3 { return .Err("line $no: timer TOP BOTTOM SHARE") }
                 out.push(.Timer { top: a[0].clone(), bottom: a[1].clone(), share: number(a[2]) })
@@ -199,6 +210,7 @@ pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodn
                     bloodnote.native.Mac.fake_scroll(host, dx.to_f64(), dy.to_f64(), phase, 0)
                 } else { bloodnote.app.tell(mut r, mut s, .Scroll { bits, dx, dy }) }
             }
+            .Do(c) => { bloodnote.app.tell(mut r, mut s, .Do(c)) }
             .Film(dir) => {
                 let _ = try std.sys.Fs.make_dir_all(dir)
                 c.film = dir.clone()
