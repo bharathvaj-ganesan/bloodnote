@@ -29,7 +29,7 @@ To update, replace the app. Your notes stay where they are.
 
 ## What it does
 
-You swipe through a stack of notes with two fingers. Swiping past the newest one starts a new note, and an empty note disappears when you leave it. Nine more notes have fixed places, for what you always come back to.
+You swipe through a stack of notes with two fingers. Swiping past the newest one starts a new note, and an empty note disappears when you leave it.
 
 The first word of a note can turn it into something else:
 
@@ -68,8 +68,6 @@ It also does this:
 | Command-1 | Goes to the newest note |
 | Command-Shift-1 | Moves this note to the front |
 | Command-D | Deletes this note |
-| Command-T | Switches between the stack and the nine fixed notes |
-| Command-Shift-T | Shows one of each side by side |
 | Command-F | Searches all notes |
 | Command-Shift-F | Finds and replaces in this note |
 | Command-Shift-K | Checks off a line |
