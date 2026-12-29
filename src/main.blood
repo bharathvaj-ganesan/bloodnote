@@ -469,7 +469,7 @@ priv fn fetched() -> str needs { bloodnote.native.Mac } {
     std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""
 }
 
-priv fn read_clipboard(host: u64) -> Option<str> needs { ui.WindowHost } {
+fn read_clipboard(host: u64) -> Option<str> needs { ui.WindowHost } {
     let buf = Vec.filled<u8>(1 << 20, 0)
     let n = ui.WindowHost.clipboard_read(host, mut buf.items.slice_mut(0, 1 << 20))
     if n == 0 { return .None }

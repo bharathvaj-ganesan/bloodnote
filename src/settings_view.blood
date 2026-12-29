@@ -87,7 +87,7 @@ priv fn general(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     note(mut v, if s.rates.is_empty() { "Only when a note converts a currency, and at most once a day." } else { "Only when a note converts a currency, and at most once a day. Now using rates of ${s.rates.date}." }, c)
     heading(mut v, "Bloodnote", c)
     choice(mut v, "place", "Show it in", PLACES, s.mac.place, c) { i => .Mac(.Place(i)) }
-    note(mut v, match s.mac.place { 3 => "The note drops down from the icon in the menu bar.", 4 => "Only the global shortcut and opening the app again bring the note up.", _ => "Click the icon in the menu bar to show or hide the note." }, c)
+    note(mut v, match s.mac.place { 0 => "Bloodnote has an icon in the Dock only.", 3 => "The note drops down from the icon in the menu bar.", 4 => "Only the global shortcut and opening the app again bring the note up.", _ => "Click the icon in the menu bar to show or hide the note." }, c)
     toggle(mut v, "login", "Open at login", s.mac.login is .On, c, .Mac(.Login))
     if s.mac.login is .NeedsApproval { note(mut v, "Turned off by macOS: allow it in System Settings > General > Login Items.", c) }
     heading(mut v, "Copy", c)
