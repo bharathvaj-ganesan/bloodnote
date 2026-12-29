@@ -207,6 +207,8 @@ pub fn text_with_results(text: str, a: Analysis) -> str {
         at = v.at
         if v.place is .End { out.push("\n") }
         out.push(v.text)
+        // The tab that marks a value's place isn't part of what the person sees.
+        if v.place is .AfterLine && at < text.len() && text.byte(at) == '\t' { at += 1 }
     }
     out.push(text[at..])
     out

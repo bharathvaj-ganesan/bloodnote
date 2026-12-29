@@ -65,6 +65,8 @@ test "Copy without a selection inside code" {
 test "a note with its results written in" {
     let text = "sum\n3 * 4 =\n5"
     assert text_with_results(text, analyze(text, NO_CARET, Options.default())) == "sum\n3 * 4 = 12.00\n5\nTotal: 17.00"
+    let more = "sum\n3 * 4 =\t boxes\n5"
+    assert text_with_results(more, analyze(more, NO_CARET, Options.default())) == "sum\n3 * 4 = 12.00 boxes\n5\nTotal: 17.00"
 }
 
 priv fn found(text: str, term: str, f: FindOptions) -> str {

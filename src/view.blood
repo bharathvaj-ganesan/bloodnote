@@ -281,9 +281,9 @@ priv fn paint_over(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, pag
     if page != s.cur { return }
     let caret = s.entered && s.focused && s.blink_on && !n.doc.has_selection() && s.slide.x == 0.0 && !n.l.rows.is_empty()
     if caret || (!s.marked.is_empty() && !n.l.rows.is_empty()) {
-        let row = n.l.row_of(n.doc.caret, n.doc.up)
+        let (row, from) = n.l.caret(n.doc.spot())
         let w = n.l.rows[row]
-        let x = left + n.l.x_of(row, n.doc.caret)
+        let x = left + from
         let y = top + w.y + drop + w.h * 0.5 - 8.5 * k
         if s.marked.is_empty() { rect(mut v, s.zoom, ui.PaintRect { at: box_at(x - 0.5, y, 1.5, 17.0 * k), fill: c.caret }) }
         else {
@@ -307,12 +307,18 @@ priv fn icon(mut v: ui.View<Msg>, zoom: f32, key: str, symbol: str, size: f32, c
     v.system_symbol(key, symbol, size + 5.0, size * zoom, 0, .Color { color })
 }
 
+/// The pointer to show over the control just drawn. Whatever takes a click shows the hand.
+priv fn aim(mut v: ui.View<Msg>, c: Cursor) {
+    v.on_input() { move e => match move e.kind { .Move => .Send(.Aim(c)), _ => .Pass } }
+}
+
 priv fn icon_button(mut v: ui.View<Msg>, zoom: f32, key: str, symbol: str, label: str, c: bloodnote.theme.Colors, on: bool, move msg: Msg) {
     let st = v.style(ui.Style { radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.12)), pressed_bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.18)) })
     v.row(key, ui.Box { w: .Fixed { pt: 23.0 }, h: .Fixed { pt: 21.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
         icon(mut v, zoom, "i", symbol, 11.5, if on { c.keyword } else { c.dimmed })
     }
     v.on_click(move msg)
+    aim(mut v, .Hand)
     v.describe_click_label(label)
 }
 
@@ -320,6 +326,7 @@ priv fn light(mut v: ui.View<Msg>, key: str, color: ui.Color, label: str, move m
     let st = v.style(ui.Style { radius: 4.5, bg: .Some(color), hover_bg: .Some(color.with_alpha(0.75)) })
     v.row(key, ui.Box { w: .Fixed { pt: 9.0 }, h: .Fixed { pt: 9.0 }, style: st }) { mut _v => }
     v.on_click(move msg)
+    aim(mut v, .Hand)
     v.describe_click_label(label)
 }
 
@@ -443,6 +450,7 @@ priv fn slash_menu(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
                     v.text("d", bloodnote.analysis.describe(items[i].mode), v.style(ui.Style { font: ui.Font.sized(10.5, 0), color: .Some(c.dimmed) }))
                 }
                 v.on_click(.Slash(items[i].number))
+                aim(mut v, .Hand)
             }
         }
     }
@@ -459,6 +467,7 @@ priv fn chip(mut v: ui.View<Msg>, key: str, label: str, on: bool, c: bloodnote.t
         bg: .Some(if on { c.keyword } else { ui.Color.over_srgb(c.card, c.text, 0.11) }), hover_bg: .Some(if on { c.keyword } else { ui.Color.over_srgb(c.card, c.text, 0.18) })
     })
     v.button_box(key, label, .Hug, .Fixed { pt: 22.0 }, st, move msg)
+    aim(mut v, .Hand)
 }
 
 priv fn find_bar(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
@@ -467,9 +476,11 @@ priv fn find_bar(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
         v.col("line", ui.Box { gap: 6.0, style: st }) { mut v =>
             let look = v.style(small_field(c, s.find.query.is_empty()))
             v.field("query", "Find", s.find.query, ui.FieldSpec { h: .Fixed { pt: 25.0 }, style: look }) { move q => .FindText(q) }
+            aim(mut v, .Text)
             keys_of(mut v)
             let other = v.style(small_field(c, s.find.with.is_empty()))
             v.field("with", "Replace with", s.find.with, ui.FieldSpec { h: .Fixed { pt: 25.0 }, style: other }) { move q => .WithText(q) }
+            aim(mut v, .Text)
             keys_of(mut v)
             v.row("how", ui.Box { gap: 5.0, align: .Center }) { mut v =>
                 chip(mut v, "case", "Aa", !s.find.any_case, c, .FindCase)
@@ -531,6 +542,7 @@ priv fn panel(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
         } else {
             let look = v.style(small_field(c, s.search.query.is_empty()))
             v.field("query", "Search notes", s.search.query, ui.FieldSpec { h: .Fixed { pt: 28.0 }, style: look }) { move q => .Query(q) }
+            aim(mut v, .Text)
             for k in [ui.KeyIn.Up, ui.KeyIn.Down, ui.KeyIn.Enter, ui.KeyIn.Escape] { v.on_key(k, ui.Mods {}, .HitKey(k, ui.Mods {})) }
             v.on_key(.Enter, ui.Mods { shift: true }, .HitKey(.Enter, ui.Mods { shift: true }))
             // While a row is dragged the list is shown as it would become.
@@ -592,6 +604,7 @@ priv fn hit_row(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, id: i6
         icon_button(mut v, s.zoom, "gone", "xmark", "Delete note", c, false, .DeleteHit(id))
     }
     v.on_drag() { ev => .Some(.RowDrag { id, ev, grid: Grid { h: 46.0 } }) }
+    aim(mut v, .Hand)
 }
 
 /// Miniatures, as many side by side as fit.
@@ -632,6 +645,7 @@ priv fn card(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, id: i64, 
         }
     }
     v.on_drag() { ev => .Some(.RowDrag { id, ev, grid: Grid { cols, w: w + 8.0, h: 126.0 } }) }
+    aim(mut v, .Hand)
 }
 
 priv fn search_bar(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {

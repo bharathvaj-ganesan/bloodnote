@@ -2,6 +2,11 @@
 
 This file lists what changes in each version of Bloodnote. The version numbers match those on [GitHub Releases](https://github.com/bharathvaj-ganesan/bloodnote/releases).
 
+## 0.1.1 (not released yet)
+
+- Tab, the arrow keys and a click take the caret past a calculated value, and you can write on behind it without changing the calculation.
+- The pointer is a hand over everything you can click, in Settings and on the note.
+
 ## 0.1.0 (2026-12-30)
 
 The first version. Bloodnote is a scratchpad for Macs with Apple silicon and macOS 15 or later.

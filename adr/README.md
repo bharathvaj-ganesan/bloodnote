@@ -30,6 +30,7 @@ An architecture decision record (ADR) says what was decided for Bloodnote, why, 
 | [0032](0032-calculations-inside-ordinary-words.md) | Drop the words, but give no answer when what's left is ambiguous | Accepted |
 | [0033](0033-exchange-rate-service.md) | Exchange rates from fawazahmed0/exchange-api | Accepted |
 | [0034](0034-list-state-lives-in-the-text.md) | Checked items and markers live in the note's text | Accepted |
+| [0035](0035-a-tab-marks-a-value-with-text-behind-it.md) | A tab after the `=` marks where a value stands when the line goes on | Accepted |
 | [0040](0040-film-story-one-minute-to-midnight.md) | The film tells one party, "One minute to midnight" | Accepted |
 | [0041](0041-film-sound-from-cc0-recordings.md) | The film's sound is cut from CC0 recordings | Accepted |
 | [0042](0042-app-shots-from-frames-the-app-renders.md) | App shots come from frames the app renders, over drawn stand-ins | Accepted |

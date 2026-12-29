@@ -448,4 +448,6 @@ void bn_log(uint64_t host) {
     NSRect f = w.frame;
     fprintf(stderr, "window %.0f %.0f %.0f %.0f key %d visible %d hidden %d level %ld\n", f.origin.x, f.origin.y, f.size.width, f.size.height,
         w.isKeyWindow, w.isVisible, NSApp.isHidden, (long)w.level);
+    NSCursor *c = NSCursor.currentCursor;
+    fprintf(stderr, "pointer %s\n", c == NSCursor.pointingHandCursor ? "hand" : c == NSCursor.IBeamCursor ? "text" : c == NSCursor.arrowCursor ? "arrow" : "other");
 }

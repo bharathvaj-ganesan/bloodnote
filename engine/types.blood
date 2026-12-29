@@ -60,7 +60,8 @@ pub struct Virtual {
     pub place: Place
     /// The line it belongs to: the last one for `Place.End`.
     pub line: u64
-    /// Where in the note it goes: the end of that line.
+    /// Where in the note it goes: the end of that line, or the tab that marks a value's place when
+    /// the line goes on behind it. That tab isn't drawn.
     pub at: u64
     /// The text, with the space before it where one is needed.
     pub text: str

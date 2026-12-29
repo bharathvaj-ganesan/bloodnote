@@ -335,7 +335,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
             for f in move todo { do_one(move f, mut r, mut s, mut store, mut jobs, host, dir, flags, live, playing, mut ending, mut rates_again) }
         }
         save(mut s, mut store)
-        outside(mut look, s, host, live)
+        outside(mut look, s, host, r.window_handle(.Settings), live)
         let next = ime_at(s)
         if next != ime {
             ime = next
@@ -424,19 +424,29 @@ fn save(mut s: State, mut store: bloodnote.store.Store) needs { std.sys.Host } {
 }
 
 /// What the window looks like from outside, as last set.
-@derive(Copy) struct Look { cursor: Cursor = .Arrow, glass: bool = false, dark: bool = true, taking: bool = true, pinned: bool = false }
+@derive(Copy) struct Look { cursor: Cursor = .Arrow, settings: u64 = 0, settings_cursor: Cursor = .Arrow, glass: bool = false, dark: bool = true, taking: bool = true, pinned: bool = false }
 
-priv fn outside(mut l: Look, s: State, host: u64, live: bool) needs { ui.WindowHost, bloodnote.native.Mac } {
+/// `ui.PointerCursor` for a pointer it has.
+priv fn shape(c: Cursor) -> u32 { match c { .Text => 2, .Hand => 1, .Wide => 3, .Tall => 4, _ => 0 } }
+
+priv fn outside(mut l: Look, s: State, host: u64, settings: u64, live: bool) needs { ui.WindowHost, bloodnote.native.Mac } {
     if !live { return }
     if l.cursor != s.cursor {
         l.cursor = s.cursor
         match s.cursor {
             .Falling => bloodnote.native.Mac.cursor_diagonal(0)
             .Rising => bloodnote.native.Mac.cursor_diagonal(1)
-            _ => {
-                let _ = ui.WindowHost.set_cursor(host, match s.cursor { .Text => 2, .Hand => 1, .Wide => 3, .Tall => 4, _ => 0 })
-            }
+            c => { let _ = ui.WindowHost.set_cursor(host, shape(c)) }
         }
+    }
+    // A window opened again starts with the arrow.
+    if l.settings != settings {
+        l.settings = settings
+        l.settings_cursor = .Arrow
+    }
+    if settings != 0 && l.settings_cursor != s.settings_cursor {
+        l.settings_cursor = s.settings_cursor
+        let _ = ui.WindowHost.set_cursor(settings, shape(s.settings_cursor))
     }
     if l.glass != s.prefs.translucent || (s.prefs.translucent && l.dark != s.dark()) {
         l.glass = s.prefs.translucent
@@ -458,8 +468,8 @@ priv fn outside(mut l: Look, s: State, host: u64, live: bool) needs { ui.WindowH
 priv fn ime_at(s: State) -> ui.ImeCursor {
     if !(s.panel is .None) || !s.entered || !s.focused || s.notes[s.cur].l.rows.is_empty() { return ui.ImeCursor.inactive() }
     let n = s.notes[s.cur]
-    let row = n.l.row_of(n.doc.caret, n.doc.up)
-    ui.ImeCursor.at(ui.Rect.new(PAD_LEFT + n.l.x_of(row, n.doc.caret), TOP + n.l.rows[row].y - n.scroll, 1.5, n.l.rows[row].h), 0, 0)
+    let (row, x) = n.l.caret(n.doc.spot())
+    ui.ImeCursor.at(ui.Rect.new(PAD_LEFT + x, TOP + n.l.rows[row].y - n.scroll, 1.5, n.l.rows[row].h), 0, 0)
 }
 
 /// The text of the last download, or "".
