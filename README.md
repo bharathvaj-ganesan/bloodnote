@@ -168,7 +168,7 @@ An app you build yourself opens without the steps above.
 
 ## License
 
-[MIT](LICENSE). The app also contains other people's work, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+[MIT](LICENSE). The app also contains other people's work, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The full license texts are in [`licenses/`](licenses).
 
 Bloodnote is independent. It is not affiliated with Antinote, or with the makers of Blood.
 
