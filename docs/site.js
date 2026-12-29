@@ -2,7 +2,7 @@
 // they are on screen, and stop as soon as someone clicks or types in one.
 (() => {
   "use strict";
-  const { Note, clean, esc } = window.Bloodnote;
+  const { Note, esc } = window.Bloodnote;
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const still = matchMedia("(prefers-reduced-motion: reduce)");
@@ -230,12 +230,16 @@
             if (t.rest) { [t.len, t.rest, t.name] = [t.rest, t.len, t.name === "Work" ? "Rest" : "Work"]; t.from = performance.now(); n.toast(`${t.name} started`); }
             else { n.toast(t.name ? `${t.name}: time's up` : "Time's up"); stop(); }
           }
-        } else { top.innerHTML = ""; bottom.innerHTML = clock(s); bar.style.setProperty("--p", (s % 60) / 60); }
+        } else { top.innerHTML = ""; bottom.innerHTML = clock(s); const full = [10, 60, 600, 3600].find((x) => s < x) || 36000; bar.style.setProperty("--p", Math.min(1, s / full)); }
       };
       const start = (o) => { t = { from: performance.now(), held: null, ...o }; line.classList.add("on"); clearInterval(tick); tick = setInterval(draw, 200); draw(); };
       const stop = () => { clearInterval(tick); t = null; line.classList.remove("on"); };
-      const secs = (s) => { const [m, x] = s.split(":"); return x === undefined ? parseFloat(m) * 60 : +m * 60 + +x; };
+      // 13:00 to 23:59 is a time of day, anything shorter a length.
+      const until = (h, m) => { const d = new Date(), s = h * 3600 + m * 60 - d.getHours() * 3600 - d.getMinutes() * 60 - d.getSeconds(); return s > 0 ? s : s + 86400; };
+      const secs = (s) => { const [m, x] = s.split(":"); if (x !== undefined && +m >= 13 && +m <= 23) return until(+m, +x); return x === undefined ? parseFloat(m) * 60 : +m * 60 + +x; };
       const command = (text) => {
+        const pm = /^timer\s+(\d+)(?::(\d\d))?\s*(am|pm)\s*(?::\s*(.*))?$/.exec(text.trim());
+        if (pm) { start({ len: until((+pm[1] % 12) + (pm[3] === "pm" ? 12 : 0), +(pm[2] || 0)), name: pm[4] }); n.toast("Countdown started"); return true; }
         const m = /^timer(?:\s+(pomo|p|r|s|\d+:\d\d|\d*\.?\d+)(?:\s+(\d*\.?\d+))?)?(?::\s*(.*))?$/i.exec(text.trim());
         if (!m) return false;
         const a = (m[1] || "").toLowerCase();
@@ -264,38 +268,6 @@
         rest();
       }, rest);
       rest();
-    }
-  }
-
-  // AutoPaste: clicking a line on the left stands for copying it in another app.
-  {
-    const n = noteIn("autopaste"), rows = $$("#autopaste .names button"), clip = $("#autopaste .clip"), cap = $("#autopaste .keycap");
-    if (n) {
-      let on = false;
-      const turn = (v) => { on = v; clip.classList.toggle("on", v); if (v) n.toast("AutoPaste is on"); };
-      const paste = (b) => {
-        rows.forEach((x) => x.classList.toggle("sel", x === b));
-        if (!on) { n.set(""); turn(true); }
-        n.set(`${n.text ? `${n.text.replace(/\n$/, "")}\n` : ""}${clean(b.textContent)}`);
-      };
-      rows.forEach((b) => b.addEventListener("click", () => paste(b)));
-      n.onEnter = (text, from, at) => {
-        if (text.trim().toLowerCase() !== "paste") return false;
-        n.replace(from, at, ""); const v = !on; turn(v); if (!v) n.toast("AutoPaste is off"); return true;
-      };
-      n.el.addEventListener("keydown", (e) => { if (e.key === "Escape" && on) { turn(false); n.toast("AutoPaste is off"); } });
-      add("autopaste", async (r) => {
-        turn(false); rows.forEach((x) => x.classList.remove("sel"));
-        n.set("", true); await r.wait(500);
-        await r.type(n, "paste", 90); await r.wait(400);
-        n.set(""); turn(true); await r.wait(1100);
-        for (const i of [0, 2, 3]) {
-          rows.forEach((x, k) => x.classList.toggle("sel", k === i));
-          cap.classList.add("on"); await r.wait(350); paste(rows[i]); await r.wait(500); cap.classList.remove("on"); await r.wait(450);
-        }
-        await r.wait(1200);
-        rows.forEach((x) => x.classList.remove("sel"));
-      }, () => { on = false; clip.classList.remove("on"); cap.classList.remove("on"); rows.forEach((x) => x.classList.remove("sel")); n.reset(); });
     }
   }
 

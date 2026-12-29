@@ -64,7 +64,7 @@ bill / people =</div><div class="toast" aria-hidden="true"></div></div></div>
 </div>
 
 <div id="features">
-<nav class="strip" aria-label="Features"><div class="wrap"><ul><li><a href="#swipe">Swipe</a></li><li><a href="#lists">Lists</a></li><li><a href="#links">Links</a></li><li><a href="#paste">Paste</a></li><li><a href="#math">Math</a></li><li><a href="#variables">Variables</a></li><li><a href="#totals">Totals</a></li><li><a href="#units">Units</a></li><li><a href="#hotkey">Hotkey</a></li><li><a href="#timer">Timer</a></li><li><a href="#search">Search</a></li><li><a href="#autopaste">AutoPaste</a></li></ul>
+<nav class="strip" aria-label="Features"><div class="wrap"><ul><li><a href="#swipe">Swipe</a></li><li><a href="#lists">Lists</a></li><li><a href="#links">Links</a></li><li><a href="#paste">Paste</a></li><li><a href="#math">Math</a></li><li><a href="#variables">Variables</a></li><li><a href="#totals">Totals</a></li><li><a href="#units">Units</a></li><li><a href="#hotkey">Hotkey</a></li><li><a href="#timer">Timer</a></li><li><a href="#search">Search</a></li></ul>
 <button class="pause" type="button" aria-label="Pause the demonstrations" aria-pressed="false"><svg viewBox="0 0 18 18" aria-hidden="true"><path class="stop" d="M3 2h4v14H3zM11 2h4v14h-4z"/><path class="go" d="M4 1.5v15l12-7.5z"/></svg></button></div></nav>
 
 <section class="group">
@@ -175,12 +175,12 @@ Lunch 11
 <div class="wrap">
 <div class="head"><h2>Open it, time it, find it</h2></div>
 <div class="feats">
-<article class="f w" id="hotkey">
+<article class="f t" id="hotkey">
 <div class="stage"><div class="desk"><div class="doc" aria-hidden="true"><h4>Notes on the kitchen quote</h4>The fitter can start on the ninth if the tiles are here by then. He needs the gas moved first, and that is a separate visit with a separate bill.</div><div class="note"><div class="ed" aria-label="Note over another window">Ask who moves the gas</div><div class="toast" aria-hidden="true"></div></div><button class="hot" type="button" aria-pressed="true" aria-label="Option A: show or hide the note"><span>⌥</span><span>A</span></button></div></div>
 <h3>Open notes with Option+A</h3>
-<p>The shortcut works from any app: once to show the note, again to hide it. Try the keys.</p>
+<p>The shortcut works from any app: once to show the note, again to hide it. You can pick other keys in Settings. Try these.</p>
 </article>
-<article class="f" id="timer">
+<article class="f t" id="timer">
 <div class="stage"><div class="note"><div class="ed" aria-label="Note with a timer">Tea on the left burner
 
 Call the garage
@@ -188,17 +188,10 @@ Back before the school run</div><div class="tl" aria-hidden="true"><b></b><i></i
 <h3>Start a timer</h3>
 <p><code>timer 5</code> counts down, <code>timer</code> counts up, and <code>timer 25 5</code> alternates work and rest. The dotted line shows how far along you are.</p>
 </article>
-<article class="f" id="search">
+<article class="f t" id="search">
 <div class="stage"><div class="note"><div class="find"><label class="sr" for="find">Search the sample notes</label><input id="find" type="search" placeholder="Search notes" autocomplete="off" spellcheck="false"></div><ul class="hits"><li><b>math: March</b> rent: 1200, power: 64</li><li><b>list: Before we leave</b> Water the ferns</li><li><b>Van for Saturday</b> Who rents by the hour?</li><li><b>Wifi at the cabin</b> borrowed-ladder-9</li></ul></div></div>
 <h3>Search your notes</h3>
-<p>Command+F looks through all of them as you type.</p>
-</article>
-<article class="f w" id="autopaste">
-<div class="stage tall"><div class="pair"><div class="names"><button type="button">Loft on Harbour Row</button><button type="button">Garden flat, no lift</button><button type="button">Two rooms by the canal</button><button type="button">Top floor, shared yard</button></div><div class="note"><div class="ed" aria-label="Note collecting copied text">Loft on Harbour Row
-Two rooms by the canal
-Top floor, shared yard</div><div class="clip" aria-hidden="true"></div><div class="toast" aria-hidden="true"></div></div></div><div class="keycap" aria-hidden="true">⌘C</div></div>
-<h3>Collect text with AutoPaste</h3>
-<p>Type <code>paste</code> and press Return. Everything you copy after that, in any app, lands in the note on its own line. Click a line in the white list to try it.</p>
+<p>Command+F looks through all of them as you type. Command+Shift+F finds and replaces in the note you have open.</p>
 </article>
 </div>
 </div>
@@ -208,7 +201,7 @@ Top floor, shared yard</div><div class="clip" aria-hidden="true"></div><div clas
 <section class="looks" id="themes" data-theme="bloodnote-dark">
 <div class="wrap">
 <div class="head"><h2>14 themes, five papers</h2>
-<p class="lead">Set one theme for light mode and one for dark mode, then choose the paper under your text.</p></div>
+<p class="lead">Set one theme for light mode and one for dark mode, then choose the paper under your text. A theme is a small JSON file, so you can write your own.</p></div>
 <div class="wear">
 <div class="shelf">
 <fieldset><legend>Dark</legend><div>
@@ -253,18 +246,22 @@ https://en.wikipedia.org/wiki/Blood_orange</div><div class="toast" aria-hidden="
 </div>
 </section>
 
-<section class="modes" id="modes">
+<section class="later" id="later">
 <div class="wrap">
-<div class="head"><h2>Dock, menu bar or dropdown</h2></div>
-<div class="three">
-<div class="m1"><div class="mac" aria-hidden="true"><div class="bar"><span>9:41</span></div><div class="note">Dentist moved to
-Thursday 14:20</div><div class="dock"><i></i><i></i><img src="media/favicon.svg" alt="" loading="lazy"><i></i></div></div><h3>Dock</h3><p>A normal app with a normal window, in the Dock next to the others.</p></div>
-<div class="m2"><div class="mac" aria-hidden="true"><div class="bar"><img src="media/menubar.svg" alt="" loading="lazy"><span>9:41</span></div><div class="note">Dentist moved to
-Thursday 14:20</div></div><h3>Menu bar</h3><p>Out of the Dock. The window floats where you left it, over fullscreen apps too.</p></div>
-<div class="m3"><div class="mac" aria-hidden="true"><div class="bar"><img src="media/menubar.svg" alt="" loading="lazy"><span>9:41</span></div><div class="note">Dentist moved to
-Thursday 14:20</div></div><h3>Dropdown</h3><p>The note hangs from its icon in the menu bar and closes when you click away.</p></div>
+<h2>Coming later</h2>
+<div>
+<p>These are not in 0.1.0:</p>
+<ul>
+<li>Text from images you drop in</li>
+<li>AutoPaste, which collects what you copy</li>
+<li>Export to files and other notes apps</li>
+<li>Menu bar and dropdown windows</li>
+<li><code>bloodnote://</code> links</li>
+<li>Slotted notes and split screen</li>
+<li>Automatic backups</li>
+</ul>
+<p>What is in it, with every keyword and shortcut, is in the <a href="manual.html">user manual</a>.</p>
 </div>
-<p class="after">Command+P pins the note above other windows. The keywords, shortcuts and timer commands are all in the <a href="manual.html">user manual</a>.</p>
 </div>
 </section>
 
@@ -295,7 +292,7 @@ Thursday 14:20</div></div><h3>Dropdown</h3><p>The note hangs from its icon in th
 <h2>Questions</h2>
 <div>
 <details open><summary>What does it cost?</summary><p>Nothing. Bloodnote is open source under the MIT license, so you can also read, change and build it yourself.</p></details>
-<details><summary>Where are my notes?</summary><p>On your Mac, in a SQLite database in <code>~/Library/Application Support/Bloodnote</code>. There is no account and no sync.</p></details>
+<details><summary>Where are my notes?</summary><p>On your Mac, in a SQLite database in <code>~/Library/Application Support/Bloodnote</code>. There is no account and no sync. A deleted note goes to The Void first, and you can recover it from the File menu.</p></details>
 <details><summary>Does it use the network?</summary><p>Only to fetch exchange rates. Your notes are never sent anywhere.</p></details>
 <details><summary>Is there a version for Windows or Linux?</summary><p>No. It needs a Mac with Apple silicon and macOS 15 or later, so Intel Macs are out as well.</p></details>
 <details><summary>Is this Antinote?</summary><p>No. <a href="https://antinote.io/">Antinote</a> is a paid Mac app by another developer, and Bloodnote is modeled on how it works. Bloodnote is independent, not affiliated with it, and uses none of its code or artwork. If you like the idea, look at the original too.</p></details>

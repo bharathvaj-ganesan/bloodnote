@@ -86,7 +86,7 @@
 
   /* ---------- reading a note ---------- */
 
-  const KEYS = /^(math|list|sum|avg|count)(?=$|:|\s*$)/i;
+  const KEYS = /^(math|list|sum|avg|count)(?=$|:|\s*$)/;
   const NUMS = /\d[\d,]*\.?\d*|\.\d+/g;
 
   // done: the numbers of the checked lines, which the text itself doesn't show.
@@ -152,9 +152,9 @@
     }
     if (line.nums) return esc(raw).replace(NUMS, '<span class="n">$&</span>');
     if (line.result === null && !line.name) return esc(raw);
-    // A line that is worked out: names in one color, operators and the colon after a name in another.
+    // Names in one color, the colon after a name in another. Signs keep the text color, as in the app.
     const names = Object.keys(note.vars).sort((a, b) => b.length - a.length);
-    const parts = new RegExp(`${names.length ? `(${varRe(names).source})|` : "(^\\b$)|"}([+*/^=:×÷-]|(?<=\\s)x(?=\\s))`, "gi");
+    const parts = new RegExp(`${names.length ? `(${varRe(names).source})|` : "(^\\b$)|"}((?<=^[^:]*):)`, "gi");
     let html = "", at = 0;
     for (const m of raw.matchAll(parts)) {
       html += `${esc(raw.slice(at, m.index))}<span class="${m[1] ? "v" : "o"}">${esc(m[0])}</span>`;
