@@ -1,0 +1,35 @@
+<!-- The liquid that covers the end of one shot and becomes the ground of the next. -->
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; }
+
+  </style>
+  <div id="root" data-composition-id="flow" data-width="1920" data-height="1080">
+    <div id="flow-stage" class="fill">
+
+      <canvas class="fill" data-layout-ignore></canvas>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const BEATS = 48;
+      const { part, mix, snap } = window.bnMath;
+      const { tl, at, all, q } = window.bnFilm(document.getElementById("flow-stage"), BEATS);
+
+      const { fall } = window.bnMath;
+      window.bnBlood(q("canvas"), tl, at(BEATS), (t) => {
+        const b = t / 0.5;
+        if (b >= 11.2 && b < 12) return [{ kind: "curtain", amount: fall(part(b, 11.2, 11.95)), seed: 6, ink: "#D3122B" }];
+        if (b >= 15.45 && b < 16) return [{ kind: "burst", x: 900, y: 500, amount: 20 + 1430 * part(b, 15.45, 15.95) ** 2, seed: 9, ink: "#5A1620" }];
+        if (b >= 21.3 && b < 22) return [{ kind: "curtain", amount: fall(part(b, 21.3, 21.95)), seed: 14, ink: "#F5C9C6" }];
+        if (b >= 29.35 && b < 30) {
+          const u = part(b, 29.35, 29.95);
+          return [{ kind: "level", amount: mix(610, -60, u * (2 - u)), size: 34, extra: 1.2, seed: 1, ink: "#D3122B", t: t - 15 }];
+        }
+        if (b >= 39.25 && b < 40) return [{ kind: "curtain", amount: fall(part(b, 39.25, 39.95)), seed: 17, ink: "#D3122B" }];
+        return [];
+      });
+      window.__timelines["flow"] = tl;
+    })();
+  </script>
+</template>

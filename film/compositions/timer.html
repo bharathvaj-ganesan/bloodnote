@@ -1,0 +1,72 @@
+<!-- b30-b36. The frame is the bag: full of red at 60, empty at 00 on b35.5. App shot: timer. -->
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; }
+
+    #timer-stage { background: #FBF4EF; }
+    .timer-side { position: absolute; inset: 0; }
+    .timer-side .say { left: 90px; }
+    .timer-side .num { font-size: 620px; top: 130px; left: 60px; width: 800px; letter-spacing: 0; }
+    .timer-side .num b { position: absolute; width: 390px; text-align: center; font-weight: 800; }
+    .timer-side .cap { font-size: 150px; top: 808px; }
+    #timer-dry { color: #D3122B; }
+    #timer-wet { color: #FBF4EF; }
+    #timer-card { --u: 4.6px; --t: 1.308; left: 868px; top: 170px; width: 998px; height: 734px; }
+    .rail { position: absolute; font-size: calc(8.6 * var(--u)); line-height: calc(9.5 * var(--u)); color: var(--result); left: calc(12 * var(--u)); top: calc(32 * var(--u)); }
+    .dot { position: absolute; left: calc(15.8 * var(--u)); width: calc(2.8 * var(--u)); height: calc(2.8 * var(--u)); border-radius: 50%; background: var(--dimmed); opacity: 0.45; }
+    .dot.on { background: var(--accent); opacity: 1; }
+    .toast { position: absolute; left: 50%; bottom: calc(17 * var(--u)); transform: translateX(-50%); padding: 0 calc(12.5 * var(--u)); border-radius: calc(9 * var(--u)); background: var(--accent); color: #FBF4EF; font-size: calc(8.4 * var(--u)); line-height: calc(18 * var(--u)); white-space: pre; }
+  </style>
+  <div id="root" data-composition-id="timer" data-width="1920" data-height="1080">
+    <div id="timer-stage" class="fill">
+
+      <div id="timer-dry" class="timer-side"><span class="say num" data-layout-allow-overlap><b style="left: 0">6</b><b style="left: 380px">0</b></span><span class="say cap" data-layout-allow-overlap>Let it drain.</span></div>
+      <canvas class="fill" data-layout-ignore></canvas>
+      <div id="timer-wet" class="timer-side" aria-hidden="true" data-layout-allow-occlusion><span class="say num" data-layout-allow-overlap><b style="left: 0">6</b><b style="left: 380px">0</b></span><span class="say cap" data-layout-allow-overlap>Let it drain.</span></div>
+      <div id="timer-card" class="card t-bloodnote-dark" data-shot="timer">
+        <span class="run" style="--r:0">One minute</span>
+        <span class="run" style="--r:1">to midnight.</span>
+        <span class="rail" id="timer-left">01<br>00</span>
+        <div id="timer-dots"></div>
+        <span class="toast"><span>Countdown started</span></span>
+      </div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const BEATS = 6;
+      const { part, mix, snap } = window.bnMath;
+      const { tl, at, all, q } = window.bnFilm(document.getElementById("timer-stage"), BEATS);
+
+      const FROM = 0.75, TO = 5.5, SECONDS = 60, DOTS = 13; // a minute, played in 2.4 s
+      const card = q("#timer-card"), left = q("#timer-left"), wet = q("#timer-wet");
+      const digits = [q("#timer-dry .num"), q("#timer-wet .num")].map((n) => n.children);
+      const two = (n) => String(n).padStart(2, "0");
+      gsap.set(card, { transformOrigin: "50% 0%" });
+      tl.fromTo(card, { y: 1100, rotation: 6 }, { y: 0, rotation: 2, duration: 0.45, ease: "expo.out" }, 0);
+      tl.to(card, { rotation: 0, duration: 1.1, ease: "elastic.out(1, 0.4)" }, 0.3);
+      tl.fromTo(q(".toast"), { opacity: 0 }, { opacity: 1, duration: 0.1 }, at(FROM));
+      tl.to(q(".toast"), { opacity: 0, duration: 0.25 }, at(2.8));
+      const dots = Array.from({ length: DOTS }, (_, i) => {
+        const d = document.createElement("i");
+        d.className = "dot";
+        d.style.top = `calc(${60.1 + i * 4.2} * var(--u))`;
+        return q("#timer-dots").appendChild(d);
+      });
+      window.bnBlood(q("canvas"), tl, at(BEATS), (t) => {
+        const gone = part(t / 0.5, FROM, TO);
+        const s = Math.ceil(SECONDS * (1 - part((t - 0.0125) / 0.5, FROM, TO))); // as the app's own clock rounds
+        for (const n of digits) [n[0].textContent, n[1].textContent] = two(s);
+        left.innerHTML = `${two(Math.floor(s / 60))}<br>${two(s % 60)}`;
+        dots.forEach((d, i) => d.classList.toggle("on", i + 0.5 < gone * DOTS));
+        const level = mix(-34, 566, gone), size = 10 + 24 * Math.exp(-2.4 * t);
+        // Below the surface the two colours trade places.
+        const edge = [];
+        for (let x = 0; x <= 480; x += 12) edge.push(`${x * 2}px ${(window.bnWave(x, level, size, t, 1) * 2).toFixed(1)}px`);
+        wet.style.clipPath = `polygon(${edge.join(",")},960px 1090px,0px 1090px)`;
+        return [{ kind: "level", amount: level, size, seed: 1, ink: "#D3122B" }];
+      });
+      window.__timelines["timer"] = tl;
+    })();
+  </script>
+</template>

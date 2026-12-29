@@ -1,0 +1,40 @@
+<!-- b7-b12. The card lands on b8 and a thought gets typed. App shot: write. -->
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; }
+
+    #write-stage { background: #FBF4EF; }
+    #write-stage .say { color: #D3122B; font-size: 200px; left: 92px; }
+    #write-card { --u: 5.1px; --t: 1.308; left: 640px; top: 168px; width: 1234px; height: 738px; }
+  </style>
+  <div id="root" data-composition-id="write" data-width="1920" data-height="1080">
+    <div id="write-stage" class="fill">
+
+      <div id="write-card" class="card t-bloodnote-dark" data-shot="write" data-layout-allow-overflow>
+        <span class="run" style="--r:0" data-type="1.6" data-rate="14">Party at midnight.</span>
+        <span class="run" style="--r:1" data-type="2.95" data-rate="16">Invite everyone.</span>
+      </div>
+      <span class="say" id="write-1" data-at="1" style="top: 232px">Write</span>
+      <span class="say" id="write-2" data-at="1.5" style="top: 424px">it</span>
+      <span class="say" id="write-3" data-at="2" style="top: 616px">down.</span>
+      <canvas class="fill" data-layout-ignore></canvas>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const BEATS = 5;
+      const { part, mix, snap } = window.bnMath;
+      const { tl, at, all, q } = window.bnFilm(document.getElementById("write-stage"), BEATS);
+
+      const card = q("#write-card");
+      gsap.set(card, { transformOrigin: "50% 0%" });
+      tl.fromTo(card, { y: -1450, rotation: 9 }, { y: 0, rotation: 4, duration: at(0.8), ease: "power2.in" }, at(0.2));
+      tl.to(card, { rotation: 0, duration: 0.9, ease: "elastic.out(1, 0.4)" }, at(1));
+      tl.fromTo(card, { scaleY: 0.985 }, { scaleY: 1, duration: 0.4, ease: "elastic.out(1, 0.5)", immediateRender: false }, at(1));
+      window.bnBlood(q("canvas"), tl, at(BEATS), (t) => t >= 0.5 && t < 1.9 && [
+        { kind: "spray", x: 628, y: 470, amount: t - 0.5, size: 15, extra: 2.8, seed: 12, ink: "#D3122B" },
+      ]);
+      window.__timelines["write"] = tl;
+    })();
+  </script>
+</template>

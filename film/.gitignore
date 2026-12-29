@@ -1,0 +1,9 @@
+node_modules/
+.hyperframes/
+.media/
+.build/
+renders/
+out/
+# Recordings of the app are big; keep them outside git.
+shots/*
+!shots/README.md

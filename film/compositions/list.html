@@ -1,0 +1,59 @@
+<!-- b22-b26. Three ticks on b23, b24 and b25. App shot: list. -->
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; }
+
+    #list-stage { background: #F5C9C6; }
+    #list-stage .line { color: #D3122B; font-size: 230px; left: 104px; top: 826px; }
+    #list-card { --u: 5.8px; left: 104px; top: 50px; }
+    #list-pointer { position: absolute; left: 0; top: 0; width: 62px; height: 92px; overflow: visible; }
+  </style>
+  <div id="root" data-composition-id="list" data-width="1920" data-height="1080">
+    <div id="list-stage" class="fill">
+
+      <div id="list-card" class="card t-bloodnote-dark" data-shot="list" data-layout-allow-overflow>
+        <span class="run" style="--r:0"><span class="k">list</span><span class="o">:</span> Before sunrise</span>
+        <div class="item" style="--r:1.3" data-tick="1">Order 10 pizzas</div>
+        <div class="item" style="--r:2.6" data-tick="2">Hide the coffin</div>
+        <div class="item" style="--r:3.9" data-tick="3">Uninvite the sun</div>
+      </div>
+      <canvas class="fill" data-layout-ignore></canvas>
+      <div class="line"><span class="say" id="list-1" data-at="1">Tick</span><span class="say" id="list-2" data-at="1.5">it</span><span class="say" id="list-3" data-at="2">off.</span></div>
+      <svg id="list-pointer" viewBox="0 0 62 92" data-layout-ignore><path d="M4 4v70l17-16 11 27 14-6-11-26h23z" fill="#160B0C" stroke="#fff" stroke-width="5" stroke-linejoin="round"/></svg>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const BEATS = 4;
+      const { part, mix, snap } = window.bnMath;
+      const { tl, at, all, q } = window.bnFilm(document.getElementById("list-stage"), BEATS);
+      const LEVEL = 398;
+      gsap.set(q("#list-card"), { transformOrigin: "50% 0%" });
+      tl.fromTo(q("#list-card"), { y: 1000, rotation: 5.0 }, { y: 0, rotation: 2.5, duration: 0.42, ease: "expo.out" }, 0);
+      tl.to(q("#list-card"), { rotation: 0, duration: 0.8, ease: "elastic.out(1, 0.45)" }, 0.3);
+
+      // The pointer clicks each box; x, y is the middle of the box in the app's points.
+      const BOXES = [[23.3, 62.2], [23.3, 86.9], [23.3, 111.6]];
+      const pointer = q("#list-pointer"), on = ([x, y]) => ({ x: 104 + x * 5.8, y: 50 + y * 5.8 });
+      gsap.set(pointer, { transformOrigin: "4px 4px" });
+      tl.fromTo(pointer, { x: 700, y: 1100 }, { ...on(BOXES[0]), duration: 0.38, ease: "power3.out" }, 0.08);
+      BOXES.forEach((box, i) => {
+        const click = at(i + 1);
+        if (i) tl.to(pointer, { ...on(box), duration: 0.24, ease: "power2.inOut" }, click - 0.27);
+        tl.to(pointer, { scale: 0.82, duration: 0.04, ease: "power2.out" }, click - 0.04);
+        tl.to(pointer, { scale: 1, duration: 0.16, ease: "power2.out" }, click);
+      });
+      tl.to(pointer, { x: 900, y: 1200, duration: 0.3, ease: "power2.in" }, at(3) + 0.18);
+
+      // The card stands in a pool of the ground's own colour.
+      window.bnBlood(q("canvas"), tl, at(BEATS), (t) => [
+        { kind: "level", amount: mix(600, LEVEL, snap(t / 0.3)), size: 8 + 22 * Math.exp(-3.2 * t), seed: 22, ink: "#F5C9C6" },
+        // Each tick spits a little.
+        ...[1, 2, 3].map((b) => t >= at(b) && t < at(b) + 0.8 && {
+          kind: "spray", x: 119, y: 25 + (37.5 + 1.3 * b * 19) * 2.9, amount: t - at(b), size: 9, extra: 4.5, seed: 20 + b, ink: "#D3122B",
+        }),
+      ]);
+      window.__timelines["list"] = tl;
+    })();
+  </script>
+</template>
