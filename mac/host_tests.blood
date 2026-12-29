@@ -1,0 +1,51 @@
+/// The parts of the bridge that don't need an app: decoding the shim's events, and placement.
+/// What needs macOS is tried by `demo/`.
+namespace bloodnote_mac
+
+priv fn raw(kind: u32, value: u64, code: i32, id: u64, aux: u64) -> RawEvent {
+    RawEvent { kind, code, id, value, aux, text_len: 0 }
+}
+
+test "events from the shim are typed" {
+    assert event_from(raw(1, 0, 0, 0, 0), "") == .Some(.StatusClicked(.Left))
+    assert event_from(raw(1, 1, 0, 0, 0), "") == .Some(.StatusClicked(.Right))
+    assert event_from(raw(2, 0, 0, 7, 0), "") == .Some(.MenuChosen { id: 7 })
+    assert event_from(raw(3, 0, 0, 0, 0), "hi") == .Some(.Copied { text: "hi" })
+    assert event_from(raw(4, 0, 0, 0, 0), "") == .Some(.CopySkipped(.Secret))
+    assert event_from(raw(5, 0, 0, 0, 0), "bloodnote://x-callback-url/hotkey") == .Some(.UrlOpened(.Hotkey))
+    assert event_from(raw(5, 0, 0, 0, 0), "other://") == .Some(.UrlRefused(.NotOurs))
+    assert event_from(raw(5, 0, -7, 0, 0), "") == .Some(.UrlRefused(.TooLong))
+    assert event_from(raw(99, 0, 0, 0, 0), "") == .None
+}
+
+test "a job ends with its output or its error" {
+    let job = Job { id: 3 }
+    assert event_from(raw(10, 1, 0, 3, 0), "text") == .Some(.Finished { job, result: .Ok(.Text { text: "text" }) })
+    assert event_from(raw(10, 5, 0, 3, 2), "") == .Some(.Finished { job, result: .Ok(.LoginItem(.NeedsApproval)) })
+    assert event_from(raw(10, 0, -8, 3, 0), "no") == .Some(.Finished { job, result: .Err(.NotPermitted { message: "no" }) })
+}
+
+test "each place shows the right things" {
+    assert Placement.DockOnly.in_dock() && !Placement.DockOnly.has_status_item()
+    assert !Placement.PseudoMenuBar.in_dock() && Placement.PseudoMenuBar.has_status_item() && !Placement.PseudoMenuBar.drops_down()
+    assert Placement.DockAndPseudoMenuBar.in_dock() && Placement.DockAndPseudoMenuBar.has_status_item()
+    assert !Placement.MenuBar.in_dock() && Placement.MenuBar.has_status_item() && Placement.MenuBar.drops_down()
+    assert !Placement.Nothing.in_dock() && !Placement.Nothing.has_status_item()
+}
+
+test "a note drops down centred and stays on the screen" {
+    let screen = ScreenRect { x: 0.0, y: 0.0, w: 1440.0, h: 875.0 }
+    let middle = StatusFrame { item: ScreenRect { x: 700.0, y: 876.0, w: 24.0, h: 24.0 }, screen }
+    assert middle.drop_origin(300.0, 400.0) == (562.0, 472.0)
+    let edge = StatusFrame { item: ScreenRect { x: 1400.0, y: 876.0, w: 24.0, h: 24.0 }, screen }
+    assert edge.drop_origin(300.0, 400.0) == (1132.0, 472.0)
+    let left = StatusFrame { item: ScreenRect { x: 2.0, y: 876.0, w: 24.0, h: 24.0 }, screen }
+    assert left.drop_origin(300.0, 400.0) == (8.0, 472.0)
+}
+
+test "without a Mac every call says so" {
+    provide { Host.Off } {
+        assert match try Host.start() { .Err(.Unsupported) => true, _ => false }
+        assert Host.next_event() is .None
+    }
+}

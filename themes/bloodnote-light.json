@@ -1,0 +1,18 @@
+{
+  "name": "Bloodnote Light",
+  "appearance": "light",
+  "card": "#FBF4EF",
+  "text": "#2A1213",
+  "keyword": "#B00E23",
+  "caret": "#B00E23",
+  "result": "#A63A00",
+  "variable": "#7D3B3B",
+  "operator": "#8A3F36",
+  "link": "#A11A4B",
+  "dimmed": "#8A6A66",
+  "accent": "#B00E23",
+  "selection": "#F5C9C6",
+  "checkbox": "#B00E23",
+  "paper": "#EBDCD4",
+  "scrollbar": "#D3B3AC"
+}

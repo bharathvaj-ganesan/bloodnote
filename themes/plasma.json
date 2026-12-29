@@ -1,0 +1,18 @@
+{
+  "name": "Plasma",
+  "appearance": "light",
+  "card": "#FBE9A9",
+  "text": "#38260A",
+  "keyword": "#A8201A",
+  "caret": "#A8201A",
+  "result": "#0F6150",
+  "variable": "#6B5414",
+  "operator": "#97401A",
+  "link": "#5B3FA0",
+  "dimmed": "#8A7234",
+  "accent": "#A87400",
+  "selection": "#F2C84B",
+  "checkbox": "#7A4A00",
+  "paper": "#EFD98C",
+  "scrollbar": "#CDB052"
+}

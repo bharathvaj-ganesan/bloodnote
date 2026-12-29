@@ -1,0 +1,249 @@
+/// The first pass over a note: its keyword, and what each line is. Edits and the analysis both
+/// start from it.
+namespace bloodnote_engine
+
+/// The deepest an item is drawn; more white space than this changes nothing.
+priv const MAX_INDENT: u64 = 32
+
+@derive(Copy)
+priv struct Head {
+    priv mode: Mode
+    /// The keyword is `0..key_end`.
+    priv key_end: u64
+    /// Where the colon is, or `key_end` without one.
+    priv colon: u64
+    priv title_start: u64
+    priv title_end: u64
+}
+
+priv struct Layout {
+    priv head: Head
+    priv lines: Vec<Line>
+}
+
+priv fn plain_head() -> Head { Head { mode: .Plain, key_end: 0, colon: 0, title_start: 0, title_end: 0 } }
+
+/// The keyword of a note whose first line is `text[0..end]`.
+priv fn read_head(text: str, end: u64, o: Options) -> Head {
+    let b: [u8] = text
+    let best = plain_head()
+    if o.keywords_on {
+        for set in o.keywords {
+            if set.mode is .Timer | .Paste { continue }
+            for word in set.words {
+                let n = word.len()
+                if n <= best.key_end || !has_at(b, 0, end, word) { continue }
+                let after = skip_space(b, n, end)
+                if after == end {
+                    best = Head { mode: set.mode, key_end: n, colon: n, title_start: end, title_end: end }
+                } else if b[after] == ':' {
+                    let from = skip_space(b, after + 1, end)
+                    best = Head { mode: set.mode, key_end: n, colon: after, title_start: from, title_end: trim_end(b, from, end) }
+                }
+            }
+        }
+    }
+    if best.key_end > 0 { return best }
+    let line: view str = text[0..end]
+    if read_command(line, o) is .Some(c) {
+        let mode: Mode = match c { .Timer { .. } => .Timer, .Paste(_) => .Paste }
+        return Head { mode, key_end: command_word_end(line, o), ..plain_head() }
+    }
+    best
+}
+
+/// What a marker at the start of a line says.
+@derive(Copy)
+priv struct Mark {
+    priv kind: MarkerKind = .None
+    priv checked: bool = false
+    priv number: u64 = 0
+    /// Where the marker's text starts and the item's text begins.
+    priv from: u64 = 0
+    priv to: u64 = 0
+}
+
+/// Reads `[] `, `[x] `, `- [ ] `, `- ` or `12. ` after the line's white space.
+priv fn read_mark(b: [u8], start: u64, end: u64) -> Mark {
+    let from = skip_space(b, start, end)
+    let none = Mark { from, to: from }
+    if from == end { return none }
+    let at = from
+    let dash = has_at(b, at, end, "- ")
+    if dash { at += 2 }
+    if at < end && b[at] == '[' {
+        if has_at(b, at, end, "[] ") { return Mark { kind: .Checkbox, to: at + 3, ..none } }
+        if has_at(b, at, end, "[ ] ") { return Mark { kind: .Checkbox, to: at + 4, ..none } }
+        if has_at(b, at, end, "[x] ") || has_at(b, at, end, "[X] ") {
+            return Mark { kind: .Checkbox, checked: true, to: at + 4, ..none }
+        }
+    }
+    if dash { return Mark { kind: .Bullet, to: at, ..none } }
+    let n: u64 = 0
+    while at < end && at < from + 9 && is_digit(b[at]) {
+        n = n * 10 + (b[at] - '0').to_u64()
+        at += 1
+    }
+    if at > from && has_at(b, at, end, ". ") { return Mark { kind: .Number, number: n, to: at + 2, ..none } }
+    none
+}
+
+/// [[read_mark]], leaving out the kinds that are switched off.
+priv fn enabled_mark(b: [u8], start: u64, end: u64, o: Options) -> Mark {
+    let m = read_mark(b, start, end)
+    let on = match m.kind {
+        .None => true,
+        .Checkbox => o.checkboxes,
+        .Bullet => o.bullets,
+        .Number => o.numbers,
+    }
+    if on { m } else { Mark { from: m.from, to: m.from } }
+}
+
+priv fn indent_of(b: [u8], start: u64, end: u64) -> u64 {
+    let columns: u64 = 0
+    for i in start..end {
+        if b[i] == '\t' { columns += 4 } else if b[i] == ' ' { columns += 1 } else { break }
+    }
+    std.num.min((columns + 2) / 4, MAX_INDENT)
+}
+
+/// The level of a `# ` line, 0 when it isn't one.
+priv fn heading_level(b: [u8], start: u64, end: u64) -> u64 {
+    let n: u64 = 0
+    while start + n < end && b[start + n] == '#' { n += 1 }
+    if n >= 1 && n <= 3 && start + n < end && b[start + n] == ' ' { n } else { 0 }
+}
+
+/// Strips check triggers off the end of a list item. Gives where the item's text ends and how many
+/// triggers follow: an odd number means checked, so typing it again unchecks.
+priv fn read_trigger(b: [u8], from: u64, end: u64, trigger: str) -> (u64, u64) {
+    let t: [u8] = trigger
+    let n = t.len()
+    let e = trim_end(b, from, end)
+    let count: u64 = 0
+    while n > 0 && e >= from + n && has_at(b, e - n, e, trigger) {
+        let at = e - n
+        let before = trim_end(b, from, at)
+        if before == from { break }
+        // Without a space in front it may be the end of a path or a longer word.
+        if before == at && !has_at(b, at - std.num.min(n, at - from), at, trigger) {
+            if is_word(t[0]) { break }
+            let i = at
+            let path = false
+            while i > from && !is_space(b[i - 1]) {
+                i -= 1
+                if b[i] == '/' || b[i] == '.' || b[i] == ':' { path = true }
+            }
+            if path { break }
+        }
+        e = before
+        count += 1
+    }
+    if count == 0 { (end, 0) } else { (e, count) }
+}
+
+/// `3.`, then `c.` and `iii.` in nested lists, then digits again.
+priv fn number_label(n: u64, indent: u64) -> str {
+    let s = ""
+    if indent % 3 == 1 && n > 0 {
+        let letters: Vec<u8> = []
+        let rest = n
+        while rest > 0 {
+            letters.push('a' + ((rest - 1) % 26).to_u8())
+            rest = (rest - 1) / 26
+        }
+        letters.reverse()
+        for c in letters { s.push_byte(c & 127) }
+    } else if indent % 3 == 2 && n > 0 && n < 4000 {
+        let rest = n
+        for (value, text) in [
+            (1000u64, "m"), (900u64, "cm"), (500u64, "d"), (400u64, "cd"), (100u64, "c"), (90u64, "xc"), (50u64, "l"),
+            (40u64, "xl"), (10u64, "x"), (9u64, "ix"), (5u64, "v"), (4u64, "iv"), (1u64, "i"),
+        ] {
+            while rest >= value {
+                s.push(text)
+                rest -= value
+            }
+        }
+    } else {
+        s.push_u64(n)
+    }
+    s.push_byte('.')
+    s
+}
+
+priv fn layout(text: str, o: Options) -> Layout {
+    let b: [u8] = text
+    let n = b.len()
+    let first_end = std.bytes.find_byte(b, 0, n, '\n')
+    let head = read_head(text, first_end, o)
+    let in_list = head.mode is .List
+    let lines: Vec<Line> = Vec.with_capacity(64)
+    let counters: Vec<u64> = []
+    let fenced = false
+    let start: u64 = 0
+    while true {
+        let end = std.bytes.find_byte(b, start, n, '\n')
+        let from = skip_space(b, start, end)
+        let line = Line {
+            start, end, kind: .Text, marker: .None, checked: false, indent: 0, label: "",
+            marker_start: start, content_start: start, content_end: end,
+        }
+        if start == 0 && head.key_end > 0 {
+            line.kind = .Keyword
+        } else if head.mode is .Code {
+            line.kind = .Code
+        } else if has_at(b, from, end, "```") {
+            line.kind = .Fence
+            fenced = !fenced
+        } else if fenced {
+            line.kind = .Code
+        } else if has_at(b, from, end, "//") {
+            line.kind = .Comment
+        } else if heading_level(b, start, end) > 0 {
+            line.kind = .Heading(heading_level(b, start, end))
+        } else if in_list {
+            if from < end {
+                let (content_end, count) = read_trigger(b, from, end, o.check_trigger)
+                line.marker = o.list_style
+                line.checked = count % 2 == 1
+                line.indent = indent_of(b, start, end)
+                line.marker_start = from
+                line.content_start = from
+                line.content_end = content_end
+                if o.list_style is .Number {
+                    for _ in counters.len()..line.indent + 1 { counters.push(0) }
+                    counters.truncate(line.indent + 1)
+                    counters[line.indent] += 1
+                    line.label = number_label(counters[line.indent], line.indent)
+                }
+            }
+        } else {
+            let m = enabled_mark(b, start, end, o)
+            if !(m.kind is .None) {
+                line.marker = m.kind
+                line.checked = m.checked
+                line.indent = indent_of(b, start, end)
+                line.marker_start = m.from
+                line.content_start = m.to
+                if m.kind is .Number { line.label = number_label(m.number, line.indent) }
+            }
+        }
+        lines.push(move line)
+        if end == n { break }
+        start = end + 1
+    }
+    Layout { head, lines }
+}
+
+/// The index of the line `at` is on.
+priv fn line_at(lines: Vec<Line>, at: u64) -> u64 {
+    let lo: u64 = 0
+    let hi = lines.len()
+    while hi - lo > 1 {
+        let mid = (lo + hi) / 2
+        if lines[mid].start <= at { lo = mid } else { hi = mid }
+    }
+    lo
+}

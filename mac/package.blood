@@ -1,0 +1,21 @@
+/// `bloodnote_mac`: the macOS features that Blood's `ui`, `ui.app` and `ui.desktop` don't have.
+/// One Objective-C shim (`shim/bloodnote_mac.m`) behind the `Host` service; everything that can be
+/// pure (URL parsing, URL building, escaping, placement) is plain Blood and tested without a Mac app.
+Package {
+    name: "bloodnote_mac"
+    version: "0.1.0"
+    caps: []
+    ffi: Ffi {
+        symbols: ["bloodnote_mac_*"]
+        macos: Link {
+            c_sources: ["shim/bloodnote_mac.m"]
+            include_dirs: ["shim"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-O2", "-Wall", "-Wextra"]
+            frameworks: ["AppKit", "CoreText", "CoreServices", "ImageIO", "ServiceManagement", "UniformTypeIdentifiers", "Vision"]
+        }
+    }
+    batches: [
+        Batch { name: "bloodnote_mac", include: ["mac/*.blood"], exclude: ["mac/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["mac/*_tests.blood"] }
+    ]
+}

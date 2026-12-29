@@ -1,0 +1,125 @@
+namespace bloodnote_engine
+
+priv fn command(line: str) -> str {
+    match read_command(line, Options.default()) {
+        .None => "none",
+        .Some(.Paste(d)) => "paste ${std.text.fmt_quoted(d)}",
+        .Some(.Timer { command, title }) => {
+            let what = match command {
+                .Stopwatch => "stopwatch",
+                .Countdown(ms) => "countdown $ms",
+                .Until(s) => "until $s",
+                .Pomodoro { work_ms, rest_ms } => "pomodoro $work_ms $rest_ms",
+                .PauseOrResume => "pause",
+                .Restart => "restart",
+                .Stop => "stop",
+            }
+            if title.is_empty() { what } else { "$what: $title" }
+        },
+    }
+}
+
+test "timer commands" {
+    for (line, want) in [
+        ("timer", "stopwatch")
+        ("timer ", "stopwatch")
+        ("timer: Deep work", "stopwatch: Deep work")
+        ("timer 5", "countdown 300000")
+        ("timer 3.5", "countdown 210000")
+        ("timer 3:30", "countdown 210000")
+        ("timer 0:10", "countdown 10000")
+        ("timer 1:02:03", "countdown 3723000")
+        ("timer 9AM", "until 32400")
+        ("timer 9 am", "until 32400")
+        ("timer 12am", "until 0")
+        ("timer 12:30pm", "until 45000")
+        ("timer 21:15", "until 76500")
+        ("timer 10:15", "countdown 615000")
+        ("timer 5: Do laundry", "countdown 300000: Do laundry")
+        ("timer 5: Errands: bank, post office", "countdown 300000: Errands: bank, post office")
+        ("timer 3:30: Tea", "countdown 210000: Tea")
+        ("timer pomo", "pomodoro 1500000 300000")
+        ("timer 57 11", "pomodoro 3420000 660000")
+        ("timer 0.2 .1", "pomodoro 12000 6000")
+        ("timer 5 1: Write", "pomodoro 300000 60000: Write")
+        ("timer p", "pause")
+        ("timer r", "restart")
+        ("timer s", "stop")
+        ("timer 0", "stop")
+        ("timers", "none")
+        ("timer five", "none")
+        ("timer 5 1 2", "none")
+        ("timer 13am", "none")
+        ("timer 5:3", "none")
+        ("timer 5:75", "none")
+        ("timer 99999999999999999999", "none")
+        ("timer -5", "none")
+        ("timer .", "none")
+        ("timer 1..2", "none")
+        ("a timer", "none")
+        ("paste", "paste \"\\n\"")
+        ("paste(, )", "paste \", \"")
+        ("paste( | )", "paste \" | \"")
+        ("paste()", "paste \"\\n\"")
+        ("paste(\\n\\n)", "paste \"\\n\\n\"")
+        ("paste(", "none")
+        ("paste)", "none")
+        ("paste it", "none")
+        ("", "none")
+    ] {
+        std.test.assert_eq_str(line, command(line), want)
+    }
+    let o = Options.default()
+    o.keywords[6].words = ["clock", "timer"]
+    assert read_command("clock 5", o) == .Some(.Timer { command: .Countdown(300000), title: "" })
+}
+
+test "a stopwatch counts up, pauses and starts over" {
+    let .Some(t) = Timer.start(.Stopwatch, "Run", 1000, 0) else { fail NotFound {} }
+    assert t.view(1000).text == "00:00" && t.view(1000).scale == "10s" && t.view(1000).upwards
+    assert t.view(4500).text == "00:03" && t.view(4500).progress == 0.35
+    assert t.view(11000).scale == "1m"
+    t.pause_or_resume(6000)
+    assert t.view(60000).text == "00:05" && !t.view(60000).running
+    t.pause_or_resume(60000)
+    assert t.view(61000).text == "00:06"
+    assert t.view(60000 + 3_600_000).rows == ["1", "00", "05"]
+    t.restart(70000)
+    assert t.view(71000).text == "00:01" && t.advance(80000) == .None
+    // A clock that jumps back doesn't upset it.
+    assert t.view(0).text == "00:00"
+}
+
+test "a countdown ends once" {
+    let .Some(t) = Timer.start(.Countdown(120_000), "", 0, 0) else { fail NotFound {} }
+    let v = t.view(0)
+    assert v.text == "02:00" && v.rows == ["02", "00"] && v.progress == 0.0
+    assert t.view(1000).text == "01:59" && t.view(1001).text == "01:59" && t.view(30_000).progress == 0.25
+    assert t.advance(119_999) == .None && t.view(119_999).text == "00:01"
+    assert t.advance(120_000) == .Some(.Finished) && t.advance(130_000) == .None
+    assert t.view(500_000).text == "00:00" && t.view(500_000).finished && t.view(500_000).progress == 1.0
+    t.pause_or_resume(500_000)
+    assert !t.running
+    t.restart(500_000)
+    assert t.running && t.view(500_000).text == "02:00"
+}
+
+test "a countdown to a time of day waits until it, today or tomorrow" {
+    let .Some(t) = Timer.start(.Until(9 * 3600), "", 0, 8 * 3600) else { fail NotFound {} }
+    assert t.view(0).text == "1:00:00"
+    // Paused for ten minutes, it still ends at nine.
+    t.pause_or_resume(60_000)
+    t.pause_or_resume(660_000)
+    assert t.view(660_000).text == "49:00" && t.advance(3_600_000) == .Some(.Finished)
+    let .Some(tomorrow) = Timer.start(.Until(9 * 3600), "", 0, 10 * 3600) else { fail NotFound {} }
+    assert tomorrow.view(0).text == "23:00:00"
+}
+
+test "a pomodoro goes round between work and rest" {
+    let .Some(t) = Timer.start(.Pomodoro { work_ms: 1_500_000, rest_ms: 300_000 }, "", 0, 0) else { fail NotFound {} }
+    assert t.view(0).text == "25:00" && t.view(0).phase is .Work && t.view(0).rounds == 0
+    assert t.advance(1_499_000) == .None && t.advance(1_500_000) == .Some(.WorkEnded)
+    assert t.view(1_500_000).text == "05:00" && t.view(1_500_000).phase is .Rest && t.view(1_500_000).rounds == 1
+    assert t.advance(1_800_000) == .Some(.RestEnded) && t.view(1_800_000).phase is .Work && t.view(1_800_000).rounds == 1
+    assert Timer.start(.Stop, "", 0, 0) == .None
+}

@@ -1,0 +1,213 @@
+namespace bloodnote_engine
+
+priv fn plain(text: str) -> Analysis { analyze(text, NO_CARET, test_options()) }
+
+/// The spans as `Role:text`, joined with `|`.
+priv fn spans_of(text: str) -> str {
+    let parts: Vec<str> = []
+    for s in plain(text).spans { parts.push("${s.role}:${text[s.start..s.end]}".replace("Role.", "")) }
+    std.text.join(parts, "|")
+}
+
+/// Each line's marker as the app would draw it, then its visible text.
+priv fn drawn(text: str) -> str { drawn_with(text, test_options()) }
+
+priv fn drawn_with(text: str, o: Options) -> str {
+    let rows: Vec<str> = []
+    for l in analyze(text, NO_CARET, o).lines {
+        let row = ""
+        for _ in 0..l.indent { row.push(">") }
+        row.push(match l.marker {
+            .None => "",
+            .Checkbox => if l.checked { "☑ " } else { "☐ " },
+            .Bullet => if l.checked { "✓ " } else { "• " },
+            .Number => "${l.label} ",
+        })
+        row.push(text[l.content_start..l.content_end])
+        rows.push(row)
+    }
+    std.text.join(rows, "\n")
+}
+
+test "keywords on the first line, with and without a title" {
+    let a = plain("list: Today's Tasks\nmilk")
+    assert a.mode is .List && a.keyword == "list" && a.title == "Today's Tasks"
+    assert plain("math").mode is .Math && plain("math ").mode is .Math && plain("math :x").title == "x"
+    assert plain("sum\n").mode is .Sum && plain("avg").mode is .Avg && plain("count").mode is .Count
+    assert plain("code: py").mode is .Code && plain("code: py").title == "py"
+    for text in ["", "maths", "list of things", "\nmath", " math", "Math", "mathematics: x"] {
+        assert plain(text).mode is .Plain
+    }
+    assert spans_of("list: Trip") == "Keyword:list|Title:Trip"
+}
+
+test "keywords can be changed, doubled and switched off" {
+    let o = test_options()
+    o.keywords[0].words = ["todo", "items", "to do"]
+    assert analyze("todo: Today's Tasks\nmilk", NO_CARET, o).mode is .List
+    assert analyze("items\nmilk", NO_CARET, o).lines[1].marker is .Checkbox
+    assert analyze("to do\nmilk", NO_CARET, o).keyword == "to do"
+    assert analyze("list\nmilk", NO_CARET, o).mode is .Plain
+    o.keywords_on = false
+    assert analyze("todo\nmilk", NO_CARET, o).mode is .Plain
+    // Timers and AutoPaste aren't keywords.
+    assert analyze("timer 5", NO_CARET, o).mode is .Timer
+}
+
+test "a list note" {
+    assert drawn("list\nEvery line\n\n  \nmilk /x\n// note\n## Later\n\teggs\n[x] literal") ==
+        "list\n☐ Every line\n\n  \n☑ milk\n// note\n## Later\n>☐ eggs\n☐ [x] literal"
+    assert spans_of("list\nto check it off /x") == "Keyword:list|Dimmed:to check it off|Strike:to check it off|Dimmed: /x"
+    // Typing the trigger again unchecks, and it isn't the end of a path.
+    assert drawn("list\nmilk /x /x\nmilk /x/x/x\nsee a/b/x\nhttps://a.com/x\nmilk/x\n/x") ==
+        "list\n☐ milk\n☑ milk\n☐ see a/b/x\n☐ https://a.com/x\n☑ milk\n☐ /x"
+    // No calculations in lists.
+    assert plain("list\n5 + 3 =").virtuals.is_empty()
+}
+
+test "the list note's own settings" {
+    let o = test_options()
+    o.check_trigger = "done"
+    assert drawn_with("list\nmilk done\nundone", o) == "list\n☑ milk\n☐ undone"
+    o.list_style = .Bullet
+    assert drawn_with("list\nmilk done\neggs", o) == "list\n✓ milk\n• eggs"
+    o.list_style = .Number
+    assert drawn_with("list\nmilk\n\teggs\n\tham\n\noats\n\trye", o) == "list\n1. milk\n>a. eggs\n>b. ham\n\n2. oats\n>a. rye"
+    o.check_trigger = ""
+    assert drawn_with("list\nmilk done", o) == "list\n1. milk done"
+}
+
+test "markers in any note" {
+    assert drawn("Meeting notes\n[] send the recap\n[x] book the room\n- ask about budget\n1. first\n- [ ] a\n- [x] b\n[ ] c\n[X] d") ==
+        "Meeting notes\n☐ send the recap\n☑ book the room\n• ask about budget\n1. first\n☐ a\n☑ b\n☐ c\n☑ d"
+    assert drawn("4. four\n\t2. b\n\t\t3. iii\n    - x\n  - y") == "4. four\n>b. b\n>>iii. iii\n>• x\n>• y"
+    assert drawn("[]no\n-no\n1.no\n1.5 cups\n[y] no\n2026-01-01") == "[]no\n-no\n1.no\n1.5 cups\n[y] no\n2026-01-01"
+    // Not in code, neither in a code note nor in a fenced block.
+    assert drawn("code\n- a") == "code\n- a"
+    assert drawn("```\n- a\n```\n- b") == "```\n- a\n```\n• b"
+    let o = test_options()
+    o.bullets = false
+    assert drawn_with("- a\n[] b\n1. c", o) == "- a\n☐ b\n1. c"
+    o.checkboxes = false
+    o.numbers = false
+    assert drawn_with("- a\n[] b\n1. c", o) == "- a\n[] b\n1. c"
+}
+
+test "labels of nested numbers" {
+    assert number_label(1, 0) == "1." && number_label(27, 1) == "aa." && number_label(26, 1) == "z."
+    assert number_label(4, 2) == "iv." && number_label(1994, 2) == "mcmxciv." && number_label(3, 3) == "3."
+    assert number_label(0, 1) == "0." && number_label(0, 2) == "0."
+}
+
+priv fn end_texts(text: str) -> str {
+    let parts: Vec<str> = []
+    for v in plain(text).virtuals { if v.place is .End { parts.push(v.text.clone()) } }
+    std.text.join(parts, ", ")
+}
+
+test "sum and avg" {
+    let still = "sum\n\nThis will add all of the numbers in the text.\n\n$$2 for apples, $$25 for bus tickets, $$6 for coffee and $$4.25 for a bagel.\n"
+    assert end_texts(still) == "Total: 37.25"
+    let a = plain(still)
+    assert a.virtuals[0].at == still.len() && a.virtuals[0].copy == "37.25"
+    assert end_texts("sum\n3 coffees * 4.50 =\nbagel 4.25") == "Total: 17.75"
+    assert end_texts("sum\nBudget = 500 for food") == "Total: 500.00"
+    assert end_texts("sum\n// 5\n1,200\nO2 and B12, 5cm, 3rd, -4 -$$2 10-20\nhttps://a.com/99") == "Total: 1,232.00"
+    assert end_texts("sum: Trip 2026\nguests: 5\nguests * 10 =") == "Total: 55.00"
+    assert end_texts("sum\n1. eggs 5\n- ham 6") == "Total: 11.00"
+    assert end_texts("sum") == "Total: 0.00"
+    assert end_texts("avg\n10 and 20\n// 1000\n30") == "Average: 20.00"
+    assert end_texts("avg\nnothing") == ""
+    assert spans_of("sum\nbagel $$4.25") == "Keyword:sum|Result:4.25"
+}
+
+test "count" {
+    assert end_texts("count\nOne two  three\n\n// not me\nお茶 🇯🇵 !") == "Items: 2, Lines: 3, Words: 5, Characters: 20"
+    let prose = "count\nThe cat sat on the mat. The dog ran to the red barn."
+    assert end_texts(prose).contains("Words: 13, ") && end_texts(prose).contains("Reading ease: 1") && end_texts(prose).contains("Grade level: 0.0")
+}
+
+test "math colours the names and the colon, and only names that have a value" {
+    assert spans_of("math\nguests: 5\nguests * 2") == "Keyword:math|Variable:guests|Operator::|Variable:guests"
+    // As in the video: not yet a value while `rob` isn't a name.
+    assert spans_of("math\nmy friends: 52\nattendees: my friends + rob") ==
+        "Keyword:math|Variable:my friends|Operator::|Variable:my friends"
+    let a = plain("math\n5 + 3 =\n5 + 3 = ")
+    assert a.virtuals[0].text == " 8.00" && a.virtuals[1].text == "8.00" && a.virtuals[0].copy == "8.00"
+    assert a.virtuals[0].line == 1 && a.virtuals[0].at == 12 && a.virtuals[0].place is .AfterLine
+}
+
+test "simple Markdown" {
+    assert spans_of("a **b** c") == "Dimmed:**|Bold:b|Dimmed:**"
+    assert spans_of("*i* ~~s~~ __u__") == "Dimmed:*|Italic:i|Dimmed:*|Dimmed:~~|Strike:s|Dimmed:~~|Dimmed:__|Underline:u|Dimmed:__"
+    assert spans_of("***x***") == "Dimmed:**|Dimmed:*|Italic:x|Dimmed:*|Dimmed:**".replace("|Dimmed:*|Italic", "|Bold:*x*|Dimmed:*|Italic")
+    assert spans_of("**a *b***") == "Dimmed:**|Bold:a *b*|Dimmed:*|Italic:b|Dimmed:*|Dimmed:**"
+    assert spans_of("これは**太字**です") == "Dimmed:**|Bold:太字|Dimmed:**"
+    for text in ["2*3*4", "a ** b", "**open", "snake__case__x", "****", "* a * b", "~~", "~one~", "_one_"] { assert spans_of(text) == "" }
+    assert spans_of("`**x**` y") == "Dimmed:`|Dimmed:`"
+    assert spans_of("## Two\n#no\n#### four\n// off **b**") == "Heading:## Two|Dimmed:##|Comment:// off **b**"
+    assert plain("# a\n### c").lines[1].kind == .Heading(3)
+}
+
+test "code is coloured lightly, by the title's language" {
+    let spans = spans_of("code: py\nreturn \"x\"  # done")
+    assert spans == "Keyword:code|Title:py|Keyword:return|Result:\"x\"|Comment:# done"
+    assert plain("code\nhttps://a.com/123456789").links.is_empty()
+    assert spans_of("```py\nreturn 1\n```\nreturn") == "Dimmed:```py|Keyword:return|Result:1|Dimmed:```"
+}
+
+priv fn links_of(text: str) -> str {
+    let parts: Vec<str> = []
+    for l in plain(text).links { parts.push("${l.url} ${l.display}".trim()) }
+    std.text.join(parts, "|")
+}
+
+test "links are found and shortened as in the video" {
+    assert links_of("(https://docs.google.com/presentation/d/1aoweifn2o1yu12HafwuFeYFUND9x95TOofmyZaowf13)") ==
+        "https://docs.google.com/presentation/d/1aoweifn2o1yu12HafwuFeYFUND9x95TOofmyZaowf13 +docs.google.com/...aowf13+"
+    assert links_of("see www.a.org/x, b.com. me@x.io") == "https://www.a.org/x|https://b.com|mailto:me@x.io"
+    assert links_of("https://a.com/x_(y)! 詳細はhttps://b.jp/z。") == "https://a.com/x_(y)|https://b.jp/z"
+    assert links_of("https://teams.microsoft.com/l/meetup/19:abc@thread.v2/0?a=b,c+d#e") ==
+        "https://teams.microsoft.com/l/meetup/19:abc@thread.v2/0?a=b,c+d#e +teams.microsoft.com/...,c+d#e+"
+    for text in ["1.5", "e.g. this", "file.txt", "a.b", "://", "http://", "x@y", "...", "@.com", "3.com:"] {
+        std.test.assert_eq_str(text, links_of(text), if text == "3.com:" { "https://3.com" } else { "" })
+    }
+    // The same address again gets a number.
+    assert links_of("https://a.com/abcdefghijkl https://a.com/abcdefghijkl") ==
+        "https://a.com/abcdefghijkl +a.com/...ghijkl+|https://a.com/abcdefghijkl +a.com/...ghijkl+[2]"
+}
+
+test "a link stays whole under the caret, when expanded and when shortening is off" {
+    let text = "go https://a.com/abcdefghijkl now"
+    let o = test_options()
+    assert analyze(text, 2, o).links[0].display == "+a.com/...ghijkl+"
+    assert analyze(text, 3, o).links[0].display == "" && analyze(text, 29, o).links[0].display == ""
+    assert analyze(text, 30, o).links[0].display != ""
+    assert link_at(analyze(text, 10, o).links, 10) == .Some(0) && link_at(analyze(text, 1, o).links, 1) == .None
+    o.expanded_links = ["https://a.com/abcdefghijkl"]
+    assert analyze(text, NO_CARET, o).links[0].display == ""
+    o.expanded_links = []
+    o.shorten_links = false
+    assert analyze(text, NO_CARET, o).links[0].display == ""
+    o.detect_links = false
+    assert analyze(text, NO_CARET, o).links.is_empty()
+}
+
+test "paste and timer notes are coloured and explain themselves" {
+    let a = plain("paste(, )")
+    assert a.mode is .Paste && a.keyword == "paste" && !a.hint.is_empty()
+    assert plain("timer").mode is .Timer && !plain("timer").hint.is_empty()
+    assert plain("timer is broken").mode is .Plain && plain("math").hint == ""
+    assert spans_of("Start one anywhere\n\ntimer 5: Tea") == "Keyword:timer 5: Tea"
+    assert spans_of("Start one anywhere\n\ntimer of doom") == ""
+}
+
+test "runs don't overlap and carry every style" {
+    let text = "# **a *b***"
+    let r = runs(plain(text).spans)
+    assert r.len() == 8
+    assert r[0].heading && r[0].color == .Some(.Dimmed)
+    let inner = r[5]
+    assert text[inner.start..inner.end] == "b" && inner.bold && inner.italic && inner.heading && inner.color == .None
+    assert runs([]).is_empty()
+}

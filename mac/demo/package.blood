@@ -1,0 +1,18 @@
+/// `bloodnote_mac_demo`: tries each bridge on a real Mac. Run it with `run.sh`.
+Package {
+    name: "bloodnote_mac_demo"
+    entry: "bloodnote_mac_demo.main"
+    deps: [
+        Dep { name: "bloodnote_mac", allow_ffi: true }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+    ffi: Ffi {
+        symbols: ["bloodnote_demo_*"]
+        macos: Link {
+            c_sources: ["helper.m"]
+            c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
+            frameworks: ["AppKit", "UniformTypeIdentifiers", "Quartz"]
+        }
+    }
+    batches: [Batch { name: "bloodnote_mac_demo", marks: [.Leaf], include: ["mac/demo/*.blood"] }]
+}
