@@ -1,0 +1,797 @@
+/// Calculations inside ordinary words. A line is cut into tokens, words and symbols that mean
+/// nothing are dropped, and what's left is worked out with two stacks, so any line ends in time
+/// proportional to its length and nothing recurses.
+namespace bloodnote_engine
+
+@derive(Copy, Eq, Show)
+priv enum TokenKind {
+    Number
+    Plus
+    Minus
+    /// Also `x` between two values, once [[tidy]] has seen both.
+    Times
+    MaybeTimes
+    Divide
+    Power
+    /// `50% of 200`.
+    Of
+    Percent
+    /// `!`, or `!!` with `value` 2.
+    Factorial
+    Open
+    Close
+    Comma
+    SquareRoot
+    CubeRoot
+    /// A function's name with its opening bracket; `value` is its place in FUNCTIONS.
+    Function
+}
+
+@derive(Copy)
+priv struct Token {
+    priv kind: TokenKind
+    priv value: f64 = 0.0
+    priv percent: bool = false
+    priv start: u64
+    priv end: u64
+    /// A dropped word stood right after it.
+    priv word_after: bool = false
+}
+
+/// A value on the way through a calculation. `percent` remembers `15%`, which adds a share.
+@derive(Copy)
+priv struct Value {
+    priv x: f64
+    priv percent: bool = false
+}
+
+priv const FUNCTIONS: [str; 10] = ["sqrt", "cbrt", "log", "log2", "ceil", "floor", "round", "sign", "gcd", "lcm"]
+
+/// What earlier lines leave for later ones.
+priv struct Memory {
+    /// A hash of a name's words so far to 0, or to the variable's place + 1 for a whole name.
+    priv names: Map<u64, u64>
+    priv variables: Vec<Variable>
+    priv values: Vec<Value>
+    priv answer: Option<Value>
+    /// The sum of the answers above, totals left out.
+    priv total: f64
+    /// Filled when a line first converts.
+    priv units: Map<str, u64>
+}
+
+priv fn new_memory() -> Memory {
+    Memory { names: Map.new(), variables: [], values: [], answer: .None, total: 0.0, units: Map.new() }
+}
+
+/// Longer names aren't taken for variables.
+priv const MAX_NAME_PARTS: u64 = 16
+
+/// The length of an operator that isn't ASCII, and what it is; 0 for any other character.
+priv fn wide_operator(b: [u8], at: u64, to: u64) -> (u64, TokenKind) {
+    let c = b[at]
+    if c == 0xC3 && at + 1 < to {
+        if b[at + 1] == 0xB7 { return (2, .Divide) }
+        if b[at + 1] == 0x97 { return (2, .MaybeTimes) }
+    }
+    if c == 0xE2 && at + 2 < to {
+        if b[at + 1] == 0x88 {
+            if b[at + 2] == 0x9A { return (3, .SquareRoot) }
+            if b[at + 2] == 0x9B { return (3, .CubeRoot) }
+            if b[at + 2] == 0x92 { return (3, .Minus) }
+        }
+        // An en dash, which a Mac's smart dashes make of two hyphens.
+        if b[at + 1] == 0x80 && b[at + 2] == 0x93 { return (3, .Minus) }
+    }
+    (0, .Number)
+}
+
+/// The end of the word at `at`: letters, digits, and characters outside ASCII that aren't operators.
+priv fn word_end(b: [u8], at: u64, to: u64) -> u64 {
+    let i = at
+    while i < to {
+        if b[i] >= 128 {
+            if wide_operator(b, i, to).0 > 0 { break }
+            i += 1
+            while i < to && is_continuation(b[i]) { i += 1 }
+        } else if is_word(b[i]) || b[i] == '\'' {
+            i += 1
+        } else {
+            break
+        }
+    }
+    i
+}
+
+/// Hashes the next part of a name, a word or one other character, onto `h`. Gives the new hash and
+/// where the part ends; case doesn't matter, nor how many spaces come before it.
+priv fn hash_part(b: [u8], at: u64, to: u64, h: u64, first: bool) -> (u64, u64) {
+    let from = skip_space(b, at, to)
+    let end = word_end(b, from, to)
+    if end == from {
+        end = from + 1
+        while end < to && is_continuation(b[end]) { end += 1 }
+    }
+    let k = h
+    if from > at && !first { k = (k ^ 1).wrapping_mul(1099511628211) }
+    for i in from..end { k = (k ^ std.text.ascii_lower(b[i]).to_u64()).wrapping_mul(1099511628211) }
+    ((k ^ 2).wrapping_mul(1099511628211), end)
+}
+
+priv const HASH_START: u64 = 14695981039346656037
+
+/// The longest variable name at `at`: its place and where it ends.
+priv fn Memory.find(m: Memory, b: [u8], at: u64, to: u64) -> Option<(u64, u64)> {
+    if m.variables.is_empty() { return .None }
+    let best: Option<(u64, u64)> = .None
+    let h = HASH_START
+    let i = at
+    for part in 0..MAX_NAME_PARTS {
+        if skip_space(b, i, to) == to { break }
+        let (next, end) = hash_part(b, i, to, h, part == 0)
+        h = next
+        i = end
+        let .Some(found) = m.names.lookup(h) else { break }
+        if found > 0 { best = .Some((found - 1, end)) }
+    }
+    best
+}
+
+/// Sets the variable `b[from..to]`. Its name must have few enough parts; see [[name_end]].
+priv fn Memory.set(mut m: Memory, text: str, from: u64, to: u64, value: Value, line: u64) {
+    let b: [u8] = text
+    let h = HASH_START
+    let i = from
+    let first = true
+    while i < to {
+        let (next, end) = hash_part(b, i, to, h, first)
+        h = next
+        i = end
+        first = false
+        if i >= to { break }
+        if !m.names.contains(h) { m.names.insert(h, 0) }
+    }
+    let place = m.names.lookup(h) ?? 0
+    if place > 0 {
+        m.values[place - 1] = value
+        m.variables[place - 1].value = value.x
+        m.variables[place - 1].line = line
+    } else {
+        m.variables.push(Variable { name: text[from..to].clone(), value: value.x, line })
+        m.values.push(value)
+        m.names.insert(h, m.variables.len())
+    }
+}
+
+/// Where a variable's name ends if the line defines one: before the first colon that isn't part of
+/// a time or an address.
+priv fn name_end(b: [u8], from: u64, to: u64) -> Option<(u64, u64)> {
+    let i = from
+    while i < to && b[i] != ':' {
+        if b[i] == '=' { return .None }
+        i += 1
+    }
+    if i == to || i == from { return .None }
+    if i + 1 < to && (b[i + 1] == '/' || (is_digit(b[i + 1]) && is_digit(b[i - 1]))) { return .None }
+    let end = trim_end(b, from, i)
+    let named = false
+    let parts: u64 = 0
+    let at = from
+    while at < end {
+        parts += 1
+        if parts > MAX_NAME_PARTS { return .None }
+        let start = skip_space(b, at, end)
+        if is_letter(b[start]) || b[start] >= 128 { named = true }
+        at = hash_part(b, at, end, 0, false).1
+    }
+    if named { .Some((end, i)) } else { .None }
+}
+
+/// Whether a value may start at `at`: what tells `3 x 4` from `3 x-rays`.
+priv fn value_follows(b: [u8], at: u64, to: u64, m: Memory, o: Options) -> bool {
+    let i = skip_space(b, at, to)
+    if i == to { return false }
+    if is_digit(b[i]) || b[i] == '(' || b[i] == '-' || b[i] == '.' || symbol_at(b, i, to, o) > 0 { return true }
+    let (_, wide) = wide_operator(b, i, to)
+    wide is .SquareRoot | .CubeRoot || m.find(b, i, to).is_some()
+}
+
+priv fn is_value_end(tokens: Vec<Token>) -> bool {
+    tokens.len() > 0 && tokens[tokens.len() - 1].kind is .Number | .Percent | .Factorial | .Close
+}
+
+priv fn ends_in_percent(tokens: Vec<Token>) -> bool {
+    let t = tokens[tokens.len() - 1]
+    t.kind is .Percent || (t.kind is .Number && t.percent)
+}
+
+/// Cuts `b[from..to]` into tokens. Variables found are added to `spans` when `mark` is set.
+priv fn tokenize(b: [u8], from: u64, to: u64, m: Memory, o: Options, mark: bool, mut spans: Vec<Span>) -> Vec<Token> {
+    let tokens: Vec<Token> = []
+    // One entry for each open bracket: whether it belongs to a function.
+    let brackets: Vec<bool> = []
+    let i = from
+    while i < to {
+        let c = b[i]
+        let at = i
+        if is_space(c) {
+            i += 1
+            continue
+        }
+        let after_value = is_value_end(tokens)
+        let in_function = brackets.len() > 0 && brackets[brackets.len() - 1]
+        let (wide, wide_kind) = wide_operator(b, i, to)
+        if wide > 0 {
+            i += wide
+            tokens.push(Token { kind: wide_kind, start: at, end: i })
+            continue
+        }
+        if (c == 'x' || c == 'X') && after_value && (i + 1 == to || !is_letter(b[i + 1])) && value_follows(b, i + 1, to, m, o) {
+            i += 1
+            tokens.push(Token { kind: .MaybeTimes, start: at, end: i })
+            continue
+        }
+        if m.find(b, i, to) is .Some((place, end)) {
+            let v = m.values[place]
+            tokens.push(Token { kind: .Number, value: v.x, percent: v.percent, start: at, end })
+            if mark { spans.push(Span { start: at, end, role: .Variable }) }
+            i = end
+            continue
+        }
+        if is_digit(c) || ((c == '.' || (o.decimal_comma && c == ',')) && i + 1 < to && is_digit(b[i + 1])) {
+            let (end, value) = read_number(b, i, to, o.decimal_comma, !in_function)
+            if end > i {
+                tokens.push(Token { kind: .Number, value, start: at, end })
+                i = end
+                continue
+            }
+        }
+        let symbol = symbol_at(b, i, to, o)
+        if symbol > 0 {
+            i += symbol
+            continue
+        }
+        if is_word(c) {
+            let end = word_end(b, i, to)
+            if end < to && b[end] == '(' && function_named(b, i, end) is .Some(f) {
+                tokens.push(Token { kind: .Function, value: f.to_f64(), start: at, end: end + 1 })
+                brackets.push(true)
+                i = end + 1
+                continue
+            }
+            if same_word(b, i, end, o.answer_word) && !o.answer_word.is_empty() {
+                match m.answer {
+                    .Some(v) => {
+                        tokens.push(Token { kind: .Number, value: v.x, percent: v.percent, start: at, end })
+                        if mark { spans.push(Span { start: at, end, role: .Variable }) }
+                    },
+                    // With nothing to refer to there is no answer: a comma out here never makes one.
+                    .None => tokens.push(Token { kind: .Comma, start: at, end }),
+                }
+                i = end
+                continue
+            }
+            if same_word(b, i, end, "x") && after_value {
+                // `12 x boxes of 8`: a times sign if a value comes next, see `tidy`.
+                tokens.push(Token { kind: .MaybeTimes, start: at, end, word_after: true })
+                i = end
+                continue
+            }
+            if same_word(b, i, end, "of") && after_value && ends_in_percent(tokens) {
+                tokens.push(Token { kind: .Of, start: at, end })
+                i = end
+                continue
+            }
+            // `w/Serenity`, `anti-grav`, `covid-19`: a sign inside a word is part of it.
+            while end + 1 < to {
+                let sign = b[end]
+                let joins = sign == '/' || sign == '-' || sign == '.' || sign == '_' || sign == '&'
+                if !joins { break }
+                let next = b[end + 1]
+                if !(is_letter(next) || (is_digit(next) && sign == '-' && !after_value)) { break }
+                if (sign == '/' || sign == '-') && m.find(b, end + 1, to).is_some() { break }
+                end = word_end(b, end + 1, to)
+            }
+            if tokens.len() > 0 { tokens[tokens.len() - 1].word_after = true }
+            i = std.num.max(end, i + 1)
+            continue
+        }
+        i += 1
+        let kind: Option<TokenKind> = match c {
+            '+' => .Some(.Plus),
+            '-' => .Some(.Minus),
+            '^' => .Some(.Power),
+            '*' => {
+                if i < to && b[i] == '*' {
+                    i += 1
+                    .Some(.Power)
+                } else {
+                    .Some(.Times)
+                }
+            },
+            // `$5/person`: a slash right before a word that isn't a value divides nothing.
+            '/' => if i < to && is_letter(b[i]) && m.find(b, i, to).is_none()
+                && function_at(b, i, to).is_none() { .None } else { .Some(.Divide) },
+            '%' => if after_value { .Some(.Percent) } else { .None },
+            '!' => {
+                if after_value && tokens[tokens.len() - 1].end == at {
+                    .Some(.Factorial)
+                } else {
+                    .None
+                }
+            },
+            ',' | ';' => if in_function { .Some(.Comma) } else { .None },
+            '(' => {
+                // `2(3 + 4)`, but `45 (for two)` is a remark.
+                if after_value && tokens[tokens.len() - 1].end == at {
+                    tokens.push(Token { kind: .Times, start: at, end: at })
+                }
+                brackets.push(false)
+                .Some(.Open)
+            },
+            ')' => {
+                if brackets.is_empty() {
+                    .None
+                } else {
+                    brackets.truncate(brackets.len() - 1)
+                    let last = tokens.len() - 1
+                    if tokens[last].kind is .Open {
+                        // Only words were in it.
+                        tokens.truncate(last)
+                        if last > 0 && tokens[last - 1].start == tokens[last - 1].end { tokens.truncate(last - 1) }
+                        .None
+                    } else {
+                        .Some(.Close)
+                    }
+                }
+            },
+            _ => .None,
+        }
+        if kind is .Some(k) {
+            let token = Token { kind: k, start: at, end: i }
+            if k is .Factorial {
+                token.value = 1.0
+                if i < to && b[i] == '!' {
+                    token.value = 2.0
+                    i += 1
+                    token.end = i
+                }
+            }
+            tokens.push(token)
+        }
+    }
+    tidy(tokens)
+}
+
+priv fn function_named(b: [u8], from: u64, to: u64) -> Option<u64> {
+    for i in 0..FUNCTIONS.len() {
+        if same_word(b, from, to, FUNCTIONS[i]) { return .Some(i) }
+    }
+    .None
+}
+
+priv fn function_at(b: [u8], at: u64, to: u64) -> Option<u64> {
+    let end = word_end(b, at, to)
+    if end < to && b[end] == '(' { function_named(b, at, end) } else { .None }
+}
+
+/// Drops a sign that only words follow before the next sign (`$5 / head * 3`), and settles which
+/// `x` is a times sign.
+priv fn tidy(tokens: Vec<Token>) -> Vec<Token> {
+    let kept: Vec<Token> = Vec.with_capacity(tokens.len())
+    for i in 0..tokens.len() {
+        let t = tokens[i]
+        let last = i + 1 == tokens.len()
+        let value_next = !last && tokens[i + 1].kind is .Number | .Open | .Function | .SquareRoot | .CubeRoot
+        if t.kind is .MaybeTimes {
+            if value_next || (!last && tokens[i + 1].kind is .Minus) { kept.push(Token { kind: .Times, ..t }) }
+        } else if t.kind is .Plus | .Minus | .Times | .Divide | .Power && t.word_after && !last && !value_next
+            && !(tokens[i + 1].kind is .Close | .Comma) {
+            continue
+        } else {
+            kept.push(t)
+        }
+    }
+    kept
+}
+
+/// An operator waiting on the stack.
+@derive(Copy)
+priv struct Waiting {
+    priv kind: TokenKind
+    priv function: u64 = 0
+    /// Arguments of a function read so far.
+    priv count: u64 = 0
+    /// A sign in front of a value rather than between two.
+    priv prefix: bool = false
+}
+
+priv fn Waiting.strength(w: Waiting) -> u64 {
+    match w.kind {
+        .Open | .Function => 0,
+        .Plus => 1,
+        .Minus => if w.prefix { 3 } else { 1 },
+        .Times | .Divide | .Of => 2,
+        .Power => 4,
+        _ => 5,
+    }
+}
+
+/// Takes the top operator's values off the stack and puts its result on. False when they're missing.
+priv fn apply(w: Waiting, mut values: Vec<Value>) -> bool {
+    let n = values.len()
+    if w.prefix {
+        if n < 1 { return false }
+        let v = values[n - 1]
+        values[n - 1] = match w.kind {
+            .SquareRoot => Value { x: v.x.sqrt() },
+            .CubeRoot => Value { x: v.x.cbrt() },
+            _ => Value { x: -v.x, percent: v.percent },
+        }
+        return true
+    }
+    if n < 2 { return false }
+    let a = values[n - 2]
+    let c = values[n - 1]
+    values.truncate(n - 1)
+    values[n - 2] = match w.kind {
+        // `100 + 15%` adds a share of the 100.
+        .Plus => if c.percent && !a.percent { Value { x: a.x * (1.0 + c.x) } } else { Value { x: a.x + c.x, percent: a.percent && c.percent } },
+        .Minus => if c.percent && !a.percent { Value { x: a.x * (1.0 - c.x) } } else { Value { x: a.x - c.x, percent: a.percent && c.percent } },
+        .Divide => Value { x: a.x / c.x },
+        .Power => Value { x: a.x.pow(c.x) },
+        _ => Value { x: a.x * c.x },
+    }
+    true
+}
+
+/// `n!`, or `n!!` with `step` 2.
+priv fn factorial(n: f64, step: f64) -> f64 {
+    if n < 0.0 || n != n.floor() { return std.f64.NAN }
+    // 171! and 301!! are past the largest f64.
+    if n > 301.0 { return std.f64.INFINITY }
+    let r: f64 = 1.0
+    let i = n
+    while i > 1.0 {
+        r *= i
+        i -= step
+    }
+    r
+}
+
+priv fn call(function: u64, args: [Value]) -> f64 {
+    let x = args[0].x
+    if function == 6 && args.len() == 2 {
+        let scale = (10.0f64).pow(args[1].x.trunc())
+        return (x * scale).round() / scale
+    }
+    if function >= 8 {
+        // Whole numbers an f64 holds exactly.
+        let r = x
+        for i in 0..args.len() {
+            let y = args[i].x
+            if y != y.floor() || y.abs() > 9007199254740992.0 { return std.f64.NAN }
+            if i > 0 {
+                let g = gcd(r, y)
+                r = if function == 8 { g } else if g == 0.0 { 0.0 } else { (r / g * y).abs() }
+                if r > 9007199254740992.0 { return std.f64.NAN }
+            }
+        }
+        return r.abs()
+    }
+    if args.len() != 1 { return std.f64.NAN }
+    match function {
+        0 => x.sqrt(),
+        1 => x.cbrt(),
+        2 => x.log10(),
+        3 => x.log2(),
+        4 => x.ceil(),
+        5 => x.floor(),
+        6 => x.round(),
+        _ => if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 },
+    }
+}
+
+/// Works out tokens by precedence. `.None` when they don't make one calculation, such as two
+/// numbers with nothing between them. The value may be infinite or not a number.
+priv fn evaluate(tokens: Vec<Token>) -> Option<Value> {
+    let values: Vec<Value> = []
+    let waiting: Vec<Waiting> = []
+    let want_value = true
+    for t in tokens {
+        if want_value {
+            match t.kind {
+                .Number => {
+                    values.push(Value { x: t.value, percent: t.percent })
+                    want_value = false
+                },
+                .Plus => {},
+                .Minus | .SquareRoot | .CubeRoot => waiting.push(Waiting { kind: t.kind, prefix: true }),
+                .Open => waiting.push(Waiting { kind: .Open }),
+                .Function => waiting.push(Waiting { kind: .Function, function: t.value.to_u64(), count: 1 }),
+                _ => return .None,
+            }
+            continue
+        }
+        let top = values.len() - 1
+        match t.kind {
+            .Plus | .Minus | .Times | .Divide | .Power | .Of => {
+                let w = Waiting { kind: t.kind }
+                let strength = w.strength()
+                while waiting.len() > 0 {
+                    let before = waiting[waiting.len() - 1]
+                    let s = before.strength()
+                    // Powers group to the right.
+                    if s < strength || (s == strength && t.kind is .Power) || s == 0 { break }
+                    waiting.truncate(waiting.len() - 1)
+                    if !apply(before, mut values) { return .None }
+                }
+                waiting.push(w)
+                want_value = true
+            },
+            .Percent => {
+                if values[top].percent { return .None }
+                values[top] = Value { x: values[top].x / 100.0, percent: true }
+            },
+            .Factorial => { values[top] = Value { x: factorial(values[top].x, t.value) } },
+            .Close | .Comma => {
+                let opened = false
+                while waiting.len() > 0 && !opened {
+                    let before = waiting[waiting.len() - 1]
+                    if before.strength() == 0 {
+                        opened = true
+                        if t.kind is .Comma {
+                            if !(before.kind is .Function) { return .None }
+                            waiting[waiting.len() - 1].count += 1
+                            want_value = true
+                        } else {
+                            waiting.truncate(waiting.len() - 1)
+                            if before.kind is .Function {
+                                if values.len() < before.count { return .None }
+                                let from = values.len() - before.count
+                                let r = call(before.function, values.view_of()[from..])
+                                values.truncate(from)
+                                values.push(Value { x: r })
+                            }
+                        }
+                    } else {
+                        waiting.truncate(waiting.len() - 1)
+                        if !apply(before, mut values) { return .None }
+                    }
+                }
+                if !opened { return .None }
+            },
+            _ => return .None,
+        }
+    }
+    if want_value { return .None }
+    while waiting.len() > 0 {
+        let before = waiting[waiting.len() - 1]
+        waiting.truncate(waiting.len() - 1)
+        // A bracket left open closes at the end of the line.
+        if before.kind is .Function {
+            if values.len() < before.count { return .None }
+            let from = values.len() - before.count
+            let r = call(before.function, values.view_of()[from..])
+            values.truncate(from)
+            values.push(Value { x: r })
+        } else if !(before.kind is .Open) && !apply(before, mut values) {
+            return .None
+        }
+    }
+    if values.len() == 1 { .Some(values[0]) } else { .None }
+}
+
+/// What a calculation comes to.
+priv enum Outcome {
+    /// Not a calculation.
+    Nothing
+    /// Shown as `text`; `value` is what variables and `ans` get.
+    Answer { value: Value, text: str }
+    /// A calculation that can't be answered, and why.
+    Failed { why: str }
+}
+
+priv fn outcome(v: Option<Value>, o: Options) -> Outcome {
+    let .Some(value) = v else { return .Nothing }
+    if !value.x.is_finite() { return .Failed("undefined") }
+    .Answer { value, text: format_number(value.x, o) }
+}
+
+/// Where a unit's name may start at the end of `b[from..to]`: at each of the last three words, and
+/// after the digits in `78cm`. Longest first.
+priv fn suffix_starts(b: [u8], from: u64, to: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    let i = to
+    let words: u64 = 0
+    while i > from && words < 3 {
+        i -= 1
+        if is_continuation(b[i]) { continue }
+        let c = b[i]
+        let first = i == from
+        if !is_space(c) && (first || is_space(b[i - 1])) {
+            words += 1
+            if !is_digit(c) { found.push(i) }
+        } else if !is_space(c) && !is_digit(c) && !first && (is_digit(b[i - 1]) || b[i - 1] == ')') {
+            found.push(i)
+        }
+    }
+    found.reverse()
+    found
+}
+
+/// The unit or currency `b[from..to]` ends with, and where its name starts.
+priv fn read_source(text: str, from: u64, to: u64, target: Meaning, units: Map<str, u64>, o: Options) -> Option<(u64, Meaning)> {
+    for at in suffix_starts(text, from, to) {
+        let m = meaning_in(text, at, to, units, o)
+        if fits(m, target) { return .Some((at, m)) }
+    }
+    .None
+}
+
+/// Whether one converts to the other.
+priv fn fits(a: Meaning, c: Meaning) -> bool {
+    if a.unit is .Some(x) && c.unit is .Some(y) && UNITS[x].dimension == UNITS[y].dimension { return true }
+    !a.currency.is_empty() && !c.currency.is_empty()
+}
+
+/// Reads `10 USD to JPY`, `6'2" to cm`, `$10 to JPY`. `.Nothing` when it isn't a conversion;
+/// `handled` tells a conversion with more after it, which has no answer.
+priv fn convert(text: str, from: u64, to: u64, mut m: Memory, o: Options, mut handled: bool) -> Outcome {
+    let b: [u8] = text
+    let end = trim_end(b, from, to)
+    let i = end
+    // Each " to " or " in ", from the right.
+    while i > from + 2 {
+        i -= 1
+        let word = is_space(b[i]) && i >= from + 3 && is_space(b[i - 3])
+            && (same_word(b, i - 2, i, "to") || same_word(b, i - 2, i, "in"))
+        if !word { continue }
+        if m.units.len() == 0 { m.units = unit_names() }
+        let after = skip_space(b, i, end)
+        let source_end = trim_end(b, from, i - 2)
+        if after == end || source_end == from { continue }
+        let target = meaning_in(text, after, end, m.units, o)
+        if means_nothing(target) {
+            let stop = word_end(b, after, end)
+            if stop > after {
+                let first = meaning_in(text, after, stop, m.units, o)
+                if !means_nothing(first) && read_source(text, from, source_end, first, m.units, o).is_some() {
+                    handled = true
+                    return .Nothing
+                }
+            }
+            continue
+        }
+        if read_source(text, from, source_end, target, m.units, o) is .Some((unit_start, source)) {
+            handled = true
+            let amount_end = trim_end(b, from, unit_start)
+            let unused: Vec<Span> = []
+            if source.unit is .Some(x) && target.unit is .Some(y) && UNITS[x].dimension == UNITS[y].dimension {
+                let amount = if x == INCH { feet_and_inches(text, from, amount_end, m, o) } else { Option<Value>.None }
+                if amount.is_none() { amount = evaluate(tokenize(b, from, amount_end, m, o, false, mut unused)) }
+                let .Some(v) = amount else { return .Nothing }
+                return unit_answer(convert_unit(v.x, x, y), y, o)
+            }
+            let .Some(v) = evaluate(tokenize(b, from, amount_end, m, o, false, mut unused)) else { return .Nothing }
+            return money_answer(v.x, source.currency, target.currency, o)
+        }
+        // `$10 to JPY`: the symbol in front says which currency.
+        if !target.currency.is_empty() {
+            for at in from..source_end {
+                let n = symbol_at(b, at, source_end, o)
+                if n > 0 {
+                    handled = true
+                    let unused: Vec<Span> = []
+                    let .Some(v) = evaluate(tokenize(b, from, source_end, m, o, false, mut unused)) else { return .Nothing }
+                    return money_answer(v.x, symbol_code(text[at..at + n], o), target.currency, o)
+                }
+            }
+        }
+    }
+    .Nothing
+}
+
+/// `5 ft 6` or `5'6` in front of `in` or `"`, in inches.
+priv fn feet_and_inches(text: str, from: u64, to: u64, m: Memory, o: Options) -> Option<Value> {
+    let b: [u8] = text
+    let at = to
+    while at > from && (is_digit(b[at - 1]) || b[at - 1] == '.') { at -= 1 }
+    if at == to { return .None }
+    let (_, inches) = read_number(b, at, to, o.decimal_comma, false)
+    let feet_end = trim_end(b, from, at)
+    let foot = Meaning { unit: .Some(FOOT), currency: "" }
+    let .Some((unit_start, source)) = read_source(text, from, feet_end, foot, m.units, o) else { return .None }
+    if source.unit != .Some(FOOT) { return .None }
+    let unused: Vec<Span> = []
+    let .Some(feet) = evaluate(tokenize(b, from, trim_end(b, from, unit_start), m, o, false, mut unused)) else { return .None }
+    .Some(Value { x: feet.x * 12.0 + (if feet.x < 0.0 { -inches } else { inches }) })
+}
+
+priv fn unit_answer(x: f64, unit: u64, o: Options) -> Outcome {
+    if !x.is_finite() { return .Failed("undefined") }
+    if (unit == INCH || unit == FOOT) && x.abs() < 1.0e9 {
+        let inches = if unit == FOOT { x * 12.0 } else { x }
+        let sixteenths = (inches * 16.0).round()
+        // Too short for a sixteenth: a decimal says more than 0".
+        if sixteenths != 0.0 || x == 0.0 {
+            let shown = sixteenths / 16.0
+            let value = Value { x: if unit == FOOT { shown / 12.0 } else { shown } }
+            return .Answer { value, text: format_inches(sixteenths, unit == FOOT, o) }
+        }
+    }
+    .Answer { value: Value { x }, text: "${format_number(x, o)} ${UNITS[unit].symbol}" }
+}
+
+priv fn money_answer(x: f64, from: str, to: str, o: Options) -> Outcome {
+    if o.rates.rate(from).is_none() { return .Failed("no rate for $from") }
+    let .Some(y) = o.rates.convert(x, from, to) else { return .Failed("no rate for $to") }
+    if !y.is_finite() { return .Failed("undefined") }
+    .Answer { value: Value { x: y }, text: "${format_number(y, o)} $to" }
+}
+
+/// Whether the line is only an amount in the person's own currency, `$10` or `$1,200.50`.
+priv fn is_bare_amount(b: [u8], from: u64, to: u64, o: Options) -> bool {
+    if o.second_currency.is_empty() || o.currency_symbol.is_empty() || !has_at(b, from, to, o.currency_symbol) { return false }
+    let at = skip_space(b, from + o.currency_symbol.len(), to)
+    let (end, _) = read_number(b, at, to, o.decimal_comma, true)
+    end > at && end == to
+}
+
+/// What one line of a math note, or an `=` line of a sum, says.
+priv struct Reading {
+    priv outcome: Outcome
+    /// The line ends in `=`, so its answer is shown.
+    priv asks: bool
+    /// The line names the value: the name's end and the colon.
+    priv name: Option<(u64, u64)>
+}
+
+/// Reads and works out one line, updating the variables and answers. Names go into `spans`.
+priv fn read_line(text: str, from: u64, to: u64, line: u64, mut m: Memory, o: Options, mut spans: Vec<Span>) -> Reading {
+    let b: [u8] = text
+    let start = skip_space(b, from, to)
+    let end = trim_end(b, start, to)
+    let asks = end > start && b[end - 1] == '='
+    while end > start && (b[end - 1] == '=' || is_space(b[end - 1])) { end -= 1 }
+    let name = name_end(b, start, end)
+    let expression = match name { .Some((_, colon)) => colon + 1, .None => start }
+    // `x: 5 + 3 = 8` typed out: what counts is after the last sign.
+    for i in expression..end {
+        if b[i] == '=' { expression = i + 1 }
+    }
+    expression = skip_space(b, expression, end)
+    let reading = Reading { outcome: .Nothing, asks, name: .None }
+    let tokens = tokenize(b, expression, end, m, o, true, mut spans)
+    if expression == end { return reading }
+    let is_total = same_word(b, expression, end, "total") && tokens.is_empty() && asks
+    if is_total {
+        spans.push(Span { start: expression, end, role: .Variable })
+        reading.outcome = outcome(.Some(Value { x: m.total }), o)
+    } else {
+        let handled = false
+        reading.outcome = convert(text, expression, end, mut m, o, mut handled)
+        if reading.outcome is .Nothing && !handled {
+            if asks && is_bare_amount(b, expression, end, o) && o.second_currency != o.currency {
+                let (_, x) = read_number(b, skip_space(b, expression + o.currency_symbol.len(), end), end, o.decimal_comma, true)
+                reading.outcome = money_answer(x, o.currency, o.second_currency, o)
+            } else {
+                reading.outcome = outcome(evaluate(tokens), o)
+            }
+        }
+    }
+    if reading.outcome is .Answer { value, .. } {
+        if name is .Some((stop, colon)) {
+            // The name goes before the variables used after it.
+            spans.push(Span { start, end: stop, role: .Variable })
+            spans.push(Span { start: colon, end: colon + 1, role: .Operator })
+            reading.name = name
+            m.set(text, start, stop, value, line)
+        }
+        if asks {
+            m.answer = .Some(value)
+            if !is_total { m.total += value.x }
+        }
+    }
+    reading
+}

@@ -1,0 +1,271 @@
+namespace bloodnote_engine
+
+/// Rates made up for the tests, so that the manual's examples come out as printed there.
+priv fn test_options() -> Options {
+    let r = bloodnote_engine.rates.Rates.new("USD", "2026-01-01")
+    r.set("JPY", 149.284)
+    r.set("CAD", 1.4)
+    r.set("EUR", 0.8)
+    r.set("BTC", 0.0023 / 218.07)
+    Options { rates: r, ..Options.default() }
+}
+
+/// The answer shown on the last line of a math note with these lines, "" for none.
+priv fn answer(lines: str) -> str { answer_with(lines, test_options()) }
+
+priv fn answer_with(lines: str, o: Options) -> str {
+    let a = analyze("math\n$lines", NO_CARET, o)
+    let last = a.lines.len() - 1
+    for v in a.virtuals {
+        if v.line == last { return v.text.trim() }
+    }
+    ""
+}
+
+priv fn check_answers(cases: [(str, str)]) needs { std.test.Asserts } {
+    for (line, want) in cases {
+        let got = answer(line)
+        std.test.assert_eq_str(line, got, want)
+    }
+}
+
+test "the stills' and videos' calculations" {
+    check_answers([
+        ("240 + (23 / 8) * 6 =", "257.25")
+        ("$$4.25 for lychee + $$21 for moon cakes =", "25.25")
+        ("12 beds x 8 plants =", "96.00")
+        ("($$24.25 + $$49.2) * 12 =", "881.40")
+        ("881.40 / 3 =", "293.80")
+        ("32 oz to lbs =", "2.00 lb")
+        ("67 miles to km =", "107.83 km")
+        ("820 fl oz to l =", "24.25 L")
+        ("78cm to ft =", "2' 6 11/16\"")
+        ("0.0023 BTC to USD =", "218.07 USD")
+        ("$$32 USD to JPY =", "4,777.09 JPY")
+        ("guests: 5\ncost per guest: $$34\n\nguests * cost per guest =", "170.00")
+        ("my friends: 52\nrob’s friends: 32\nattendees: my friends + rob’s friends =\nfood budget pp: $$28.25\nholodeck fee pp: $$2.30\nTotal cost\nattendees * ( food budget pp + holodeck fee pp ) =", "2,566.20")
+        ("my friends: 52\nrob’s friends: 32\nattendees: my friends + rob’s friends =", "84.00")
+    ])
+}
+
+test "the manual's operators and functions" {
+    check_answers([
+        ("7 + 2 =", "9.00")
+        ("7 - 2 =", "5.00")
+        ("7 * 2 =", "14.00")
+        ("7 x 2 =", "14.00")
+        ("7 X 2 =", "14.00")
+        ("7x2 =", "14.00")
+        ("7 / 2 =", "3.50")
+        ("7 ÷ 2 =", "3.50")
+        ("7 × 2 =", "14.00")
+        ("7 − 2 =", "5.00")
+        ("2^10 =", "1,024.00")
+        ("2 ** 10 =", "1,024.00")
+        ("2 ^ 3 ^ 2 =", "512.00")
+        ("-2^2 =", "-4.00")
+        ("2 ^ -1 =", "0.50")
+        ("5! =", "120.00")
+        ("7!! =", "105.00")
+        ("√16 =", "4.00")
+        ("∛8 =", "2.00")
+        ("√(9 + 16) * 2 =", "10.00")
+        ("sqrt(16) =", "4.00")
+        ("log(355) =", "2.55")
+        ("log2(355) =", "8.47")
+        ("ceil(12.256) =", "13.00")
+        ("floor(12.256) =", "12.00")
+        ("cbrt(27) + round(2.5) =", "6.00")
+        ("round(3.14159, 3) * 1000 =", "3,142.00")
+        ("sign(-4) =", "-1.00")
+        ("gcd(12, 18) =", "6.00")
+        ("gcd(100,200) =", "100.00")
+        ("lcm(4, 6) =", "12.00")
+        ("sqrt(gcd(32, 48)) =", "4.00")
+        ("2(3 + 4) =", "14.00")
+        ("(1 + 2)(3 + 4) =", "21.00")
+        ("(5 + 3 =", "8.00")
+    ])
+}
+
+test "percentages the way people say them" {
+    check_answers([
+        ("100 + 15% =", "115.00")
+        ("100 - 15% =", "85.00")
+        ("50% of 200 =", "100.00")
+        ("20 + 50% of 200 =", "120.00")
+        ("200 * 15% =", "30.00")
+        ("$$80 for dinner + 20% tip =", "96.00")
+        ("100 + 15% + 10% =", "126.50")
+        ("5% + 10% =", "0.15")
+        ("tip: 20%\n50 + tip =", "60.00")
+        ("tip: 20%\ntip of 50 =", "10.00")
+    ])
+}
+
+test "words, remarks and signs around the numbers" {
+    check_answers([
+        ("Dinner (for 2) 45 * 2 =", "")
+        ("Dinner (for two) 45 * 2 =", "90.00")
+        ("3 coffees * 4.50 =", "13.50")
+        ("$$5/person * 3 =", "15.00")
+        ("$$60 / week * 4 =", "240.00")
+        ("12 x boxes of 8 =", "96.00")
+        ("120 apples/5 =", "24.00")
+        ("covid-19 tests 5 * 3 =", "15.00")
+        ("O2 tank 4 * 2 =", "8.00")
+        ("call w/Serenity 4 * 2 =", "8.00")
+        ("Lunch: 45 * 1.2 =", "54.00")
+        ("1. 5 + 3 =", "8.00")
+        ("- 5 + 3 =", "8.00")
+        ("お茶 150 x 3 =", "450.00")
+        ("5 🍎 + 3 🍐 =", "8.00")
+        ("8 + 2 = 10 + 5 =", "15.00")
+    ])
+}
+
+test "what isn't a calculation has no answer" {
+    check_answers([
+        ("=", "")
+        ("nothing here =", "")
+        ("5 apples 3 pears =", "")
+        ("5 + =", "")
+        ("5 + 3", "")
+        ("// 5 + 3 =", "")
+        ("# 5 + 3 =", "")
+        ("* 5 =", "")
+        ("ans + 5 =", "")
+        ("100/ans =", "")
+        ("5 cm to inches * 5 =", "")
+        ("5cm to in + 5 =", "")
+        (") 3 ( =", "")
+        ("gcd() =", "")
+        ("gcd(1,) =", "")
+        ("5%% =", "")
+        ("1 / 0 =", "undefined")
+        ("√-4 =", "undefined")
+        ("2.5! =", "undefined")
+        ("9999! =", "undefined")
+        ("log2(1, 2) =", "undefined")
+    ])
+}
+
+test "how numbers are read and written" {
+    check_answers([
+        ("1,234.50 * 2 =", "2,469.00")
+        ("1,00,000 + 1 =", "100,001.00")
+        ("1000000 =", "1,000,000.00")
+        (".5 + .25 =", "0.75")
+        ("8.5 * 1.15 =", "9.78")
+        ("0.1 + 0.2 - 0.3 =", "0.00")
+        ("0.0023 * 1 =", "0.0023")
+        ("0.00001 =", "0.000010")
+        ("-0.001 * 1 =", "-0.0010")
+        ("5 - 5 =", "0.00")
+        ("10^20 =", "1.00e+20")
+        ("1.5.2 =", "")
+    ])
+    let o = test_options()
+    assert answer_with("10 / 3 =", Options { digits: 0, ..Options.default() }) == "3"
+    assert answer_with("10 / 3 =", Options { digits: 7, ..Options.default() }) == "3.3333333"
+    assert answer_with("1200 =", Options { thousands: false, ..Options.default() }) == "1200.00"
+    o.decimal_comma = true
+    assert answer_with("1.000,25 * 2 =", o) == "2.000,50"
+    assert answer_with("0,5 + ,25 =", o) == "0,75"
+    assert answer_with("round(2,55; 1) =", o) == "2,60"
+}
+
+test "variables react, and their names may have spaces" {
+    check_answers([
+        ("number of guests : 9\nnumber of guests + 1 =", "10.00")
+        ("Rent: 900\nrent * 12 =", "10,800.00")
+        ("rent (monthly): 900\nrent (monthly) * 2 =", "1,800.00")
+        ("a: 5\na: 7\na + 1 =", "8.00")
+        ("a: 5\nab: 7\nab + a =", "12.00")
+        ("item: 5\nitem 2: 7\nitem 2 + item =", "12.00")
+        ("co-pay: 20\nco-pay x 2 =", "40.00")
+        ("x: 3\nx * x =", "9.00")
+        ("予算: 500\n予算×2 =", "1,000.00")
+        ("later + 1 =\nlater: 4", "")
+        ("Meet at 10:30\nMeet at 10 + 1 =", "11.00")
+        ("table width : 58 cm to in =", "22 13/16\"")
+        ("table width : 58 cm to in =\ntable width =", "22.81")
+        ("cost in CAD : 50 USD to CAD\ncost in CAD CAD to USD =", "50.00 USD")
+        ("120\nguests: 6\n120/guests =", "20.00")
+    ])
+    let a = analyze("math\nnumber of guests : 9", NO_CARET, test_options())
+    assert a.variables.len() == 1 && a.variables[0].name == "number of guests" && a.variables[0].value == 9.0
+}
+
+test "ans and total" {
+    check_answers([
+        ("100 * 1.13 =\nans + 5 =", "118.00")
+        ("100 * 1.13 =\nans + 5 =\n\nans + ans =", "236.00")
+        ("12 * 4 =\n 9.50 + 3 =\ntotal =", "60.50")
+        ("12 * 4 =\ntotal =\n2 =\ntotal =", "50.00")
+        ("12 * 4 =\ngrand total: total =\ngrand total * 2 =", "96.00")
+        ("total =", "0.00")
+        ("total: 3\ntotal =", "3.00")
+    ])
+    let o = test_options()
+    o.answer_word = "prev"
+    assert answer_with("4 =\nprev * 2 =", o) == "8.00"
+}
+
+test "units" {
+    check_answers([
+        ("10\" to cm =", "25.40 cm")
+        ("10 in to cm =", "25.40 cm")
+        ("6'2\" to cm =", "187.96 cm")
+        ("5 ft 6 in to cm =", "167.64 cm")
+        ("60.96 cm to ft =", "2'")
+        ("2 ft to in =", "24\"")
+        ("1 mi to ft =", "5,280'")
+        ("0.5 in to in =", "1/2\"")
+        ("5 km in miles =", "3.11 mi")
+        ("(5 + 3) km to miles =", "4.97 mi")
+        ("100 °C to °F =", "212.00 °F")
+        ("32 degrees Fahrenheit to celsius =", "0.00 °C")
+        ("0 C to K =", "273.15 K")
+        ("1 acre to sq m =", "4,046.86 m²")
+        ("10 square feet to m² =", "0.93 m²")
+        ("30 坪 to sqm =", "99.17 m²")
+        ("1 UK pint to mL =", "568.26 mL")
+        ("2 cups to tbsp =", "32.00 tbsp")
+        ("1 cubic meter to liters =", "1,000.00 L")
+        ("11 stone to kg =", "69.85 kg")
+        ("1 long ton to lbs =", "2,240.00 lb")
+        ("5 cm to kg =", "5.00")
+    ])
+    // Every spelling is found, and there and back is where it started.
+    let o = test_options()
+    let units = unit_names()
+    for (name, unit) in UNIT_NAMES {
+        let m = meaning_in(name, 0, name.len(), units, o)
+        std.test.assert_eq(name, m.unit, Option.Some(unit))
+        let there = convert_unit(convert_unit(12.5, unit, unit), unit, unit)
+        assert there == 12.5
+    }
+}
+
+test "currencies" {
+    check_answers([
+        ("10 USD to JPY =", "1,492.84 JPY")
+        ("10 usd to jpy =", "1,492.84 JPY")
+        ("$$10 to JPY =", "1,492.84 JPY")
+        ("$$10 =", "14.00 CAD")
+        ("€8 to USD =", "10.00 USD")
+        ("Hotel 2 * $$10 USD to CAD =", "28.00 CAD")
+        ("$$10 + $$5 =", "15.00")
+        ("10 CUP to USD =", "no rate for CUP")
+        ("10 USD to ETH =", "no rate for ETH")
+        ("1 cup to mL =", "236.59 mL")
+    ])
+    // Without rates it says so and gives no number.
+    let none = Options.default()
+    assert answer_with("10 USD to JPY =", none) == "no rate for USD"
+    let a = analyze("math\n10 USD to JPY =", NO_CARET, none)
+    assert a.virtuals[0].copy == "" && a.virtuals[0].role is .Dimmed
+    none.second_currency = ""
+    assert answer_with("$$10 =", none) == "10.00"
+}

@@ -1,0 +1,492 @@
+/// Units of measure and the currencies' codes and symbols.
+namespace bloodnote_engine
+
+@derive(Copy, Eq, Show)
+priv enum Dimension { Length, Area, Volume, Mass, Temperature }
+
+/// `value * factor + offset` is the value in metres, square metres, litres, kilograms or kelvins.
+priv struct Unit {
+    priv dimension: Dimension
+    priv factor: f64
+    priv offset: f64
+    /// What a result shows.
+    priv symbol: str
+}
+
+/// A tsubo, ping and pyeong are 400/121 m², a bigha 3,025 square yards (it differs by region), a
+/// cuerda is Puerto Rico's. US and imperial measures go by their exact definitions.
+priv const UNITS: [Unit; 65] = [
+    Unit { dimension: .Length, factor: 1.0, offset: 0.0, symbol: "m" }
+    Unit { dimension: .Length, factor: 0.01, offset: 0.0, symbol: "cm" }
+    Unit { dimension: .Length, factor: 0.001, offset: 0.0, symbol: "mm" }
+    Unit { dimension: .Length, factor: 1000.0, offset: 0.0, symbol: "km" }
+    Unit { dimension: .Length, factor: 0.0254, offset: 0.0, symbol: "in" }
+    Unit { dimension: .Length, factor: 0.3048, offset: 0.0, symbol: "ft" }
+    Unit { dimension: .Length, factor: 1609.344, offset: 0.0, symbol: "mi" }
+    Unit { dimension: .Length, factor: 0.9144, offset: 0.0, symbol: "yd" }
+    Unit { dimension: .Area, factor: 1.0, offset: 0.0, symbol: "m²" }
+    Unit { dimension: .Area, factor: 0.0001, offset: 0.0, symbol: "cm²" }
+    Unit { dimension: .Area, factor: 1e-6, offset: 0.0, symbol: "mm²" }
+    Unit { dimension: .Area, factor: 10000.0, offset: 0.0, symbol: "ha" }
+    Unit { dimension: .Area, factor: 1000000.0, offset: 0.0, symbol: "km²" }
+    Unit { dimension: .Area, factor: 0.09290304, offset: 0.0, symbol: "ft²" }
+    Unit { dimension: .Area, factor: 0.00064516, offset: 0.0, symbol: "in²" }
+    Unit { dimension: .Area, factor: 0.83612736, offset: 0.0, symbol: "yd²" }
+    Unit { dimension: .Area, factor: 2589988.110336, offset: 0.0, symbol: "mi²" }
+    Unit { dimension: .Area, factor: 4046.8564224, offset: 0.0, symbol: "acre" }
+    Unit { dimension: .Area, factor: 100.0, offset: 0.0, symbol: "are" }
+    Unit { dimension: .Area, factor: 1000.0, offset: 0.0, symbol: "dunam" }
+    Unit { dimension: .Area, factor: 1000.0, offset: 0.0, symbol: "donum" }
+    Unit { dimension: .Area, factor: 3.3057851239669422, offset: 0.0, symbol: "tsubo" }
+    Unit { dimension: .Area, factor: 3.3057851239669422, offset: 0.0, symbol: "ping" }
+    Unit { dimension: .Area, factor: 3.3057851239669422, offset: 0.0, symbol: "pyeong" }
+    Unit { dimension: .Area, factor: 2529.285264, offset: 0.0, symbol: "bigha" }
+    Unit { dimension: .Area, factor: 3930.395625, offset: 0.0, symbol: "cuerda" }
+    Unit { dimension: .Area, factor: 1011.7141056, offset: 0.0, symbol: "rood" }
+    Unit { dimension: .Area, factor: 25.29285264, offset: 0.0, symbol: "perch" }
+    Unit { dimension: .Area, factor: 2589988.110336, offset: 0.0, symbol: "section" }
+    Unit { dimension: .Area, factor: 93239571.972096, offset: 0.0, symbol: "township" }
+    Unit { dimension: .Volume, factor: 1.0, offset: 0.0, symbol: "L" }
+    Unit { dimension: .Volume, factor: 0.001, offset: 0.0, symbol: "mL" }
+    Unit { dimension: .Volume, factor: 1000.0, offset: 0.0, symbol: "m³" }
+    Unit { dimension: .Volume, factor: 0.001, offset: 0.0, symbol: "cm³" }
+    Unit { dimension: .Volume, factor: 1e-6, offset: 0.0, symbol: "mm³" }
+    Unit { dimension: .Volume, factor: 3.785411784, offset: 0.0, symbol: "gal" }
+    Unit { dimension: .Volume, factor: 0.946352946, offset: 0.0, symbol: "qt" }
+    Unit { dimension: .Volume, factor: 0.473176473, offset: 0.0, symbol: "pt" }
+    Unit { dimension: .Volume, factor: 0.2365882365, offset: 0.0, symbol: "cup" }
+    Unit { dimension: .Volume, factor: 0.0295735295625, offset: 0.0, symbol: "fl oz" }
+    Unit { dimension: .Volume, factor: 0.01478676478125, offset: 0.0, symbol: "tbsp" }
+    Unit { dimension: .Volume, factor: 0.00492892159375, offset: 0.0, symbol: "tsp" }
+    Unit { dimension: .Volume, factor: 0.016387064, offset: 0.0, symbol: "in³" }
+    Unit { dimension: .Volume, factor: 28.316846592, offset: 0.0, symbol: "ft³" }
+    Unit { dimension: .Volume, factor: 764.554857984, offset: 0.0, symbol: "yd³" }
+    Unit { dimension: .Volume, factor: 4.54609, offset: 0.0, symbol: "UK gal" }
+    Unit { dimension: .Volume, factor: 1.1365225, offset: 0.0, symbol: "UK qt" }
+    Unit { dimension: .Volume, factor: 0.56826125, offset: 0.0, symbol: "UK pt" }
+    Unit { dimension: .Volume, factor: 0.284130625, offset: 0.0, symbol: "UK cup" }
+    Unit { dimension: .Volume, factor: 0.028413062500000003, offset: 0.0, symbol: "UK fl oz" }
+    Unit { dimension: .Volume, factor: 0.0177581640625, offset: 0.0, symbol: "UK tbsp" }
+    Unit { dimension: .Volume, factor: 0.005919388020833334, offset: 0.0, symbol: "UK tsp" }
+    Unit { dimension: .Mass, factor: 1.0, offset: 0.0, symbol: "kg" }
+    Unit { dimension: .Mass, factor: 0.001, offset: 0.0, symbol: "g" }
+    Unit { dimension: .Mass, factor: 1e-6, offset: 0.0, symbol: "mg" }
+    Unit { dimension: .Mass, factor: 1e-9, offset: 0.0, symbol: "µg" }
+    Unit { dimension: .Mass, factor: 1000.0, offset: 0.0, symbol: "t" }
+    Unit { dimension: .Mass, factor: 0.45359237, offset: 0.0, symbol: "lb" }
+    Unit { dimension: .Mass, factor: 0.028349523125, offset: 0.0, symbol: "oz" }
+    Unit { dimension: .Mass, factor: 6.35029318, offset: 0.0, symbol: "st" }
+    Unit { dimension: .Mass, factor: 907.18474, offset: 0.0, symbol: "ton" }
+    Unit { dimension: .Mass, factor: 1016.0469088, offset: 0.0, symbol: "long ton" }
+    Unit { dimension: .Temperature, factor: 1.0, offset: 273.15, symbol: "°C" }
+    Unit { dimension: .Temperature, factor: 1.0, offset: 0.0, symbol: "K" }
+    Unit { dimension: .Temperature, factor: 0.5555555555555556, offset: 255.3722222222222, symbol: "°F" }
+]
+
+priv const INCH: u64 = 4
+priv const FOOT: u64 = 5
+
+/// Lower-case spellings and the unit each stands for.
+priv const UNIT_NAMES: [(str, u64); 314] = [
+    ("m", 0)
+    ("meter", 0)
+    ("metre", 0)
+    ("meters", 0)
+    ("metres", 0)
+    ("cm", 1)
+    ("centimeter", 1)
+    ("centimetre", 1)
+    ("centimeters", 1)
+    ("centimetres", 1)
+    ("mm", 2)
+    ("millimeter", 2)
+    ("millimetre", 2)
+    ("millimeters", 2)
+    ("millimetres", 2)
+    ("km", 3)
+    ("kilometer", 3)
+    ("kilometre", 3)
+    ("kilometers", 3)
+    ("kilometres", 3)
+    ("in", 4)
+    ("inch", 4)
+    ("inches", 4)
+    ("\"", 4)
+    ("″", 4)
+    ("”", 4)
+    ("ft", 5)
+    ("foot", 5)
+    ("feet", 5)
+    ("'", 5)
+    ("′", 5)
+    ("’", 5)
+    ("mi", 6)
+    ("mile", 6)
+    ("miles", 6)
+    ("yd", 7)
+    ("yard", 7)
+    ("yards", 7)
+    ("sqm", 8)
+    ("m²", 8)
+    ("sq m", 8)
+    ("square m", 8)
+    ("square meter", 8)
+    ("sq meter", 8)
+    ("square meters", 8)
+    ("sq meters", 8)
+    ("sqcm", 9)
+    ("cm²", 9)
+    ("sq cm", 9)
+    ("square cm", 9)
+    ("square centimeter", 9)
+    ("sq centimeter", 9)
+    ("square centimeters", 9)
+    ("sq centimeters", 9)
+    ("sqmm", 10)
+    ("mm²", 10)
+    ("sq mm", 10)
+    ("square mm", 10)
+    ("square millimeter", 10)
+    ("sq millimeter", 10)
+    ("square millimeters", 10)
+    ("sq millimeters", 10)
+    ("ha", 11)
+    ("hectare", 11)
+    ("hectares", 11)
+    ("sqkm", 12)
+    ("km²", 12)
+    ("sq km", 12)
+    ("square km", 12)
+    ("square kilometer", 12)
+    ("sq kilometer", 12)
+    ("square kilometers", 12)
+    ("sq kilometers", 12)
+    ("sqft", 13)
+    ("ft²", 13)
+    ("sq ft", 13)
+    ("square ft", 13)
+    ("square foot", 13)
+    ("sq foot", 13)
+    ("square feet", 13)
+    ("sq feet", 13)
+    ("sqin", 14)
+    ("in²", 14)
+    ("sq in", 14)
+    ("square in", 14)
+    ("square inch", 14)
+    ("sq inch", 14)
+    ("square inches", 14)
+    ("sq inches", 14)
+    ("sqyd", 15)
+    ("yd²", 15)
+    ("sq yd", 15)
+    ("square yd", 15)
+    ("square yard", 15)
+    ("sq yard", 15)
+    ("square yards", 15)
+    ("sq yards", 15)
+    ("sqmi", 16)
+    ("mi²", 16)
+    ("sq mi", 16)
+    ("square mi", 16)
+    ("square mile", 16)
+    ("sq mile", 16)
+    ("square miles", 16)
+    ("sq miles", 16)
+    ("acre", 17)
+    ("acres", 17)
+    ("are", 18)
+    ("ares", 18)
+    ("dunam", 19)
+    ("dunams", 19)
+    ("donum", 20)
+    ("donums", 20)
+    ("tsubo", 21)
+    ("tsubos", 21)
+    ("坪", 21)
+    ("坪数", 21)
+    ("ping", 22)
+    ("pings", 22)
+    ("pyeong", 23)
+    ("pyong", 23)
+    ("bigha", 24)
+    ("bighas", 24)
+    ("cuerda", 25)
+    ("cuerdas", 25)
+    ("rood", 26)
+    ("roods", 26)
+    ("perch", 27)
+    ("perches", 27)
+    ("section", 28)
+    ("sections", 28)
+    ("township", 29)
+    ("townships", 29)
+    ("l", 30)
+    ("ls", 30)
+    ("liter", 30)
+    ("litre", 30)
+    ("liters", 30)
+    ("litres", 30)
+    ("ml", 31)
+    ("mls", 31)
+    ("milliliter", 31)
+    ("milliliters", 31)
+    ("millilitre", 31)
+    ("millilitres", 31)
+    ("m³", 32)
+    ("cubic m", 32)
+    ("cu m", 32)
+    ("cubic meter", 32)
+    ("cubic meters", 32)
+    ("cubicmeter", 32)
+    ("cm³", 33)
+    ("cubic cm", 33)
+    ("cu cm", 33)
+    ("cubic centimeter", 33)
+    ("cubic centimeters", 33)
+    ("cc", 33)
+    ("cubiccentimeter", 33)
+    ("mm³", 34)
+    ("cubic mm", 34)
+    ("cu mm", 34)
+    ("cubic millimeter", 34)
+    ("cubic millimeters", 34)
+    ("cubicmillimeter", 34)
+    ("gal", 35)
+    ("gals", 35)
+    ("gallon", 35)
+    ("gallons", 35)
+    ("us gallon", 35)
+    ("us gallons", 35)
+    ("qt", 36)
+    ("qts", 36)
+    ("quart", 36)
+    ("quarts", 36)
+    ("pt", 37)
+    ("pts", 37)
+    ("pint", 37)
+    ("pints", 37)
+    ("cup", 38)
+    ("cups", 38)
+    ("fl oz", 39)
+    ("fl ozs", 39)
+    ("fluid ounce", 39)
+    ("fluid ounces", 39)
+    ("floz", 39)
+    ("fluidounce", 39)
+    ("tbsp", 40)
+    ("tbsps", 40)
+    ("tablespoon", 40)
+    ("tablespoons", 40)
+    ("tsp", 41)
+    ("tsps", 41)
+    ("teaspoon", 41)
+    ("teaspoons", 41)
+    ("in³", 42)
+    ("cubic in", 42)
+    ("cu in", 42)
+    ("cubic inch", 42)
+    ("cubic inches", 42)
+    ("cubicinch", 42)
+    ("ft³", 43)
+    ("cubic ft", 43)
+    ("cu ft", 43)
+    ("cubic foot", 43)
+    ("cubic feet", 43)
+    ("cubicfoot", 43)
+    ("yd³", 44)
+    ("cubic yd", 44)
+    ("cu yd", 44)
+    ("cubic yard", 44)
+    ("cubic yards", 44)
+    ("cubicyard", 44)
+    ("uk gal", 45)
+    ("uk gallon", 45)
+    ("uk gallons", 45)
+    ("imperial gallon", 45)
+    ("imperial gallons", 45)
+    ("ukgallon", 45)
+    ("uk qt", 46)
+    ("uk quart", 46)
+    ("uk quarts", 46)
+    ("imperial quart", 46)
+    ("imperial quarts", 46)
+    ("ukquart", 46)
+    ("uk pt", 47)
+    ("uk pint", 47)
+    ("uk pints", 47)
+    ("imperial pint", 47)
+    ("imperial pints", 47)
+    ("ukpint", 47)
+    ("uk cup", 48)
+    ("uk cups", 48)
+    ("imperial cup", 48)
+    ("imperial cups", 48)
+    ("ukcup", 48)
+    ("uk fl oz", 49)
+    ("uk fluid ounce", 49)
+    ("uk fluid ounces", 49)
+    ("imperial fluid ounce", 49)
+    ("imperial fluid ounces", 49)
+    ("ukfluidounce", 49)
+    ("uk tbsp", 50)
+    ("uk tablespoon", 50)
+    ("uk tablespoons", 50)
+    ("imperial tablespoon", 50)
+    ("imperial tablespoons", 50)
+    ("uktablespoon", 50)
+    ("uk tsp", 51)
+    ("uk teaspoon", 51)
+    ("uk teaspoons", 51)
+    ("imperial teaspoon", 51)
+    ("imperial teaspoons", 51)
+    ("ukteaspoon", 51)
+    ("kg", 52)
+    ("kgs", 52)
+    ("kilogram", 52)
+    ("kilograms", 52)
+    ("g", 53)
+    ("gs", 53)
+    ("gram", 53)
+    ("grams", 53)
+    ("mg", 54)
+    ("mgs", 54)
+    ("milligram", 54)
+    ("milligrams", 54)
+    ("µg", 55)
+    ("μg", 55)
+    ("ug", 55)
+    ("mcg", 55)
+    ("microgram", 55)
+    ("micrograms", 55)
+    ("t", 56)
+    ("tonne", 56)
+    ("tonnes", 56)
+    ("metric ton", 56)
+    ("metric tons", 56)
+    ("lb", 57)
+    ("lbs", 57)
+    ("pound", 57)
+    ("pounds", 57)
+    ("oz", 58)
+    ("ozs", 58)
+    ("ounce", 58)
+    ("ounces", 58)
+    ("st", 59)
+    ("stone", 59)
+    ("stones", 59)
+    ("ton", 60)
+    ("tons", 60)
+    ("short ton", 60)
+    ("short tons", 60)
+    ("us ton", 60)
+    ("us tons", 60)
+    ("long ton", 61)
+    ("long tons", 61)
+    ("uk ton", 61)
+    ("uk tons", 61)
+    ("imperial ton", 61)
+    ("imperial tons", 61)
+    ("c", 62)
+    ("°c", 62)
+    ("celsius", 62)
+    ("centigrade", 62)
+    ("degrees celsius", 62)
+    ("degrees c", 62)
+    ("k", 63)
+    ("kelvin", 63)
+    ("kelvins", 63)
+    ("degrees k", 63)
+    ("f", 64)
+    ("°f", 64)
+    ("fahrenheit", 64)
+    ("degrees fahrenheit", 64)
+    ("degrees f", 64)
+]
+
+/// Codes that are taken for a currency even when the rates don't have them, so that the answer can
+/// say so.
+priv const CURRENCY_CODES: str = " 1INCH AAVE ADA AED AFN AKT ALGO ALL AMD AMP ANG AOA APE APT AR ARB ARS ATOM ATS AUD AVAX AWG AXS AZM AZN BAKE BAM BAT BBD BCH BDT BEF BGN BHD BIF BMD BNB BND BOB BRL BSD BSV BSW BTC BTCB BTG BTN BTT BUSD BWP BYN BYR BZD CAD CAKE CDF CELO CFX CHF CHZ CLP CNH CNY COMP COP CRC CRO CRV CSPR CUC CUP CVE CVX CYP CZK DAI DASH DCR DEM DFI DJF DKK DOGE DOP DOT DYDX DZD EEK EGLD EGP ENJ EOS ERN ESP ETB ETC ETH EUR EURC FEI FIL FIM FJD FKP FLOW FLR FRAX FRF FTT GALA GBP GEL GGP GHC GHS GIP GMD GMX GNF GNO GRD GRT GT GTQ GUSD GYD HBAR HKD HNL HNT HOT HRK HT HTG HUF ICP IDR IEP ILS IMP IMX INJ INR IQD IRR ISK ITL JEP JMD JOD JPY KAS KAVA KCS KDA KES KGS KHR KLAY KMF KNC KPW KRW KSM KWD KYD KZT LAK LBP LDO LEO LINK LKR LRC LRD LSL LTC LTL LUF LUNA LUNC LVL LYD MAD MANA MBX MDL MGA MGF MINA MKD MKR MMK MNT MOP MRO MRU MTL MUR MVR MWK MXN MXV MYR MZM MZN NAD NEAR NEO NEXO NFT NGN NIO NLG NOK NPR NZD OKB OMR ONE OP ORDI PAB PAXG PEN PEPE PGK PHP PI PKR PLN POL PTE PYG QAR QNT QTUM ROL RON RPL RSD RUB RUNE RVN RWF SAND SAR SBD SCR SDD SDG SEK SGD SHIB SHP SIT SKK SLE SLL SNX SOL SOS SPL SRD SRG SSP STD STN STX SUI SVC SYP SZL THB THETA TJS TMM TMT TND TOP TRL TRX TRY TTD TUSD TVD TWD TWT TZS UAH UGX UNI USD USDC USDD USDP USDT UYU UZS VAL VEB VED VEF VES VET VND VUV WAVES WEMIX WOO WST XAF XAG XAU XAUT XBT XCD XCG XCH XDC XDR XEC XEM XLM XMR XNO XOF XPD XPF XPT XRP XTZ YER ZAR ZEC ZIL ZMK ZMW ZWD ZWG ZWL "
+
+/// A currency's own symbol and the code it means when it isn't the person's own symbol.
+priv const SYMBOLS: [(str, str); 20] = [
+    ("$$", "USD")
+    ("€", "EUR")
+    ("£", "GBP")
+    ("¥", "JPY")
+    ("₹", "INR")
+    ("₽", "RUB")
+    ("₩", "KRW")
+    ("₺", "TRY")
+    ("₫", "VND")
+    ("฿", "THB")
+    ("₴", "UAH")
+    ("₦", "NGN")
+    ("₲", "PYG")
+    ("₵", "GHS")
+    ("₡", "CRC")
+    ("₭", "LAK")
+    ("₾", "GEL")
+    ("₱", "PHP")
+    ("₪", "ILS")
+    ("₸", "KZT")
+]
+
+/// What the names in a conversion can mean: `cup` is a volume and `CUP` the Cuban peso.
+priv struct Meaning {
+    priv unit: Option<u64>
+    priv currency: str
+}
+
+priv fn means_nothing(m: Meaning) -> bool { m.unit.is_none() && m.currency.is_empty() }
+
+/// The unit names in a map, built once for each note that converts something.
+priv fn unit_names() -> Map<str, u64> {
+    let m: Map<str, u64> = Map.new()
+    for (name, unit) in UNIT_NAMES { m.insert(name.clone(), unit) }
+    m
+}
+
+/// What `text[from..to]` names, if it's short enough to name anything.
+priv fn meaning_in(text: str, from: u64, to: u64, units: Map<str, u64>, o: Options) -> Meaning {
+    let m = Meaning { unit: .None, currency: "" }
+    if from >= to || to - from > 32 { return m }
+    let name = text[from..to].clone()
+    let words = std.text.join(std.text.ascii_lower_str(name).split(" "), " ")
+    m.unit = units.lookup(words)
+    if name.len() >= 2 && name.len() <= 8 {
+        let code = std.text.ascii_upper_str(name)
+        let plain = true
+        let b: [u8] = code
+        for c in b { if !is_letter(c) && !is_digit(c) { plain = false } }
+        if plain && (o.rates.rate(code).is_some() || CURRENCY_CODES.contains(" $code ")) { m.currency = code }
+    }
+    if m.currency.is_empty() { m.currency = symbol_code(name, o) }
+    m
+}
+
+/// The code of a symbol such as `$`, or "".
+priv fn symbol_code(symbol: str, o: Options) -> str {
+    if symbol == o.currency_symbol { return o.currency.clone() }
+    for (s, code) in SYMBOLS {
+        if symbol == s { return code.clone() }
+    }
+    ""
+}
+
+/// The length of the currency symbol at `at`, 0 when there is none.
+priv fn symbol_at(b: [u8], at: u64, to: u64, o: Options) -> u64 {
+    if !o.currency_symbol.is_empty() && has_at(b, at, to, o.currency_symbol) { return o.currency_symbol.len() }
+    if b[at] != '$' && b[at] < 128 { return 0 }
+    for (s, _) in SYMBOLS {
+        if has_at(b, at, to, s) { return s.len() }
+    }
+    0
+}
+
+priv fn convert_unit(x: f64, from: u64, to: u64) -> f64 {
+    let a = UNITS[from]
+    let c = UNITS[to]
+    if from == to { return x }
+    (x * a.factor + a.offset - c.offset) / c.factor
+}
