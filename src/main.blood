@@ -1,0 +1,75 @@
+namespace bloodnote.app
+@derive(Copy, Eq) enum Win { Note }
+enum Msg { Tick, Wake, Hot, Log(str) }
+struct State { count: u64 = 0, host: u64 = 0, off: f32 = 0.0, up: bool = false, due: u64 = 0 }
+
+fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>) {
+    sh.window_with(.Note, "Bloodnote", ui.app.WindowSpec { kind: .FloatingPanel { size: ui.app.Size.new(325.0, 372.0), min: .Some(ui.app.Size.new(200.0, 160.0)), focus: .Activating } })
+    if s.host != 0 { sh.every("t", std.time.millis(100), .Tick) }
+}
+fn draw(id: Win, s: State, mut v: ui.View<Msg>) {
+    let sz = v.vp()
+    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(ui.Color.srgb(22, 11, 12, 1.0)) }) }) { mut v =>
+        let _ = v.paint_text("Budget for space college visits", ui.PaintText { at: ui.Rect.new(42.0 + s.off, 31.0, 300.0, 21.0), color: ui.Color.srgb(239, 227, 218, 1.0), font: ui.Font.sized(13.0, 16u8) })
+        let _ = v.paint_text("1,904.00", ui.PaintText { at: ui.Rect.new(42.0 + s.off, 52.0, 300.0, 21.0), color: ui.Color.srgb(255, 138, 92, 1.0), font: ui.Font.sized(13.0, 17u8) })
+    }
+    v.on_input() { move e =>
+        match move e.kind {
+            .Text { text } => .Send(.Log("text $text"))
+            .Key { key, .. } => .Send(.Log("key"))
+            .Down { clicks, .. } => .Send(.Log("down ${e.x} ${e.y} $clicks"))
+            .Up { .. } => .Send(.Log("up"))
+            .Wheel { dx, dy, .. } => .Send(.Log("wheel $dx $dy"))
+            .Focus => .Send(.Log("focus"))
+            .Blur => .Send(.Log("blur"))
+            _ => .Pass
+        }
+    }
+    v.key(ui.KeyIn.Hotkey { id: bloodnote.native.WAKE }, ui.Mods {}, .Wake)
+    v.key(ui.KeyIn.Hotkey { id: 1 }, ui.Mods {}, .Hot)
+}
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    provide { ui.WindowHost, bloodnote.native.Mac } {
+        let r = ui.app.Runner.open<Win, Msg>()
+        defer r.close()
+        r.set_quit_policy(.Explicit)
+        r.font(16u8, "Menlo-Regular")
+        r.font(17u8, "Menlo-Bold")
+        let s = State {}
+        while r.next(mut s, shell, draw, { mut s, move msg, mut cmds =>
+            match move msg {
+                .Log(t) => std.sys.Stdio.eprintln("${s.count} $t")
+                .Hot => std.sys.Stdio.eprintln("HOT")
+                .Wake => {
+                    let b: [f64; 4] = [0.0, 0.0, 0.0, 0.0]
+                    while bloodnote.native.Mac.next(mut b) == 1 {
+                        std.sys.Stdio.eprintln("${s.count} ev ${b[0]} ${b[1]} ${b[2]} ${b[3]}")
+                        if b[0] == 1.0 { s.off += b[2].to_f32() }
+                    }
+                }
+                .Tick => {
+                    s.count += 1
+                    let h = s.host
+                    if s.count == 5 { bloodnote.native.Mac.fake_mouse(h, 1, 100.0, 40.0, 0, 1)
+                        bloodnote.native.Mac.fake_mouse(h, 3, 100.0, 40.0, 0, 1) }
+                    if s.count == 7 { bloodnote.native.Mac.fake_key(h, "a", 0, 0) }
+                    if s.count == 9 { bloodnote.native.Mac.fake_scroll(h, 12.0, 0.0, 1, 0) }
+                    if s.count == 10 { bloodnote.native.Mac.fake_scroll(h, 12.0, 0.0, 2, 0) }
+                    if s.count == 11 { bloodnote.native.Mac.fake_scroll(h, 0.0, 0.0, 4, 0) }
+                    if s.count == 13 { std.sys.Stdio.eprintln("cap ${bloodnote.native.Mac.capture(h, "/tmp/bn1.png")}") }
+                    if s.count == 14 { bloodnote.native.Mac.set_frame(h, 200.0, 300.0, 420.0, 300.0, 0) }
+                    if s.count == 16 { std.sys.Stdio.eprintln("cap ${bloodnote.native.Mac.capture(h, "/tmp/bn2.png")}") }
+                    if s.count == 18 { cmds.quit() }
+                }
+            }
+        }) {
+            if s.host == 0 {
+                s.host = r.window_handle(.Note)
+                let _ = bloodnote.native.Mac.attach(s.host)
+                let ok = ui.WindowHost.register_hotkey(s.host, 1, 0, 4)
+                std.sys.Stdio.eprintln("attached ${s.host} hotkey $ok")
+            }
+        }
+        0
+    }
+}

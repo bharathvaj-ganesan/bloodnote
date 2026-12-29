@@ -1,0 +1,119 @@
+/// Notes and settings in one local SQLite file. Every change is written before the next event is
+/// read, so quitting or crashing loses nothing that was typed.
+namespace bloodnote.store
+
+pub struct Saved { id: i64, body: str, created: i64, modified: i64, caret: i64, deleted: i64 }
+
+pub struct Store { priv db: bsqlite.Database, path: str }
+
+@derive(Show) pub struct Failed { why: str }
+
+priv const SCHEMA: str = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL, created INTEGER NOT NULL, modified INTEGER NOT NULL, place INTEGER NOT NULL, caret INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;"
+
+/// Opens `dir/notes.sqlite`, making the folder and the tables when they aren't there.
+pub fn Store.open(dir: str) -> Store needs { std.sys.Fs } fails { Failed } {
+    try { std.sys.Fs.make_dir_all(dir)? } catch { e => fail Failed { why: "can't make $dir: $e" } }
+    let path = std.path.join(dir, "notes.sqlite")
+    let db = try { bsqlite.Database.open_rw(path)? } catch { e => fail Failed { why: "can't open $path: $e" } }
+    let bad: Option<str> = .None
+    // A commit reaches the file system before `exec` returns, which a crash of the app can't undo.
+    // NORMAL only leaves the last moments to chance when the power fails.
+    for sql in ["PRAGMA journal_mode=WAL", "PRAGMA synchronous=NORMAL", SCHEMA] {
+        try { let _ = db.exec(sql)? } catch { e => { bad = .Some("$e") } }
+    }
+    if bad is .Some(why) {
+        bsqlite.Database.close(move db)
+        fail Failed { why: "can't use $path: $why" }
+    }
+    Store { db: move db, path }
+}
+
+pub fn Store.close(move s: Store) needs { std.sys.Fs } { bsqlite.Database.close(move s.db) }
+
+pub fn explain(f: Failed) -> str { f.why.clone() }
+
+priv fn int(v: Option<view bsqlite.OwnedVal>) -> i64 {
+    match v { .Some(x) => x.as_i64() ?? 0, .None => 0 }
+}
+
+priv fn text(v: Option<view bsqlite.OwnedVal>) -> str {
+    match v { .Some(x) => x.as_str() ?? "", .None => "" }
+}
+
+priv fn Store.run(mut s: Store, sql: str, move args: Vec<bsqlite.OwnedVal>) needs { std.sys.Fs } fails { Failed } {
+    try { let _ = s.db.exec_params(sql, args.view_of())? } catch { e => fail Failed { why: "$e" } }
+}
+
+/// Notes that aren't in The Void, oldest place first; or with `void`, those that are, newest first.
+pub fn Store.notes(mut s: Store, void: bool) -> Vec<Saved> needs { std.sys.Fs } fails { Failed } {
+    let out: Vec<Saved> = []
+    let sql = if void { "SELECT id, body, created, modified, caret, deleted FROM notes WHERE deleted > 0 ORDER BY deleted DESC, id DESC" }
+        else { "SELECT id, body, created, modified, caret, deleted FROM notes WHERE deleted = 0 ORDER BY place, id" }
+    try {
+        let rows = s.db.query(sql)?
+        for r in 0..rows.len() {
+            out.push(Saved {
+                id: int(rows.cell(r, 0)), body: text(rows.cell(r, 1)), created: int(rows.cell(r, 2))
+                modified: int(rows.cell(r, 3)), caret: int(rows.cell(r, 4)), deleted: int(rows.cell(r, 5))
+            })
+        }
+    } catch { e => fail Failed { why: "$e" } }
+    out
+}
+
+/// A place in front of every other note.
+priv fn Store.front(mut s: Store) -> i64 needs { std.sys.Fs } fails { Failed } {
+    try {
+        let rows = s.db.query("SELECT coalesce(max(place), 0) + 1 FROM notes")?
+        int(rows.cell(0, 0))
+    } catch { e => fail Failed { why: "$e" } }
+}
+
+/// Adds a note in front of all others and returns its id.
+pub fn Store.add(mut s: Store, body: str, now: i64) -> i64 needs { std.sys.Fs } fails { Failed } {
+    let front = s.front()?
+    s.run("INSERT INTO notes (body, created, modified, place) VALUES (?1, ?2, ?3, ?4)", [bsqlite.OwnedVal.text(body), .Int(now), .Int(now), .Int(front)])?
+    s.db.last_insert_rowid()
+}
+
+pub fn Store.save(mut s: Store, id: i64, body: str, caret: u64, now: i64) needs { std.sys.Fs } fails { Failed } {
+    s.run("UPDATE notes SET body = ?2, caret = ?3, modified = ?4 WHERE id = ?1", [.Int(id), bsqlite.OwnedVal.text(body), .Int(caret.to_i64()), .Int(now)])?
+}
+
+pub fn Store.save_caret(mut s: Store, id: i64, caret: u64) needs { std.sys.Fs } fails { Failed } {
+    s.run("UPDATE notes SET caret = ?2 WHERE id = ?1", [.Int(id), .Int(caret.to_i64())])?
+}
+
+/// Into The Void (`when` > 0), or back out of it and in front (`when` 0).
+pub fn Store.banish(mut s: Store, id: i64, when: i64) needs { std.sys.Fs } fails { Failed } {
+    if when > 0 { s.run("UPDATE notes SET deleted = ?2 WHERE id = ?1", [.Int(id), .Int(when)])? }
+    else { s.run("UPDATE notes SET deleted = 0, place = ?2 WHERE id = ?1", [.Int(id), .Int(s.front()?)])? }
+}
+
+/// Gone for good.
+pub fn Store.destroy(mut s: Store, id: i64) needs { std.sys.Fs } fails { Failed } {
+    s.run("DELETE FROM notes WHERE id = ?1", [.Int(id)])?
+}
+
+/// Writes the whole order at once, oldest place first.
+pub fn Store.reorder(mut s: Store, ids: [i64]) needs { std.sys.Fs } fails { Failed } {
+    try {
+        let _ = s.db.exec("BEGIN IMMEDIATE")?
+        for i in 0..ids.len() {
+            let args: Vec<bsqlite.OwnedVal> = [.Int(ids[i]), .Int(i.to_i64() + 1)]
+            let _ = s.db.exec_params("UPDATE notes SET place = ?2 WHERE id = ?1", args.view_of())?
+        }
+        let _ = s.db.exec("COMMIT")?
+    } catch { e => fail Failed { why: "$e" } }
+}
+
+pub fn Store.setting(mut s: Store, name: str) -> Option<str> needs { std.sys.Fs } {
+    let args: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(name)]
+    let rows = try { s.db.query_params("SELECT value FROM settings WHERE name = ?1", args.view_of())? } catch { _ => return .None }
+    if rows.is_empty() { return .None }
+    .Some(text(rows.cell(0, 0)))
+}
+
+pub fn Store.set(mut s: Store, name: str, value: str) needs { std.sys.Fs } fails { Failed } {
+    s.run("INSERT INTO settings (name, value) VALUES (?1, ?2) ON CONFLICT(name) DO UPDATE SET value = excluded.value", [bsqlite.OwnedVal.text(name), bsqlite.OwnedVal.text(value)])?
+}

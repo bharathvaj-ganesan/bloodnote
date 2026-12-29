@@ -1,0 +1,67 @@
+namespace bloodnote.store_tests
+
+test "notes survive a reopen, in order, with their caret" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloodnote")?
+        defer std.r#test.TempDir.close(move t)?
+        let dir = t.join("data")?
+        fill(dir)?
+        let r = bloodnote.store.Store.open(dir)?
+        defer bloodnote.store.Store.close(move r)
+        let notes = r.notes(false)?
+        assert notes.len() == 2
+        assert notes[0].body == "second"
+        assert notes[1].body == "first, longer — ünïcode 日本" && notes[1].caret == 3 && notes[1].modified == 300
+        assert r.setting("theme") == .Some("Blood Dark")
+        assert r.setting("nothing") is .None
+    }
+}
+
+priv fn fill(dir: str) needs { std.sys.Fs } fails { bloodnote.store.Failed } {
+    let s = bloodnote.store.Store.open(dir)?
+    defer bloodnote.store.Store.close(move s)
+    let a = s.add("first", 100)?
+    let b = s.add("second", 200)?
+    s.save(a, "first, longer — ünïcode 日本", 3, 300)?
+    s.reorder([b, a])?
+    s.set("theme", "Blood Light")?
+    s.set("theme", "Blood Dark")?
+}
+
+test "The Void keeps a note until it is destroyed" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloodnote")?
+        defer std.r#test.TempDir.close(move t)?
+        let s = bloodnote.store.Store.open(t.path())?
+        defer bloodnote.store.Store.close(move s)
+        let a = s.add("one", 1)?
+        let b = s.add("two", 2)?
+        s.banish(a, 50)?
+        assert s.notes(false)?.len() == 1
+        assert s.notes(true)?[0].body == "one"
+        s.banish(a, 0)?
+        let n = s.notes(false)?
+        assert n[1].id == a
+        s.destroy(b)?
+        assert s.notes(false)?.len() == 1 && s.notes(true)?.len() == 0
+    }
+}
+
+test "saving on every key is quick enough" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloodnote")?
+        defer std.r#test.TempDir.close(move t)?
+        let s = bloodnote.store.Store.open(t.path())?
+        defer bloodnote.store.Store.close(move s)
+        let a = s.add("", 1)?
+        let body = "a note of ordinary length, about a line or two. ".clone()
+        let from = std.perf.now_ns()
+        for i in 0..200 {
+            body.push("x")
+            s.save(a, body, i, 5)?
+        }
+        let each = (std.perf.now_ns() - from) / 200
+        dbg(each)
+        assert each < 8_000_000
+    }
+}

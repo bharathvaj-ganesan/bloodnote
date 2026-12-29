@@ -1,0 +1,35 @@
+/// The AppKit shim in `src/native/shell.m`, as Blood sees it. Only what `ui.WindowHost` lacks.
+namespace bloodnote.native
+
+/// `HostEvent` id the shim posts when its queue holds something (`BN_WAKE`).
+pub const WAKE: u32 = 9000
+
+pub extern service Mac {
+    fn attach(host: u64) -> u64 = "bn_attach"
+    fn next(mut out: [f64]) -> u64 = "bn_next"
+    fn take_scroll(on: u64) = "bn_take_scroll"
+    fn set_pinned(host: u64, on: u64) = "bn_set_pinned"
+    fn focus(host: u64) = "bn_focus"
+    fn yield_focus() = "bn_yield"
+    fn is_key(host: u64) -> u64 = "bn_is_key"
+    fn minimize(host: u64) = "bn_minimize"
+    fn frame(host: u64, mut out: [f64]) -> u64 = "bn_frame"
+    fn set_frame(host: u64, x: f64, y: f64, w: f64, h: f64, clamp: u64) = "bn_set_frame"
+    fn pointer(mut out: [f64]) -> u64 = "bn_pointer"
+    fn drag_window(host: u64) = "bn_drag_window"
+    fn cursor_diagonal(rising: u64) = "bn_cursor_diagonal"
+    fn system_dark() -> u64 = "bn_system_dark"
+    fn open_url(url: [u8]) -> u64 = "bn_open_url"
+    fn reveal(path: [u8]) -> u64 = "bn_reveal"
+    fn confirm(title: [u8], body: [u8], yes: [u8], suppress: u64) -> u64 = "bn_confirm"
+    fn menu_begin(title: [u8]) = "bn_menu_begin"
+    fn menu_clear() = "bn_menu_clear"
+    fn menu_separator() = "bn_menu_separator"
+    fn menu_item(title: [u8], key: u32, mods: u32, command: i32, at: i32) = "bn_menu_item"
+    fn menu_check(command: i32, on: u64) = "bn_menu_check"
+    fn translucent(host: u64, on: u64, dark: u64) = "bn_translucent"
+    fn capture(host: u64, path: [u8]) -> u64 = "bn_capture"
+    fn fake_scroll(host: u64, dx: f64, dy: f64, phase: u64, momentum: u64) = "bn_fake_scroll"
+    fn fake_mouse(host: u64, kind: u32, x: f64, y: f64, mods: u32, clicks: u64) = "bn_fake_mouse"
+    fn fake_key(host: u64, chars: [u8], keycode: u32, mods: u32) = "bn_fake_key"
+}

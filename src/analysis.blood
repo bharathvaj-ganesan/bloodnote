@@ -1,0 +1,475 @@
+/// The seam between the note's text and what the person sees.
+///
+/// The editor hands over the text, the caret and the options, and gets back plain data: which byte
+/// ranges have which role, what to show that isn't in the note, and what stands in the gutter. No
+/// view parses text and nothing here knows about pixels.
+///
+/// The rules below are a STAND-IN (keyword colours, `list` with `/x`, `sum`, links, simple Markdown)
+/// until `bloodnote_engine` answers instead. Keep the types and the `pub fn` signatures; replace the
+/// bodies.
+namespace bloodnote.analysis
+
+@derive(Copy, Eq, Show)
+pub enum Mode { Plain, List, Math, Sum, Average, Count, Code, Timer, Paste }
+
+/// What a range of text is. The theme gives each role its colour. `Bold`, `Italic`, `Underline`,
+/// `Strike` and the headings add to whatever colour is already there.
+@derive(Copy, Eq, Show)
+pub enum Role {
+    Text, Keyword, Title, Variable, Operator, Result, Link, Comment, Dimmed, Code
+    Heading1, Heading2, Heading3, Bold, Italic, Underline, Strike
+}
+
+/// Bytes `lo..hi` of the note have `role`. Later spans win over earlier ones.
+@derive(Copy, Eq, Show)
+pub struct Span { lo: u64, hi: u64, role: Role }
+
+/// A link drawn short: `lead`, the bytes `lo..head`, `...`, the bytes `tail..hi`, `trail`. The note
+/// keeps the whole address.
+@derive(Eq)
+pub struct Shrink { lo: u64, head: u64, tail: u64, hi: u64, trail: str }
+
+/// Text that isn't in the note, shown right after byte `after` (the end of a line).
+@derive(Eq)
+pub struct Virtual { after: u64, text: str, role: Role }
+
+/// A line that isn't in the note, shown below everything (`Total: 37.25`) after `gap` empty lines.
+@derive(Eq)
+pub struct Footer { text: str, role: Role, gap: u64 = 1 }
+
+@derive(Copy, Eq, Show)
+pub enum MarkKind { Checkbox, Bullet, Number }
+
+/// A checkbox, bullet or number in the gutter of the line starting at `line`. The marker's own
+/// characters `lo..hi` are not drawn. `label` is what a number shows, such as `2.` or `a.`.
+@derive(Eq)
+pub struct Marker { line: u64, lo: u64, hi: u64, kind: MarkKind, checked: bool = false, indent: u64 = 0, label: str = "" }
+
+/// Stacked minutes and seconds over a dotted line, `progress` of it lit.
+@derive(Eq)
+pub struct Timer { top: str, bottom: str, progress: f32, paused: bool = false }
+
+/// What stands in the left gutter besides markers.
+pub struct Gutter { timer: Option<Timer> = .None, paste: bool = false }
+
+pub struct Analysis {
+    mode: Mode = .Plain
+    title: str = ""
+    spans: Vec<Span> = []
+    shrinks: Vec<Shrink> = []
+    virtuals: Vec<Virtual> = []
+    footers: Vec<Footer> = []
+    markers: Vec<Marker> = []
+    /// Dimmed lines under the first line that teach a mode, while there is nothing else.
+    hints: Vec<str> = []
+    gutter: Gutter = Gutter {}
+}
+
+/// `words[0]` is the main one, which the `/` menu types.
+pub struct Keyword { mode: Mode, words: Vec<str> }
+
+pub struct Options {
+    keywords: Vec<Keyword> = default_keywords()
+    keywords_on: bool = true
+    check: str = "/x"
+    links: bool = true
+    shorten: bool = true
+    markdown: bool = true
+    checkboxes: bool = true
+    bullets: bool = true
+    numbers: bool = true
+}
+
+/// A replacement of `lo..hi`, and where the caret goes.
+@derive(Eq)
+pub struct Change { lo: u64, hi: u64, text: str, caret: u64 }
+
+pub fn default_keywords() -> Vec<Keyword> {
+    [
+        Keyword { mode: .List, words: ["list"] }
+        Keyword { mode: .Math, words: ["math"] }
+        Keyword { mode: .Sum, words: ["sum"] }
+        Keyword { mode: .Average, words: ["avg"] }
+        Keyword { mode: .Count, words: ["count"] }
+        Keyword { mode: .Code, words: ["code"] }
+    ]
+}
+
+/// What the `/` menu says each keyword does.
+pub fn describe(m: Mode) -> str {
+    match m {
+        .List => "check things off"
+        .Math => "calculate as you type"
+        .Sum => "add up every number"
+        .Average => "average every number"
+        .Count => "count lines and words"
+        .Code => "keep a snippet"
+        .Timer => "start a timer"
+        .Paste => "collect what you copy"
+        .Plain => ""
+    }
+}
+
+priv struct Head { mode: Mode, lo: u64, hi: u64, title: u64, end: u64 }
+
+/// The keyword on the first line, with its optional `: title`.
+priv fn read_head(s: str, o: Options) -> Head {
+    let end = bloodnote.text.line_end(s, 0)
+    let none = Head { mode: .Plain, lo: 0, hi: 0, title: end, end }
+    if !o.keywords_on { return none }
+    let lo = bloodnote.text.skip_blank(s, 0, end)
+    for k in o.keywords {
+        for w in k.words {
+            if w.is_empty() || !bloodnote.text.starts_at_any_case(s, lo, w) { continue }
+            let hi = lo + w.len()
+            let next = bloodnote.text.skip_blank(s, hi, end)
+            if next == end { return Head { mode: k.mode, lo, hi, title: end, end } }
+            if s.byte(next) == ':' {
+                return Head { mode: k.mode, lo, hi: next + 1, title: bloodnote.text.skip_blank(s, next + 1, end), end }
+            }
+        }
+    }
+    none
+}
+
+pub fn mode_of(s: str, o: Options) -> Mode { read_head(s, o).mode }
+
+/// `caret` is `.None` while the note isn't being edited. A link stays whole while the caret is in it
+/// or its start is in `expanded`.
+pub fn analyze(s: str, caret: Option<u64>, o: Options, expanded: [u64]) -> Analysis {
+    let a = Analysis {}
+    let head = read_head(s, o)
+    a.mode = head.mode
+    if !(head.mode is .Plain) {
+        a.spans.push(Span { lo: head.lo, hi: head.hi, role: .Keyword })
+        if head.title < head.end {
+            a.spans.push(Span { lo: head.title, hi: head.end, role: .Title })
+            a.title = s[head.title..head.end].clone()
+        }
+    }
+    if a.mode is .Code {
+        if head.end < s.len() { a.spans.push(Span { lo: head.end, hi: s.len(), role: .Code }) }
+        return a
+    }
+    let number: u64 = 0
+    let at: u64 = if a.mode is .Plain { 0 } else { head.end + 1 }
+    let total: i64 = 0
+    while at <= s.len() {
+        let end = bloodnote.text.line_end(s, at)
+        let first = bloodnote.text.skip_blank(s, at, end)
+        if first == end {
+            number = 0
+            at = end + 1
+            continue
+        }
+        if bloodnote.text.starts_at(s, first, "//") {
+            a.spans.push(Span { lo: at, hi: end, role: .Comment })
+            at = end + 1
+            continue
+        }
+        let level = heading_level(s, first, end, o)
+        if level > 0 {
+            a.spans.push(Span { lo: at, hi: end, role: match level { 1 => .Heading1, 2 => .Heading2, _ => .Heading3 } })
+            a.spans.push(Span { lo: first, hi: first + level + 1, role: .Dimmed })
+        } else if a.mode is .List {
+            list_line(mut a, s, at, first, end, o)
+        } else {
+            number = marker_line(mut a, s, at, first, end, number, o)
+        }
+        if a.mode is .Sum { total += sum_line(s, at, end) }
+        inline_marks(mut a, s, at, end, o)
+        links(mut a, s, at, end, caret, o, expanded)
+        at = end + 1
+    }
+    if a.mode is .Sum && total != 0 {
+        a.footers.push(Footer { text: "Total: ${money(total)}", role: .Result })
+    }
+    a
+}
+
+priv fn heading_level(s: str, first: u64, end: u64, o: Options) -> u64 {
+    if !o.markdown { return 0 }
+    let n: u64 = 0
+    while first + n < end && n < 4 && s.byte(first + n) == '#' { n += 1 }
+    if n > 0 && n < 4 && first + n < end && s.byte(first + n) == ' ' { n } else { 0 }
+}
+
+priv fn indent_of(s: str, at: u64, first: u64) -> u64 {
+    let n: u64 = 0
+    for i in at..first { n += if s.byte(i) == '\t' { 2 } else { 1 } }
+    n / 2
+}
+
+priv fn list_line(mut a: Analysis, s: str, at: u64, first: u64, end: u64, o: Options) {
+    let last = bloodnote.text.trim_right(s, first, end)
+    let checked = is_checked(s, first, last, o.check)
+    a.markers.push(Marker { line: at, lo: at, hi: first, kind: .Checkbox, checked, indent: indent_of(s, at, first) })
+    if checked {
+        let words = bloodnote.text.trim_right(s, first, last - o.check.len())
+        a.spans.push(Span { lo: first, hi: last, role: .Dimmed })
+        a.spans.push(Span { lo: first, hi: words, role: .Strike })
+    }
+}
+
+priv fn is_checked(s: str, first: u64, last: u64, check: str) -> bool {
+    !check.is_empty() && last >= first + check.len() && bloodnote.text.starts_at(s, last - check.len(), check)
+        && (last == first + check.len() || s.byte(last - check.len() - 1) == ' ')
+}
+
+/// `[] `, `[x] `, `- [ ] `, `- ` and `1. ` in any note. Returns the number a next line continues.
+priv fn marker_line(mut a: Analysis, s: str, at: u64, first: u64, end: u64, number: u64, o: Options) -> u64 {
+    let indent = indent_of(s, at, first)
+    if box_at(s, first, end) is .Some((hi, checked)) && o.checkboxes {
+        a.markers.push(Marker { line: at, lo: at, hi, kind: .Checkbox, checked, indent })
+        if checked && hi < end {
+            a.spans.push(Span { lo: hi, hi: end, role: .Dimmed })
+            a.spans.push(Span { lo: hi, hi: end, role: .Strike })
+        }
+        return 0
+    }
+    if o.bullets && bloodnote.text.starts_at(s, first, "- ") {
+        a.markers.push(Marker { line: at, lo: at, hi: first + 2, kind: .Bullet, indent })
+        return 0
+    }
+    let i = first
+    while i < end && bloodnote.text.is_digit(s.byte(i)) { i += 1 }
+    if o.numbers && i > first && i - first < 5 && bloodnote.text.starts_at(s, i, ". ") {
+        let n = if number > 0 { number + 1 } else { std.num.parse_u64(s[first..i]) ?? 1 }
+        a.markers.push(Marker { line: at, lo: at, hi: i + 2, kind: .Number, indent, label: "$n." })
+        return n
+    }
+    0
+}
+
+/// A checkbox typed at `first`: where its text starts and whether it is checked.
+priv fn box_at(s: str, first: u64, end: u64) -> Option<(u64, bool)> {
+    let i = if bloodnote.text.starts_at(s, first, "- [") { first + 2 } else { first }
+    for (mark, checked) in [("[] ", false), ("[ ] ", false), ("[x] ", true), ("[X] ", true)] {
+        if i + mark.len() <= end + 1 && bloodnote.text.starts_at(s, i, mark) { return .Some((i + mark.len(), checked)) }
+    }
+    .None
+}
+
+/// Every number in the line, in hundredths, so `$4.25` adds up exactly.
+priv fn sum_line(s: str, at: u64, end: u64) -> i64 {
+    let sum: i64 = 0
+    let i = at
+    while i < end {
+        if !bloodnote.text.is_digit(s.byte(i)) || (i > at && bloodnote.text.is_word(s.byte(i - 1))) {
+            i += 1
+            continue
+        }
+        let whole: i64 = 0
+        let start = i
+        while i < end && (bloodnote.text.is_digit(s.byte(i)) || (s.byte(i) == ',' && i + 1 < end && bloodnote.text.is_digit(s.byte(i + 1)))) {
+            if s.byte(i) != ',' && whole < 1_000_000_000_000 { whole = whole * 10 + (s.byte(i) - '0').to_i64() }
+            i += 1
+        }
+        let cents: i64 = 0
+        if i + 1 < end && s.byte(i) == '.' && bloodnote.text.is_digit(s.byte(i + 1)) {
+            cents = (s.byte(i + 1) - '0').to_i64() * 10
+            i += 2
+            if i < end && bloodnote.text.is_digit(s.byte(i)) { cents += (s.byte(i) - '0').to_i64() }
+            while i < end && bloodnote.text.is_digit(s.byte(i)) { i += 1 }
+        }
+        let minus = start > at && s.byte(start - 1) == '-' && (start == at + 1 || s.byte(start - 2) == ' ')
+        sum += if minus { 0 - (whole * 100 + cents) } else { whole * 100 + cents }
+    }
+    sum
+}
+
+/// Hundredths as `1,904.00`.
+pub fn money(n: i64) -> str {
+    let v = if n < 0 { 0 - n } else { n }
+    let digits = "${v / 100}"
+    let out = if n < 0 { "-" } else { "" }
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    let c = v % 100
+    out.push(if c < 10 { ".0$c" } else { ".$c" })
+    out
+}
+
+priv fn inline_marks(mut a: Analysis, s: str, at: u64, end: u64, o: Options) {
+    if !o.markdown { return }
+    let i = at
+    while i + 1 < end {
+        let hit = false
+        for (mark, role) in [("**", Role.Bold), ("~~", Role.Strike), ("__", Role.Underline), ("*", Role.Italic)] {
+            if !bloodnote.text.starts_at(s, i, mark) { continue }
+            let from = i + mark.len()
+            if from >= end || s.byte(from) == ' ' { break }
+            let close = from
+            while close + mark.len() <= end && !bloodnote.text.starts_at(s, close, mark) { close += 1 }
+            if close + mark.len() > end || close == from || s.byte(close - 1) == ' ' { break }
+            a.spans.push(Span { lo: from, hi: close, role })
+            a.spans.push(Span { lo: i, hi: from, role: .Dimmed })
+            a.spans.push(Span { lo: close, hi: close + mark.len(), role: .Dimmed })
+            i = if mark == "**" { from } else { close + mark.len() }
+            hit = true
+            break
+        }
+        if !hit { i += 1 }
+    }
+}
+
+/// The address that covers byte `at`, for opening and expanding.
+pub fn link_at(s: str, at: u64) -> Option<(u64, u64)> {
+    let lo = bloodnote.text.line_start(s, at)
+    let end = bloodnote.text.line_end(s, at)
+    while lo < end {
+        let .Some((a, b)) = next_link(s, lo, end) else { return .None }
+        if at >= a && at <= b { return .Some((a, b)) }
+        lo = b
+    }
+    .None
+}
+
+priv fn next_link(s: str, from: u64, end: u64) -> Option<(u64, u64)> {
+    let i = from
+    while i < end {
+        if (i == from || !bloodnote.text.is_word(s.byte(i - 1)))
+            && (bloodnote.text.starts_at(s, i, "https://") || bloodnote.text.starts_at(s, i, "http://")) {
+            let j = i
+            while j < end && s.byte(j) > ' ' && s.byte(j) != '"' && s.byte(j) != '<' && s.byte(j) != '>' { j += 1 }
+            while j > i && (s.byte(j - 1) == '.' || s.byte(j - 1) == ',' || s.byte(j - 1) == ')' || s.byte(j - 1) == ';') { j -= 1 }
+            if j > i + 8 { return .Some((i, j)) }
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn links(mut a: Analysis, s: str, at: u64, end: u64, caret: Option<u64>, o: Options, expanded: [u64]) {
+    if !o.links { return }
+    let i = at
+    while i < end {
+        let .Some((lo, hi)) = next_link(s, i, end) else { return }
+        a.spans.push(Span { lo, hi, role: .Link })
+        let inside = caret is .Some(c) && c > lo && c < hi
+        let open = false
+        for x in expanded { if x == lo { open = true } }
+        if o.shorten && !inside && !open {
+            let host = lo + (if bloodnote.text.starts_at(s, lo, "https://") { 8 } else { 7 })
+            if bloodnote.text.starts_at(s, host, "www.") { host += 4 }
+            let slash = host
+            while slash < hi && s.byte(slash) != '/' { slash += 1 }
+            // Only worth it when the short form saves room.
+            if slash + 12 < hi {
+                let tail = hi - 6
+                while !s.is_char_boundary(tail) { tail -= 1 }
+                let twin: u64 = 1
+                for k in a.shrinks { if s[k.lo..k.hi] == s[lo..hi] { twin += 1 } }
+                a.shrinks.push(Shrink { lo, head: slash + 1, tail, hi, trail: if twin > 1 { "[$twin]+" } else { "+" } })
+            }
+        }
+        i = hi
+    }
+}
+
+/// Checks or unchecks the line that holds `at`. `.None` when that line can't be checked.
+pub fn toggle_check(s: str, at: u64, o: Options) -> Option<Change> {
+    let lo = bloodnote.text.line_start(s, at)
+    let end = bloodnote.text.line_end(s, at)
+    let first = bloodnote.text.skip_blank(s, lo, end)
+    if first == end { return .None }
+    if mode_of(s, o) is .List {
+        if lo == 0 || bloodnote.text.starts_at(s, first, "//") { return .None }
+        let last = bloodnote.text.trim_right(s, first, end)
+        if is_checked(s, first, last, o.check) {
+            let words = bloodnote.text.trim_right(s, first, last - o.check.len())
+            return .Some(Change { lo: words, hi: end, text: "", caret: words })
+        }
+        return .Some(Change { lo: last, hi: end, text: " ${o.check}", caret: last + 1 + o.check.len() })
+    }
+    let .Some((hi, checked)) = box_at(s, first, end) else { return .None }
+    let open = hi - (if checked { 4 } else if s.byte(hi - 3) == '[' { 3 } else { 4 })
+    .Some(Change { lo: open, hi, text: if checked { "[] " } else { "[x] " }, caret: end })
+}
+
+/// What Return does at `caret`: goes on with a marker, or ends an empty item. `.None` is a plain
+/// new line.
+pub fn newline(s: str, caret: u64, o: Options) -> Option<Change> {
+    let lo = bloodnote.text.line_start(s, caret)
+    let end = bloodnote.text.line_end(s, caret)
+    let first = bloodnote.text.skip_blank(s, lo, end)
+    if mode_of(s, o) is .Code { return .None }
+    let pad = s[lo..first].clone()
+    let next = ""
+    let text = first
+    if box_at(s, first, end) is .Some((hi, _)) && o.checkboxes {
+        next = if bloodnote.text.starts_at(s, first, "- ") { "- [ ] " } else { "[] " }
+        text = hi
+    } else if o.bullets && bloodnote.text.starts_at(s, first, "- ") {
+        next = "- "
+        text = first + 2
+    } else {
+        let i = first
+        while i < end && bloodnote.text.is_digit(s.byte(i)) { i += 1 }
+        if o.numbers && i > first && bloodnote.text.starts_at(s, i, ". ") {
+            next = "${(std.num.parse_u64(s[first..i]) ?? 0) + 1}. "
+            text = i + 2
+        } else if first == lo { return .None }
+    }
+    if caret < text { return .None }
+    if bloodnote.text.skip_blank(s, text, end) == end {
+        return .Some(Change { lo, hi: end, text: "", caret: lo })
+    }
+    let add = "\n$pad$next"
+    .Some(Change { lo: caret, hi: caret, text: add.clone(), caret: caret + add.len() })
+}
+
+/// The note as other apps should get it: no keyword, no check marks typed for `list`.
+pub fn copy_text(s: str, o: Options, skip_keyword: bool) -> str {
+    let head = read_head(s, o)
+    if head.mode is .Plain || !skip_keyword { return s.clone() }
+    let out = ""
+    if head.title < head.end { out.push(s[head.title..head.end]) }
+    let at = head.end + 1
+    while at <= s.len() {
+        let end = bloodnote.text.line_end(s, at)
+        let last = bloodnote.text.trim_right(s, at, end)
+        if head.mode is .List && is_checked(s, at, last, o.check) {
+            last = bloodnote.text.trim_right(s, at, last - o.check.len())
+        } else { last = end }
+        if !out.is_empty() || at > head.end + 1 { out.push("\n") }
+        out.push(s[at..last])
+        at = end + 1
+    }
+    out
+}
+
+@derive(Copy)
+pub struct PasteRules { spaces: bool = true, numbers: bool = true, bullets: bool = true, markdown: bool = false, empty: bool = false }
+
+/// Clipboard text without another app's formatting.
+pub fn clean_paste(s: str, r: PasteRules) -> str {
+    let out = ""
+    let rest = s.replace("\r\n", "\n").replace("\r", "\n")
+    let lines = rest.split("\n")
+    let shown: u64 = 0
+    for l in lines {
+        let lo: u64 = if r.spaces { bloodnote.text.skip_blank(l, 0, l.len()) } else { 0 }
+        let hi = if r.spaces { bloodnote.text.trim_right(l, lo, l.len()) } else { l.len() }
+        if r.bullets && lines.len() > 1 {
+            for b in ["- ", "* ", "• ", "◦ ", "▪ "] {
+                if lo + b.len() <= hi && bloodnote.text.starts_at(l, lo, b) {
+                    lo += b.len()
+                    break
+                }
+            }
+        }
+        if r.numbers && lines.len() > 1 {
+            let i = lo
+            while i < hi && bloodnote.text.is_digit(l.byte(i)) { i += 1 }
+            if i > lo && i + 1 < hi && (l.byte(i) == '.' || l.byte(i) == ')') && l.byte(i + 1) == ' ' { lo = i + 2 }
+        }
+        if r.empty && lo >= hi { continue }
+        if shown > 0 { out.push("\n") }
+        out.push(l[lo..hi])
+        shown += 1
+    }
+    if r.markdown { out.replace("**", "").replace("__", "").replace("~~", "").replace("`", "") } else { out }
+}
