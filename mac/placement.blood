@@ -1,0 +1,48 @@
+/// Where Bloodnote lives: the Dock, the menu bar, both or neither, and where a note drops down.
+namespace bloodnote_mac
+
+/// Settings > General > Menu bar & Dock.
+@derive(Copy, Eq, Show)
+pub enum Placement {
+    DockOnly,
+    /// An icon in the menu bar that shows and hides the ordinary window.
+    PseudoMenuBar,
+    DockAndPseudoMenuBar,
+    /// An icon in the menu bar with a note that drops down from it.
+    MenuBar,
+    /// Neither: only the global hotkey and launchers reach the app, and it has no system menu.
+    Nothing,
+}
+
+pub fn Placement.in_dock(p: Placement) -> bool { p is .DockOnly | .DockAndPseudoMenuBar }
+
+pub fn Placement.has_status_item(p: Placement) -> bool { p is .PseudoMenuBar | .DockAndPseudoMenuBar | .MenuBar }
+
+pub fn Placement.drops_down(p: Placement) -> bool { p is .MenuBar }
+
+/// A rectangle in points in macOS's global space: the origin is the bottom left of the first screen,
+/// as in `ui.Window.set_panel_origin` and `ui.DisplayMetrics`.
+@derive(Copy, Eq, Show)
+pub struct ScreenRect {
+    pub x: f64
+    pub y: f64
+    pub w: f64
+    pub h: f64
+}
+
+/// The menu bar item, and the part of its screen that windows may use.
+@derive(Copy, Eq, Show)
+pub struct StatusFrame {
+    pub item: ScreenRect
+    pub screen: ScreenRect
+}
+
+/// The bottom left corner of a `w` by `h` note hanging centred under the item, `gap` points below
+/// it, kept inside the screen.
+pub fn StatusFrame.drop_origin(f: StatusFrame, w: f64, h: f64, gap: f64 = 4.0) -> (f64, f64) {
+    let wanted = f.item.x + f.item.w / 2.0 - w / 2.0
+    let right = f.screen.x + f.screen.w - w - 8.0
+    let left = f.screen.x + 8.0
+    let x = if wanted > right && right > left { right } else if wanted < left || right <= left { left } else { wanted }
+    (x, f.item.y - gap - h)
+}

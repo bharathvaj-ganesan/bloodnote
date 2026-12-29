@@ -1,0 +1,193 @@
+/// Turning a note into something another app takes. Pure: these only build text, `Host` sends it.
+///
+/// Note text goes into a URL only through `std.url.encode_component`, which leaves nothing but
+/// letters, digits and `-._~` (and a few harmless marks) as they are, so a note can't end its own
+/// parameter or start another. It goes into Apple Notes' HTML only through `escape_html`.
+namespace bloodnote_mac
+
+/// A note on its way out. `title` may be empty.
+@derive(Eq, Show)
+pub struct Note {
+    pub title: str
+    pub body: str
+}
+
+/// Why a link or an export URL can't be made.
+@derive(Eq, Show)
+pub enum LinkError {
+    /// Not a web address: only `http://` and `https://` with a host are links.
+    NotWeb,
+    /// The custom URL isn't one: it needs a scheme first, and no spaces or control characters.
+    BadTemplate,
+    /// This scheme could run code or reach files, or it is Bloodnote's own.
+    ForbiddenScheme { scheme: str },
+    /// The note is too long to hand over in a URL. Export it to a file instead.
+    TooLong,
+}
+
+/// `obsidian://new`: a new note called like the title. `vault` is the vault's name; without one,
+/// Obsidian uses the vault that was open last.
+pub fn obsidian_url(note: Note, vault: Option<str>) -> str fails { LinkError } {
+    let out = "obsidian://new?"
+    if vault is .Some(name) {
+        if !name.is_empty() { push_param(mut out, "vault", name) }
+    }
+    push_param(mut out, "name", file_name(note.title))
+    push_param(mut out, "content", note.body)
+    fits(move out)?
+}
+
+/// `bear://x-callback-url/create`.
+pub fn bear_url(note: Note) -> str fails { LinkError } {
+    let out = "bear://x-callback-url/create?"
+    push_param(mut out, "title", note.title)
+    push_param(mut out, "text", note.body)
+    fits(move out)?
+}
+
+/// Fills `{CONTENT}`, `{TITLE}` and `{DATE}` in a URL that the person wrote in Settings.
+///
+/// In front of the first `?` the manual's rule holds: `&` becomes `+` and `%` becomes ` percent`,
+/// because apps that read the note from the path split it after decoding.
+pub fn custom_url(template: str, note: Note, date: str) -> str fails { LinkError } {
+    let scheme = scheme_of(template) ?? fail .BadTemplate
+    if !may_open(scheme) || std.text.eq_ignore_ascii_case(scheme, "bloodnote") {
+        fail .ForbiddenScheme { scheme: scheme.to_owned() }
+    }
+    let marks = [("{CONTENT}", note.body.clone()), ("{TITLE}", note.title.clone()), ("{DATE}", date.clone())]
+    let bare = template.clone()
+    for (mark, _) in marks { bare = bare.replace(mark, "") }
+    if !is_plain_url(bare) { fail .BadTemplate }
+
+    let query_from = template.find("?") ?? template.len()
+    let out = ""
+    let at: u64 = 0
+    while at < template.len() {
+        let next = template.find_from("{", at) ?? template.len()
+        out.push(template[at..next])
+        at = next
+        if at == template.len() { break }
+        let known = for (mark, value) in marks {
+            if !template[at..].starts_with(mark) { continue }
+            let text = if at < query_from { value.replace("%", " percent").replace("&", "+") } else { value.clone() }
+            std.url.encode_component(mut out, text)
+            at += mark.len()
+            break true
+        } else { false }
+        if !known { fail .BadTemplate }
+    }
+    fits(move out)?
+}
+
+/// `url` if it is a web address that `Host.open_url` may be given.
+pub fn web_link(url: str) -> str fails { LinkError } {
+    let scheme = scheme_of(url) ?? fail .NotWeb
+    let web = std.text.eq_ignore_ascii_case(scheme, "https") || std.text.eq_ignore_ascii_case(scheme, "http")
+    if !web || !url[scheme.len()..].starts_with("://") { fail .NotWeb }
+    let parsed = std.url.parse_view(url) catch { std.Malformed { .. } => fail .NotWeb }
+    if parsed.host.is_empty() { fail .NotWeb }
+    fits(url.clone())?
+}
+
+/// A note's text as the HTML that Apple Notes stores: one `<div>` a line, everything else escaped.
+pub fn notes_html(body: str) -> str {
+    let out = ""
+    for line in std.text.lines(body) {
+        out.push("<div>")
+        if line.is_empty() { out.push("<br>") } else { escape_html(mut out, line) }
+        out.push("</div>")
+    }
+    out
+}
+
+/// A file name (without extension) from a note's title: no path separators, nothing that Obsidian
+/// refuses, not hidden, at most 80 characters. `Untitled` when nothing is left.
+pub fn file_name(title: str) -> str {
+    let out = ""
+    let count: u64 = 0
+    for c in title.chars() {
+        if count == 80 { break }
+        let bad = c < 32 || (c >= 127 && c < 160) || is_name_mark(c)
+        // One space for any run of them, and never a leading dot or space.
+        if bad || c == ' ' {
+            if !out.is_empty() && !out.ends_with(" ") {
+                out.push(" ")
+                count += 1
+            }
+        } else if !(c == '.' && out.is_empty()) {
+            out.push_char(c)
+            count += 1
+        }
+    }
+    let name = out.trim()
+    if name.is_empty() { "Untitled" } else { name }
+}
+
+priv fn is_name_mark(c: u32) -> bool {
+    for mark in "/\\:*?\"<>|#^[]".chars() { if c == mark { return true } }
+    false
+}
+
+priv fn push_param(mut out: str, name: str, value: str) {
+    if !out.ends_with("?") { out.push("&") }
+    out.push(name)
+    out.push("=")
+    std.url.encode_component(mut out, value)
+}
+
+/// The shim and `parse_url` stop at the same length.
+priv fn fits(move url: str) -> str fails { LinkError } {
+    if url.len() > MAX_URL_BYTES { fail .TooLong }
+    url
+}
+
+priv fn escape_html(mut out: str, line: str) {
+    let spaces: u64 = 0
+    for c in line.chars() {
+        // HTML folds spaces: keep an indent, and every second space of a run.
+        if c == ' ' {
+            out.push(if spaces % 2 == 0 && (spaces > 0 || out.ends_with(">")) { "&nbsp;" } else { " " })
+            spaces += 1
+            continue
+        }
+        spaces = 0
+        if c == '&' { out.push("&amp;") }
+        else if c == '<' { out.push("&lt;") }
+        else if c == '>' { out.push("&gt;") }
+        else if c == '"' { out.push("&quot;") }
+        else if c == '\'' { out.push("&#39;") }
+        else if c == '\t' { out.push("&nbsp;&nbsp;&nbsp; ") }
+        else { out.push_char(c) }
+    }
+}
+
+/// The scheme of `url`, or none when it doesn't start with one.
+priv fn scheme_of(url: str) -> Option<view str> from { url } {
+    let end = url.find(":") ?? return .None
+    let scheme: view str = url[..end]
+    if scheme.is_empty() || !std.text.is_ascii_alpha(scheme.byte(0)) { return .None }
+    for i in 0..scheme.len() {
+        let b = scheme.byte(i)
+        if !(std.text.is_ascii_alnum(b) || b == '+' || b == '-' || b == '.') { return .None }
+    }
+    .Some(scheme)
+}
+
+/// Schemes that open files or run what the URL says, whoever wrote it.
+priv fn may_open(scheme: str) -> bool {
+    for bad in ["file", "javascript", "data", "vbscript", "applescript", "about", "bloodnote"] {
+        if std.text.eq_ignore_ascii_case(scheme, bad) { return false }
+    }
+    true
+}
+
+/// No space, control character, quote, backslash or bracket that a URL can't hold as it is.
+priv fn is_plain_url(url: str) -> bool {
+    for i in 0..url.len() {
+        let b = url.byte(i)
+        if b <= 32 || b >= 127 || b == '"' || b == '<' || b == '>' || b == '\\' || b == '{' || b == '}' || b == '|' || b == '^' || b == '`' {
+            return false
+        }
+    }
+    true
+}
