@@ -1,0 +1,56 @@
+<!-- b16-b22. One key makes 4 guests 40; the three results change on the same keystroke. App shot: variables. -->
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; }
+
+    #vars-stage { background: #5A1620; }
+    #vars-stage .line { color: #F5C9C6; font-size: 212px; left: 104px; top: 842px; }
+    #vars-card { --u: 5.6px; left: 134px; top: 34px; }
+    #vars-first { transform-origin: 30% 90%; }
+  </style>
+  <div id="root" data-composition-id="vars" data-width="1920" data-height="1080">
+    <div id="vars-stage" class="fill">
+
+      <div id="vars-card" class="card t-bloodnote-light" data-shot="variables" data-layout-allow-overflow>
+        <span class="run" style="--r:0"><span class="k">math</span><span class="o">:</span> Party</span>
+        <span class="run" style="--r:1"><span class="v">guests</span><span class="o">:</span> 4</span>
+        <span class="run" style="--r:1; --c:9" data-type="2" data-rate="60">0</span>
+        <span class="run" style="--r:2"><span class="v">slices</span><span class="o">:</span> <span class="v">guests</span> <span class="o">x</span> 2 <span class="o">=</span></span>
+        <span class="run r" style="--r:2; --c:21"><span data-gone="2">8.00</span></span>
+        <span class="run r" style="--r:2; --c:21"><span class="pop" data-pop="2">80.00</span></span>
+        <span class="run" style="--r:3"><span class="v">pizzas</span><span class="o">:</span> <span class="v">slices</span> <span class="o">/</span> 8 <span class="o">=</span></span>
+        <span class="run r" style="--r:3; --c:21"><span data-gone="2">1.00</span></span>
+        <span class="run r" style="--r:3; --c:21"><span class="pop" data-pop="2">10.00</span></span>
+        <span class="run" style="--r:4"><span class="v">cost</span><span class="o">:</span> <span class="v">pizzas</span> <span class="o">x</span> $14 <span class="o">=</span></span>
+        <span class="run r" style="--r:4; --c:21"><span data-gone="2">14.00</span></span>
+        <span class="run r" style="--r:4; --c:21"><span class="pop" data-pop="2">140.00</span></span>
+      </div>
+      <canvas class="fill" data-layout-ignore></canvas>
+      <div class="line" id="vars-first"><span class="say" id="vars-1" data-at="0.5">Change</span><span class="say" id="vars-2" data-at="1">one.</span></div>
+      <div class="line"><span class="say" id="vars-3" data-at="2.35">The rest</span><span class="say" id="vars-4" data-at="2.7">follows.</span></div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const BEATS = 6;
+      const { part, mix, snap } = window.bnMath;
+      const { tl, at, all, q } = window.bnFilm(document.getElementById("vars-stage"), BEATS);
+      const LEVEL = 402;
+      gsap.set(q("#vars-card"), { transformOrigin: "50% 0%" });
+      tl.fromTo(q("#vars-card"), { y: 1000, rotation: -4 }, { y: 0, rotation: -2, duration: 0.42, ease: "expo.out" }, 0);
+      tl.to(q("#vars-card"), { rotation: 0, duration: 0.8, ease: "elastic.out(1, 0.45)" }, 0.3);
+
+      // The key lands in the whole window.
+      tl.fromTo(q("#vars-card"), { scale: 1.055 }, { scale: 1, duration: 0.5, ease: "elastic.out(1, 0.5)", immediateRender: false }, at(2));
+      tl.to(q("#vars-first"), { opacity: 0, filter: "blur(10px)", duration: 0.14, ease: "power2.in" }, at(2.05));
+
+      // The card stands in a pool of the ground's own colour.
+      window.bnBlood(q("canvas"), tl, at(BEATS), (t) => [
+        { kind: "level", amount: mix(600, LEVEL, snap(t / 0.3)), size: 8 + 22 * Math.exp(-3.2 * t) + (t < at(2) ? 0 : 26 * Math.exp(-4.5 * (t - at(2)))), seed: 16, ink: "#5A1620" },
+        // The hit throws the pool up and blood off the key that did it.
+        t >= at(2) && t < at(2) + 1.2 && { kind: "spray", x: 378, y: 175, amount: t - at(2), size: 13, extra: 6.2, seed: 63, ink: "#D3122B" },
+      ]);
+      window.__timelines["vars"] = tl;
+    })();
+  </script>
+</template>

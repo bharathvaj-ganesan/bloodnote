@@ -1,0 +1,89 @@
+<!-- b40-b48. The red shrinks into the icon tile, a drop lands in it, the app types its own name. -->
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; }
+
+    #end-stage { background: #FBF4EF; }
+    #end-flood { background: #D3122B; }
+    #end-icon { position: absolute; left: 760px; top: 60px; width: 400px; height: 400px; overflow: visible; }
+    #end-name { position: absolute; left: 430px; top: 474px; width: 1060px; }
+    #end-caret { position: absolute; left: 0; top: 486px; width: 12px; height: 176px; background: #D3122B; }
+    #end-stage .say { left: 0; right: 0; text-align: center; }
+    #end-line { color: #D3122B; font-size: 116px; top: 718px; }
+    #end-url { color: #160B0C; font-size: 60px; top: 876px; letter-spacing: -0.01em; }
+  </style>
+  <div id="root" data-composition-id="end" data-width="1920" data-height="1080">
+    <div id="end-stage" class="fill">
+
+      <!-- assets/brand/icon.svg, inlined so its tile, drop and lines can move -->
+      <svg id="end-icon" viewBox="0 0 1024 1024" aria-label="Bloodnote icon" data-layout-ignore><defs>
+<linearGradient id="end-tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F23A47"/><stop offset=".55" stop-color="#CE1A2E"/><stop offset="1" stop-color="#990A1C"/></linearGradient>
+<linearGradient id="end-paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFDFB"/><stop offset="1" stop-color="#F6DFD5"/></linearGradient>
+<linearGradient id="end-rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".3" stop-color="#fff" stop-opacity=".08"/><stop offset=".75" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#FF8A8A" stop-opacity=".35"/></linearGradient>
+<radialGradient id="end-glow" cx=".5" cy="0" r=".8"><stop offset="0" stop-color="#FF7A7A" stop-opacity=".5"/><stop offset="1" stop-color="#FF7A7A" stop-opacity="0"/></radialGradient>
+<filter id="end-soft" x="-30%" y="-30%" width="160%" height="170%"><feGaussianBlur stdDeviation="22"/></filter>
+<filter id="end-under" x="-10%" y="-10%" width="120%" height="125%"><feGaussianBlur stdDeviation="12"/></filter>
+<clipPath id="end-body"><path d="M424.08 100.00 L599.92 100.00 C693.24 100.00 739.90 100.00 790.12 115.88 C844.96 135.84 888.16 179.04 908.12 233.88 C924.00 284.10 924.00 330.76 924.00 424.08 L924.00 599.92 C924.00 693.24 924.00 739.90 908.12 790.12 C888.16 844.96 844.96 888.16 790.12 908.12 C739.90 924.00 693.24 924.00 599.92 924.00 L424.08 924.00 C330.76 924.00 284.10 924.00 233.88 908.12 C179.04 888.16 135.84 844.96 115.88 790.12 C100.00 739.90 100.00 693.24 100.00 599.92 L100.00 424.08 C100.00 330.76 100.00 284.10 115.88 233.88 C135.84 179.04 179.04 135.84 233.88 115.88 C284.10 100.00 330.76 100.00 424.08 100.00Z"/></clipPath>
+</defs>
+<path d="M424.08 100.00 L599.92 100.00 C693.24 100.00 739.90 100.00 790.12 115.88 C844.96 135.84 888.16 179.04 908.12 233.88 C924.00 284.10 924.00 330.76 924.00 424.08 L924.00 599.92 C924.00 693.24 924.00 739.90 908.12 790.12 C888.16 844.96 844.96 888.16 790.12 908.12 C739.90 924.00 693.24 924.00 599.92 924.00 L424.08 924.00 C330.76 924.00 284.10 924.00 233.88 908.12 C179.04 888.16 135.84 844.96 115.88 790.12 C100.00 739.90 100.00 693.24 100.00 599.92 L100.00 424.08 C100.00 330.76 100.00 284.10 115.88 233.88 C135.84 179.04 179.04 135.84 233.88 115.88 C284.10 100.00 330.76 100.00 424.08 100.00Z" transform="translate(0 10)" fill="#000" fill-opacity=".28" filter="url(#end-under)"/>
+<path d="M424.08 100.00 L599.92 100.00 C693.24 100.00 739.90 100.00 790.12 115.88 C844.96 135.84 888.16 179.04 908.12 233.88 C924.00 284.10 924.00 330.76 924.00 424.08 L924.00 599.92 C924.00 693.24 924.00 739.90 908.12 790.12 C888.16 844.96 844.96 888.16 790.12 908.12 C739.90 924.00 693.24 924.00 599.92 924.00 L424.08 924.00 C330.76 924.00 284.10 924.00 233.88 908.12 C179.04 888.16 135.84 844.96 115.88 790.12 C100.00 739.90 100.00 693.24 100.00 599.92 L100.00 424.08 C100.00 330.76 100.00 284.10 115.88 233.88 C135.84 179.04 179.04 135.84 233.88 115.88 C284.10 100.00 330.76 100.00 424.08 100.00Z" fill="url(#end-tile)"/>
+<path d="M424.08 100.00 L599.92 100.00 C693.24 100.00 739.90 100.00 790.12 115.88 C844.96 135.84 888.16 179.04 908.12 233.88 C924.00 284.10 924.00 330.76 924.00 424.08 L924.00 599.92 C924.00 693.24 924.00 739.90 908.12 790.12 C888.16 844.96 844.96 888.16 790.12 908.12 C739.90 924.00 693.24 924.00 599.92 924.00 L424.08 924.00 C330.76 924.00 284.10 924.00 233.88 908.12 C179.04 888.16 135.84 844.96 115.88 790.12 C100.00 739.90 100.00 693.24 100.00 599.92 L100.00 424.08 C100.00 330.76 100.00 284.10 115.88 233.88 C135.84 179.04 179.04 135.84 233.88 115.88 C284.10 100.00 330.76 100.00 424.08 100.00Z" fill="url(#end-glow)"/>
+<g clip-path="url(#end-body)">
+<g id="end-shade"><path d="M496.4 226.1C505.0 217.2 519.0 217.2 527.6 226.1L676.0 379.0C777.8 483.8 777.8 612.2 676.0 717.0L676.0 717.0C587.5 808.2 436.5 808.2 348.0 717.0L348.0 717.0C246.2 612.2 246.2 483.8 348.0 379.0Z" transform="translate(0 26)" fill="#5A0512" fill-opacity=".55" filter="url(#end-soft)"/></g>
+<path d="M424.08 100.00 L599.92 100.00 C693.24 100.00 739.90 100.00 790.12 115.88 C844.96 135.84 888.16 179.04 908.12 233.88 C924.00 284.10 924.00 330.76 924.00 424.08 L924.00 599.92 C924.00 693.24 924.00 739.90 908.12 790.12 C888.16 844.96 844.96 888.16 790.12 908.12 C739.90 924.00 693.24 924.00 599.92 924.00 L424.08 924.00 C330.76 924.00 284.10 924.00 233.88 908.12 C179.04 888.16 135.84 844.96 115.88 790.12 C100.00 739.90 100.00 693.24 100.00 599.92 L100.00 424.08 C100.00 330.76 100.00 284.10 115.88 233.88 C135.84 179.04 179.04 135.84 233.88 115.88 C284.10 100.00 330.76 100.00 424.08 100.00Z" fill="none" stroke="url(#end-rim)" stroke-width="10"/>
+</g>
+<g id="end-drop"><path d="M496.4 226.1C505.0 217.2 519.0 217.2 527.6 226.1L676.0 379.0C777.8 483.8 777.8 612.2 676.0 717.0L676.0 717.0C587.5 808.2 436.5 808.2 348.0 717.0L348.0 717.0C246.2 612.2 246.2 483.8 348.0 379.0Z" fill="url(#end-paper)"/>
+<rect id="end-bar1" x="376" y="506" width="272" height="42" rx="21" fill="#C4152A"/><rect id="end-bar2" x="376" y="598" width="172" height="42" rx="21" fill="#C4152A"/></g></svg>
+      <div id="end-flood" class="fill" data-layout-ignore></div>
+      <canvas class="fill" data-layout-ignore></canvas>
+      <img id="end-name" src="assets/brand/wordmark.svg" alt="Bloodnote" />
+      <div id="end-caret" data-layout-ignore></div>
+      <span class="say" id="end-line" data-at="3.5">Written in Blood.</span>
+      <span class="say" id="end-url" data-at="3.9">github.com/bharathvaj-ganesan/bloodnote</span>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const BEATS = 8;
+      const { part, mix, snap } = window.bnMath;
+      const { tl, at, all, q } = window.bnFilm(document.getElementById("end-stage"), BEATS);
+
+      const LAND = at(1), HIT = at(2), TYPE = at(2.25);
+      const icon = q("#end-icon"), drop = q("#end-drop"), name = q("#end-name"), caret = q("#end-caret");
+      // The flood closes in on the tile: 80.5% of the icon's box, so 322 px of 400.
+      tl.fromTo(q("#end-flood"), { clipPath: "inset(0px 0px 0px 0px round 0px)" },
+        { clipPath: "inset(99px 799px 659px 799px round 74px)", duration: LAND, ease: "power4.inOut" }, 0);
+      tl.fromTo(q("#end-flood"), { opacity: 1 }, { opacity: 0, duration: 0.1, ease: "none" }, LAND);
+      gsap.set(icon, { transformOrigin: "50% 50%" });
+      tl.fromTo(icon, { opacity: 0 }, { opacity: 1, duration: 0.01 }, LAND - 0.02);
+      tl.fromTo(icon, { scale: 0.93 }, { scale: 1, duration: 0.6, ease: "elastic.out(1.2, 0.45)", immediateRender: false }, LAND);
+      // A drop falls into it and becomes the note.
+      gsap.set([drop, q("#end-shade")], { transformOrigin: "50% 60%" });
+      tl.fromTo([drop, q("#end-shade")], { scale: 0 }, { scale: 1, duration: 0.65, ease: "elastic.out(1, 0.5)" }, HIT);
+      tl.fromTo(icon, { scaleY: 0.9, scaleX: 1.06 }, { scaleY: 1, scaleX: 1, duration: 0.6, ease: "elastic.out(1, 0.4)", immediateRender: false }, HIT);
+      [["#end-bar1", 0.16], ["#end-bar2", 0.26]].forEach(([id, d]) => {
+        gsap.set(q(id), { transformOrigin: "0% 50%" });
+        tl.fromTo(q(id), { scaleX: 0 }, { scaleX: 1, duration: 0.22, ease: "power3.out" }, HIT + d);
+      });
+      // The name is typed, a letter each eighth of a beat; [cut %, end of the letter].
+      const letters = [[85.9, 124.3], [81.36, 165.8], [68.9, 282.6], [56.61, 396.4], [44.24, 508.2], [32.29, 620.7], [20.09, 736.4], [12.06, 808.9], [0, 918.1]];
+      tl.set(name, { clipPath: "inset(-10% 100% -10% 0%)" }, 0);
+      tl.set(caret, { opacity: 0 }, 0);
+      tl.set(caret, { opacity: 1, x: 430 }, HIT);
+      letters.forEach(([cut, end], i) => {
+        const t = TYPE + i * at(1 / 8);
+        tl.set(name, { clipPath: `inset(-10% ${cut}% -10% 0%)` }, t);
+        tl.set(caret, { x: 430 + (end / 926) * 1060 + 10 }, t);
+      });
+      tl.set(caret, { opacity: 0 }, at(3.4));
+      window.bnBlood(q("canvas"), tl, at(BEATS), (t) => {
+        const out = [];
+        const f = part(t, HIT - 0.34, HIT);
+        if (f > 0 && f < 1) out.push({ kind: "drop", x: 480, y: mix(-60, 128, f * f), size: 26, amount: 0.2 + 0.8 * f, ink: "#D3122B" });
+        if (t >= HIT && t < HIT + 1.2) out.push({ kind: "spray", x: 480, y: 90, amount: t - HIT, size: 13, extra: 5.2, seed: 41, ink: "#D3122B" });
+        return out;
+      });
+      window.__timelines["end"] = tl;
+    })();
+  </script>
+</template>

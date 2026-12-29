@@ -1,0 +1,37 @@
+/* Bloodnote's window in the film. --u is the zoom, pixels per point; --t the app's text size, 1 for M and 1.308 for XL. */
+@font-face { font-family: "Bricolage Heavy"; src: url("fonts/Bricolage-ExtraBold.woff2") format("woff2"); font-weight: 800; }
+@font-face { font-family: "Note Mono"; src: url("fonts/DejaVuSansMono.woff2") format("woff2"); font-weight: 400; }
+
+.fill { position: absolute; inset: 0; }
+.say {
+  position: absolute; display: block; white-space: pre; transform-origin: 50% 60%;
+  font-family: "Bricolage Heavy"; font-weight: 800; letter-spacing: -0.03em; line-height: 1;
+}
+.line { position: absolute; display: flex; gap: 0.2em; }
+.line .say { position: relative; }
+.card {
+  position: absolute; width: calc(295 * var(--u)); height: calc(337.5 * var(--u));
+  border-radius: calc(9 * var(--u)); background: var(--card); color: var(--text); overflow: hidden;
+  font-family: "Note Mono"; font-size: calc(11.74 * var(--t, 1) * var(--u)); line-height: calc(19 * var(--t, 1) * var(--u));
+  box-shadow: 0 calc(8 * var(--u)) calc(22 * var(--u)) rgba(40, 5, 10, 0.28);
+}
+.card video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 0 0; }
+.page { position: absolute; inset: 0; }
+/* A run of text at row --r and column --c; Menlo's advance is 0.602 em. */
+.run {
+  position: absolute; white-space: pre;
+  left: calc((38 + var(--c, 0) * 7.068 * var(--t, 1)) * var(--u)); top: calc((28 + var(--r) * 19 * var(--t, 1)) * var(--u));
+}
+.k { color: var(--keyword); } .r { color: var(--result); } .v { color: var(--variable); } .o { color: var(--operator); }
+.wash { position: absolute; border-radius: calc(4 * var(--u)); background: var(--result); opacity: 0; inset: calc(1 * var(--u)) calc(-3 * var(--u)); }
+.pop { display: inline-block; position: relative; transform-origin: 0 50%; }
+.caret { position: absolute; left: 0; top: 0; width: calc(1.5 * var(--u)); height: calc(15.2 * var(--t, 1) * var(--u)); background: var(--caret); }
+.box {
+  position: absolute; left: calc(17.6 * var(--u)); top: calc((32 + var(--r) * 19) * var(--u));
+  width: calc(11 * var(--u)); height: calc(11 * var(--u)); border-radius: calc(2.6 * var(--u));
+  border: calc(1.2 * var(--u)) solid var(--checkbox);
+}
+.box i { position: absolute; inset: calc(-1.2 * var(--u)); border-radius: calc(2.6 * var(--u)); background: var(--checkbox); opacity: 0; }
+.box svg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+.done { color: var(--dimmed); opacity: 0; }
+.strike { position: absolute; left: 0; right: 0; top: 52%; height: calc(1 * var(--u)); background: var(--dimmed); transform-origin: 0 50%; }

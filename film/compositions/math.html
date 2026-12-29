@@ -1,0 +1,40 @@
+<!-- b12-b16. Words and numbers on one line; the result lands on b14. App shot: math. -->
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; }
+
+    #math-stage { background: #D3122B; }
+    #math-stage .line { color: #FBF4EF; font-size: 224px; left: 104px; top: 832px; }
+    #math-card { --u: 6.1px; left: 60px; top: 70px; }
+  </style>
+  <div id="root" data-composition-id="math" data-width="1920" data-height="1080">
+    <div id="math-stage" class="fill">
+
+      <div id="math-card" class="card t-bloodnote-dark" data-shot="math" data-layout-allow-overflow>
+        <span class="run" style="--r:0"><b class="k" style="font-weight: 400">math</b><span class="o">:</span> Party</span>
+        <span class="run" style="--r:2" data-type="0.35" data-rate="16">3 pizzas x $14 + $6 tip</span>
+        <span class="run o" style="--r:2; --c:23" data-type="1.8" data-rate="16"> =</span>
+        <span class="run r" style="--r:2; --c:26"><span class="pop" data-pop="2">48.00</span></span>
+      </div>
+      <canvas class="fill" data-layout-ignore></canvas>
+      <div class="line"><span class="say" id="math-1" data-at="0.5">Do</span><span class="say" id="math-2" data-at="1">the</span><span class="say" id="math-3" data-at="1.5">math.</span></div>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const BEATS = 4;
+      const { part, mix, snap } = window.bnMath;
+      const { tl, at, all, q } = window.bnFilm(document.getElementById("math-stage"), BEATS);
+      const LEVEL = 396;
+      gsap.set(q("#math-card"), { transformOrigin: "50% 0%" });
+      tl.fromTo(q("#math-card"), { y: 1000, rotation: 5.0 }, { y: 0, rotation: 2.5, duration: 0.42, ease: "expo.out" }, 0);
+      tl.to(q("#math-card"), { rotation: 0, duration: 0.8, ease: "elastic.out(1, 0.45)" }, 0.3);
+
+      // The card stands in a pool of the ground's own colour.
+      window.bnBlood(q("canvas"), tl, at(BEATS), (t) => [
+        { kind: "level", amount: mix(600, LEVEL, snap(t / 0.3)), size: 8 + 22 * Math.exp(-3.2 * t), seed: 12, ink: "#D3122B" },
+      ]);
+      window.__timelines["math"] = tl;
+    })();
+  </script>
+</template>

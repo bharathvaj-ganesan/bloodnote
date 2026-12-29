@@ -1,0 +1,60 @@
+<!-- b26-b30. Pull back from the same card, then swipe back to older notes on b27, b28 and b29; the ground swipes too. App shot: swipe. -->
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; }
+
+    #swipe-grounds { position: absolute; top: 0; left: -5760px; width: 7680px; height: 1080px; }
+    #swipe-grounds div { position: absolute; top: 0; width: 1920px; height: 1080px; }
+    #swipe-stage .say { color: #160B0C; font-size: 168px; left: 0; right: 0; text-align: center; top: 880px; }
+    #swipe-card { --u: 5px; left: 222px; top: 44px; height: 797px; }
+    #swipe-pages { position: absolute; inset: 0; }
+  </style>
+  <div id="root" data-composition-id="swipe" data-width="1920" data-height="1080">
+    <div id="swipe-stage" class="fill">
+
+      <div id="swipe-grounds" data-layout-allow-overflow>
+        <div style="left: 5760px; background: #F5C9C6"></div><div style="left: 3840px; background: #FF8A5C"></div>
+        <div style="left: 1920px; background: #FBF4EF"></div><div style="left: 0; background: #F5C9C6"></div>
+      </div>
+      <div id="swipe-card" class="card t-bloodnote-dark" data-shot="swipe" data-layout-allow-overflow>
+        <div id="swipe-pages">
+          <div class="page"><span class="run" style="--r:0"><span class="k">list</span><span class="o">:</span> Before sunrise</span>
+            <div class="item" style="--r:1.3">Order 10 pizzas</div><div class="item" style="--r:2.6">Hide the coffin</div><div class="item" style="--r:3.9">Uninvite the sun</div></div>
+          <div class="page" style="left: -100%">
+          <span class="run" style="--r:0"><span class="k">math</span><span class="o">:</span> Party</span>
+          <span class="run" style="--r:1"><span class="v">guests</span><span class="o">:</span> 40</span>
+          <span class="run" style="--r:2"><span class="v">slices</span><span class="o">:</span> <span class="v">guests</span> <span class="o">x</span> 2 <span class="o">=</span></span>
+          <span class="run r" style="--r:2; --c:21">80.00</span>
+          <span class="run" style="--r:3"><span class="v">pizzas</span><span class="o">:</span> <span class="v">slices</span> <span class="o">/</span> 8 <span class="o">=</span></span>
+          <span class="run r" style="--r:3; --c:21">10.00</span>
+          <span class="run" style="--r:4"><span class="v">cost</span><span class="o">:</span> <span class="v">pizzas</span> <span class="o">x</span> $14 <span class="o">=</span></span>
+          <span class="run r" style="--r:4; --c:21">140.00</span></div>
+          <div class="page" style="left: -200%"><span class="run" style="--r:0"><span class="k">math</span><span class="o">:</span> Party</span>
+            <span class="run" style="--r:2">3 pizzas <span class="o">x</span> $14 <span class="o">+</span> $6 tip <span class="o">=</span> <span class="r">48.00</span></span></div>
+          <div class="page" style="left: -300%"><span class="run" style="--r:0">Party at midnight.</span><span class="run" style="--r:1">Invite everyone.</span></div>
+        </div>
+      </div>
+      <span class="say" id="swipe-1" data-at="0.5" data-layout-allow-overlap>Swipe through.</span>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const BEATS = 4;
+      const { part, mix, snap } = window.bnMath;
+      const { tl, at, all, q } = window.bnFilm(document.getElementById("swipe-stage"), BEATS);
+
+      const card = q("#swipe-card"), W = 295 * 5;
+      gsap.set(card, { transformOrigin: "50% 0%" });
+      tl.fromTo(card, { scale: 1.16, y: 6, x: 0 }, { scale: 1, y: 0, duration: 0.42, ease: "power4.inOut" }, 0);
+      [1, 2, 3].forEach((b) => {
+        // The move peaks on the beat; the window leans into it and settles.
+        const t = at(b) - 0.13;
+        tl.to(q("#swipe-pages"), { x: W * b, duration: 0.3, ease: "power3.inOut" }, t);
+        tl.to(q("#swipe-grounds"), { x: 1920 * b, duration: 0.3, ease: "power3.inOut" }, t);
+        tl.to(card, { rotation: 3, x: 34, duration: 0.13, ease: "power2.in" }, t);
+        tl.to(card, { rotation: 0, x: 0, duration: 0.24, ease: "back.out(2)" }, t + 0.13);
+      });
+      window.__timelines["swipe"] = tl;
+    })();
+  </script>
+</template>

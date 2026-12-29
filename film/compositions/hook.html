@@ -1,0 +1,47 @@
+<!-- b0-b4. The thought: a drop swells at the top edge, lets go and floods the frame. -->
+<template>
+  <style>
+    #root { position: absolute; inset: 0; overflow: hidden; }
+
+    #hook-stage { background: #FBF4EF; }
+    #hook-stage .say { color: #160B0C; font-size: 330px; left: 110px; }
+  </style>
+  <div id="root" data-composition-id="hook" data-width="1920" data-height="1080">
+    <div id="hook-stage" class="fill">
+
+      <span class="say" id="hook-got" data-at="0" style="top: 200px">Got a</span>
+      <span class="say" id="hook-thought" data-at="1" style="top: 510px">thought?</span>
+      <canvas class="fill" data-layout-ignore></canvas>
+    </div>
+  </div>
+  <script>
+    (function () {
+      const BEATS = 4;
+      const { part, mix, snap } = window.bnMath;
+      const { tl, at, all, q } = window.bnFilm(document.getElementById("hook-stage"), BEATS);
+
+      window.bnBlood(q("canvas"), tl, at(BEATS), (t) => {
+        const b = t / 0.5;
+        const thump = (at) => (b < at || b > at + 0.4 ? 0 : (1 - (b - at) / 0.4) ** 2);
+        const beat = 0.1 * (thump(0) + thump(0.36) + thump(2) + thump(2.36));
+        if (b < 2.6) {
+          const grow = snap(part(b, -0.6, 2.4));
+          return [{ kind: "drop", x: 800, y: mix(20, 104, grow) + 5 * Math.sin(b * 6.7), size: mix(15, 40, grow) * (1 + beat), amount: 0.15, extra: 1, ink: "#D3122B" }];
+        }
+        if (b < 3.5) {
+          const fall = part(b, 2.6, 3.5);
+          return [
+            { kind: "curtain", amount: mix(6, -70, fall), seed: 4, ink: "#D3122B" },
+            { kind: "drop", x: 800, y: mix(104, 520, fall * fall), size: 40, amount: 0.15 + 0.95 * fall, ink: "#D3122B" },
+          ];
+        }
+        const u = part(b, 3.5, 3.98);
+        return [
+          { kind: "burst", x: 800, y: 520, amount: 30 + 1330 * u * u, seed: 2, ink: "#D3122B" },
+          { kind: "spray", x: 800, y: 520, amount: t - 1.75, size: 17, extra: 2.4, seed: 5, ink: "#D3122B" },
+        ];
+      });
+      window.__timelines["hook"] = tl;
+    })();
+  </script>
+</template>
