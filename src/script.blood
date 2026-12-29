@@ -1,26 +1,50 @@
-/// Plays input from a file, for tests and filming. The same events a person causes go through the
+/// Plays input from a file, for tests and films. The same events a person causes go through the
 /// same event loop, and nothing reaches other apps.
 ///
-/// One step a line; `#` starts a comment:
-///   wait MS             type TEXT           paste TEXT          key cmd+shift+1
+///   bloodnote --script FILE                      in the app's window, or without one with --headless
+///   bloodnote --render-demo FILE --out DIR       draws a film without a window, one PNG a frame
+///             [--fps 60] [--scale 2] [--window 326x373] [--themes DIR]
+///
+/// A film has a clock of its own that moves 1/fps s for each picture, so it plays smoothly however
+/// long a picture takes to draw. Pictures are named frame-0000.png and on, `scale` pixels to a point.
+///
+/// One step a line; `#` starts a comment. Times are milliseconds, places are points from the top left
+/// of the window. To set the scene:
+///   notes               the lines up to `end` are the notes, split by `---`, the one on screen last;
+///                       the caret is at the end
+///   window W H          text XS|S|M|L|XL    theme NAME          light | dark
+///   caret TEXT          puts the caret behind the first TEXT in the note; `caret none` hides it
+///   timer-speed N       timers run N times faster than the clock
+///   start               the film's first picture; without it, all steps are filmed
+/// Input:
+///   wait MS             type TEXT (28 ms a character, `\n` is Return)      paste TEXT
+///   key cmd+shift+1     also enter, esc, back, tab, space, up, down, left, right, home, end, plus, minus
 ///   click X Y [N] [cmd|cmd+shift|shift]     drag X Y X2 Y2 MS   move X Y
-///   swipe left|right    pull DX MS          scroll DY           size W H
-///   timer TOP BOTTOM SHARE   shows the gutter timer, SHARE of its dots lit
+///   swipe left|right    fingers moving right show the older note
+///   pull DX MS          drags the page and holds it; `drop` lets go
+///   scroll DY           do MENU TITLE       such as `do Empty The Void…`
+/// For checks:
+///   shot PATH           shot settings PATH  tab N               quit
 ///   ime TEXT            commit TEXT         hotkey              log
-///   shot PATH           shot settings PATH  light | dark        tab N      drop      quit
-///   do MENU TITLE       such as `do Empty The Void…`
-///   film DIR            cut
-/// `film` writes DIR/00001.png and on, one picture for every 1/60 s of a clock of its own, so the
-/// film runs smoothly however long a picture takes to write. `cut` ends it.
-/// `swipe right` is fingers moving right: the older note. `pull` drags the page and holds it.
+///
+/// `src/demo/` has examples.
 namespace bloodnote.script
 
 enum Act {
     Wait(u64), Text(str), Paste(str), Key { code: i32, mods: u32 }, Mouse { kind: u32, x: f32, y: f32, mods: u32 }
-    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Ime { text: str, commit: bool }, Hotkey, Log, Film(str), Cut, Do(bloodnote.command.Command), Timer { top: str, bottom: str, share: f32 }, Size { w: f32, h: f32 }, Dark(bool), Quit
+    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Ime { text: str, commit: bool }, Hotkey, Log, Do(bloodnote.command.Command)
+    Start, Notes(Vec<str>), TextSize(u64), Theme(str), Caret(str), Speed(f64), Size { w: f32, h: f32 }, Dark(bool), Quit
 }
 
-pub struct Script { steps: Vec<Act> = [], next: u64 = 0, due: u64 = 0, film: str = "", frame: u64 = 0 }
+pub struct Script { steps: Vec<Act> = [], next: u64 = 0, due: u64 = 0
+    /// Where a film's pictures go; empty when there is no film.
+    out: str = "", step_ns: u64 = 16_666_667
+    filming: bool = false, frame: u64 = 0
+    /// Turns the window still needs to show what the last step did.
+    unseen: u64 = 0
+    /// What went wrong, once something has.
+    failed: str = ""
+}
 
 priv fn number(s: str) -> f32 { (std.num.parse_f64(s) ?? 0.0).to_f32() }
 
@@ -53,8 +77,20 @@ pub fn load(path: str) -> Result<Script, str> needs { std.sys.Fs } {
 pub fn parse(text: str) -> Result<Script, str> {
     let out: Vec<Act> = []
     let no: u64 = 0
+    let notes: Option<Vec<str>> = .None
     for raw in text.split("\n") {
         no += 1
+        if notes is .Some(sofar) {
+            if raw == "end" {
+                out.push(.Notes(bloodnote.app.split_demo(std.text.join(sofar, "\n"))))
+                notes = .None
+            } else {
+                let more = sofar.clone()
+                more.push(raw.clone())
+                notes = .Some(move more)
+            }
+            continue
+        }
         let l = raw.trim()
         if l.is_empty() || l.starts_with("#") { continue }
         let cut = l.find(" ") ?? l.len()
@@ -139,21 +175,26 @@ pub fn parse(text: str) -> Result<Script, str> {
                 out.push(.Scroll { bits: 258, dx: 0.0, dy: number(rest) })
                 out.push(.Scroll { bits: 260, dx: 0.0, dy: 0.0 })
             }
-            "size" => out.push(.Size { w: number(a[0]), h: number(a[a.len() - 1]) })
+            "window" => out.push(.Size { w: number(a[0]), h: number(a[a.len() - 1]) })
             "shot" => out.push(.Shot { path: a[a.len() - 1].clone(), settings: a.len() > 1 })
             "ime" => out.push(.Ime { text: rest, commit: false })
             "commit" => out.push(.Ime { text: rest, commit: true })
             "hotkey" => out.push(.Hotkey)
             "log" => out.push(.Log)
-            "film" => out.push(.Film(rest))
-            "cut" => out.push(.Cut)
+            "notes" => { notes = .Some([]) }
+            "start" => out.push(.Start)
+            "theme" => out.push(.Theme(rest))
+            "caret" => out.push(.Caret(rest))
+            "timer-speed" => out.push(.Speed(std.num.parse_f64(rest) ?? 1.0))
+            "text" => {
+                let size: Option<u64> = .None
+                for i in 0..bloodnote.prefs.SIZES.len() { if bloodnote.prefs.SIZES[i] == rest { size = .Some(i) } }
+                let .Some(n) = size else { return .Err("line $no: text XS, S, M, L or XL") }
+                out.push(.TextSize(n))
+            }
             "do" => {
                 let .Some(c) = command_of(rest) else { return .Err("line $no: unknown command $rest") }
                 out.push(.Do(c))
-            }
-            "timer" => {
-                if a.len() < 3 { return .Err("line $no: timer TOP BOTTOM SHARE") }
-                out.push(.Timer { top: a[0].clone(), bottom: a[1].clone(), share: number(a[2]) })
             }
             "tab" => out.push(.Tab(std.num.parse_u64(rest) ?? 0))
             "light" => out.push(.Dark(false))
@@ -162,30 +203,57 @@ pub fn parse(text: str) -> Result<Script, str> {
             _ => return .Err("line $no: unknown step $name")
         }
     }
+    if notes is .Some(_) { return .Err("`notes` without `end`") }
     .Ok(Script { steps: move out })
 }
 
-/// Plays what is due. False when the script says to quit.
+pub fn Script.has_start(c: Script) -> bool {
+    for a in c.steps { if a is .Start { return true } }
+    false
+}
+
+/// The steps with everything filmed.
+pub fn Script.from_the_start(c: Script) -> Vec<Act> {
+    let out: Vec<Act> = [.Start]
+    for a in c.steps { out.push(a.clone()) }
+    out
+}
+
+/// Plays what is due. False when the script is over.
 pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodnote.app.Msg>, mut s: bloodnote.app.State, host: u64, live: bool, at: u64) -> bool
     needs { std.sys.Fs, ui.WindowHost, bloodnote.native.Mac } {
     let now = at
-    if !c.film.is_empty() {
+    if c.filming && (c.next >= c.steps.len() || now < c.due) {
+        // Nothing left to do at this moment: once the window shows it all, it is a picture.
+        if c.unseen > 0 {
+            c.unseen -= 1
+            return true
+        }
+        if c.next >= c.steps.len() && now >= c.due { return false }
+        let no = "${c.frame}"
+        while no.len() < 4 { no = "0$no" }
+        if ui.WindowHost.screenshot(host, "${c.out}/frame-$no.png") != 1 {
+            c.failed = "can't write a picture to ${c.out}"
+            return false
+        }
         c.frame += 1
-        let no = "${100_000 + c.frame}"
-        let _ = ui.WindowHost.screenshot(host, "${c.film}/${no[1..6]}.png")
-        now += 16_666_667
+        now += c.step_ns
         s.film_now = .Some(now)
         s.now = now
         if s.slide.moving || s.slide.down { bloodnote.app.tell(mut r, mut s, .Frame) }
         if now >= s.blink_at { bloodnote.app.tell(mut r, mut s, .Blink) }
+        if s.timer is .Some(_) { bloodnote.app.tell(mut r, mut s, .Second) }
         r.invalidate_all()
+        c.unseen = 1
+        return true
     }
     if c.due == 0 { c.due = now + 300_000_000 }
     while c.next < c.steps.len() && now >= c.due {
+        c.unseen = 2
         let step = c.steps[c.next].clone()
         c.next += 1
         match step {
-            .Wait(ms) => { c.due = std.num.max(c.due, now - std.num.min(now, 40_000_000)) + ms * 1_000_000 }
+            .Wait(ms) => { c.due = (if c.filming { c.due } else { std.num.max(c.due, now - std.num.min(now, 40_000_000)) }) + ms * 1_000_000 }
             .Text(t) => {
                 let one = std.text.decode_char(t, 0).c
                 if t == " " { key(host, 32, 0) } else { let _ = ui.WindowHost.post_event(host, 8, 0, 0, one.to_i64()) }
@@ -211,21 +279,43 @@ pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodn
                 } else { bloodnote.app.tell(mut r, mut s, .Scroll { bits, dx, dy }) }
             }
             .Do(c) => { bloodnote.app.tell(mut r, mut s, .Do(c)) }
-            .Film(dir) => {
-                let _ = try std.sys.Fs.make_dir_all(dir)
-                c.film = dir.clone()
-                s.film_now = .Some(now)
+            .Start => {
+                if !c.out.is_empty() {
+                    c.filming = true
+                    c.due = now
+                    s.film_now = .Some(now)
+                    s.blink_on = true
+                    s.blink_at = now + 530_000_000
+                }
             }
-            .Cut => {
-                c.film = ""
-                s.film_now = .None
-                c.due = 0
+            .Notes(bodies) => {
+                s.load_notes(bodies.view_of())
+                r.invalidate_all()
             }
-            .Timer { top, bottom, share } => { bloodnote.app.tell(mut r, mut s, .Timer(.Some(bloodnote.analysis.Timer { top: top.clone(), bottom: bottom.clone(), progress: share }))) }
+            .TextSize(n) => { bloodnote.app.tell(mut r, mut s, .Set(.Size(n))) }
+            .Theme(name) => {
+                if !s.show_theme(name) {
+                    c.failed = "no theme is called $name"
+                    return false
+                }
+                r.invalidate_all()
+            }
+            .Caret(text) => {
+                if text == "none" { s.entered = false } else {
+                    let at = try { s.notes[s.cur].doc.text.find(text)? } catch { NotFound { .. } => {
+                        c.failed = "the note has no $text"
+                        return false
+                    } }
+                    s.notes[s.cur].doc.place(at + text.len(), false)
+                    s.entered = true
+                }
+                r.invalidate_all()
+            }
+            .Speed(n) => { s.set_timer_speed(n) }
             .Tab(n) => { bloodnote.app.tell(mut r, mut s, .Tab(n)) }
             .Shot { path, settings } => {
                 let host = if settings { r.window_handle(.Settings) } else { host }
-                if live { let _ = bloodnote.native.Mac.capture(host, path) } else { let _ = ui.WindowHost.screenshot(host, path) }
+                let _ = ui.WindowHost.screenshot(host, path)
             }
             .Size { w, h } => {
                 if live {
@@ -240,7 +330,8 @@ pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodn
         // One thing at a time, so each is drawn before the next.
         if !(step is .Wait(_)) { return true }
     }
-    true
+    // Without a `quit` the app stays open for a look, but a film ends with its script.
+    c.out.is_empty() || c.next < c.steps.len() || c.filming
 }
 
 priv fn key(host: u64, code: i32, mods: u32) needs { ui.WindowHost } { let _ = ui.WindowHost.post_event(host, 7, mods.to_u64(), code.to_i64(), 0) }

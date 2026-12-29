@@ -175,7 +175,7 @@ test "the slash menu types a keyword by its number" {
     press(mut s, .Escape, ui.Mods {})
     assert !s.slash_open()
     on(mut s, .Text("5"))
-    assert s.notes[0].doc.text == "list\n/5"
+    assert s.notes[0].doc.text == "list\n/5" && !s.slash_open()
 }
 
 test "clicking a checkbox checks it and keeps the caret" {
@@ -318,6 +318,9 @@ test "flags and demo files" {
     assert read_flags(["--what"]) is .Err(_)
     let .Ok(f) = read_flags(["--data-dir", "/x", "--headless"]) else { assert false }
     assert f.headless && f.data == .Some("/x")
+    assert read_flags(["--render-demo", "f"]) is .Err(_)
+    let .Ok(r) = read_flags(["--render-demo", "f", "--out", "d", "--scale", "6.2", "--window", "295x337.5"]) else { assert false }
+    assert r.headless && r.render && r.window == .Some((295.0, 337.5))
     assert split_demo("a\nb\n---\nc\n") == ["a\nb", "c"]
 }
 
@@ -382,4 +385,87 @@ test "scripts are read, and a wrong line is named" {
     let .Err(why) = bloodnote.script.parse("wait 1\nfly") else { assert false }
     assert why == "line 2: unknown step fly"
     assert bloodnote.script.parse("key cmd+nope") is .Err(_)
+}
+
+test "typing the trigger checks an item, typing it again unchecks it" {
+    let s = app(["list\nmilk"])
+    s.notes[0].doc.place(9, false)
+    write(mut s, " /x")
+    assert s.notes[0].doc.text == "list\nmilk /x" && s.notes[0].doc.caret == 9
+    write(mut s, "y")
+    assert s.notes[0].doc.text == "list\nmilky /x"
+    write(mut s, " /x")
+    assert s.notes[0].doc.text == "list\nmilky"
+}
+
+test "erasing around a checked item never shows its trigger" {
+    let s = app(["list\nmilk /x\nbread\neggs"])
+    s.notes[0].doc.place(13, false)
+    press(mut s, .Backspace, ui.Mods {})
+    assert s.notes[0].doc.text == "list\nmilkbread /x\neggs" && s.notes[0].doc.caret == 9
+    press(mut s, .Char { ch: 'z' }, CMD)
+    assert s.notes[0].doc.text == "list\nmilk /x\nbread\neggs"
+    s.notes[0].doc.place(9, false)
+    press(mut s, .Delete, ui.Mods {})
+    assert s.notes[0].doc.text == "list\nmilkbread /x\neggs"
+    press(mut s, .Char { ch: 'z' }, CMD)
+    s.notes[0].doc.select(5, 9)
+    press(mut s, .Backspace, ui.Mods {})
+    assert s.notes[0].doc.text == "list\n\nbread\neggs"
+}
+
+test "return behind a checked item starts an open one" {
+    let s = app(["list\nmilk /x"])
+    s.notes[0].doc.place(9, false)
+    press(mut s, .Enter, ui.Mods {})
+    write(mut s, "eggs")
+    assert s.notes[0].doc.text == "list\nmilk /x\neggs"
+}
+
+test "copy leaves the trigger out" {
+    let s = app(["list: Trip\nmilk /x"])
+    s.notes[0].doc.select(11, 15)
+    press(mut s, .Char { ch: 'c' }, CMD)
+    let got = ""
+    for f in s.fx { if f is .Copy(t) { got = t.clone() } }
+    assert !got.contains("/x") && got.contains("milk")
+}
+
+test "numbered lists stay in order" {
+    let s = app(["1. a\n2. b\n3. c"])
+    s.notes[0].doc.select(5, 10)
+    press(mut s, .Backspace, ui.Mods {})
+    assert s.notes[0].doc.text == "1. a\n2. c"
+}
+
+test "a timer runs from its line, pauses, and ends" {
+    let s = app(["x\ntimer 1: Tea"])
+    s.notes[0].doc.place(14, false)
+    press(mut s, .Enter, ui.Mods {})
+    assert s.timer.is_some() && !s.notes[0].doc.text.contains("timer")
+    s.now += 30_000_000_000
+    on(mut s, .Second)
+    let .Some(t) = s.timer else { assert false }
+    assert t.view(s.timer_ms()).text == "00:30"
+    on(mut s, .Down { x: 18.0, y: 45.0, clicks: 1, mods: ui.Mods {}, right: false })
+    s.now += 60_000_000_000
+    on(mut s, .Second)
+    assert s.timer.is_some()
+    on(mut s, .Down { x: 18.0, y: 45.0, clicks: 1, mods: ui.Mods {}, right: false })
+    s.now += 31_000_000_000
+    on(mut s, .Second)
+    assert s.timer is .None && s.toast == "Tea: time is up"
+}
+
+test "every example film can be read" {
+    provide { std.sys.Host } {
+        let found: u64 = 0
+        for e in std.sys.Fs.list("src/demo")? {
+            if !e.name.ends_with(".txt") { continue }
+            let r = bloodnote.script.load("src/demo/${e.name}")
+            assert r is .Ok(_)
+            found += 1
+        }
+        assert found >= 7
+    }
 }

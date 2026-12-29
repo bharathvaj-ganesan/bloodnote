@@ -4,8 +4,10 @@
 ///   --data-dir PATH   notes, settings and themes live there instead of Application Support
 ///   --demo FILE       shows the notes in FILE (split by lines of `---`, front note last) and saves nothing
 ///   --script FILE     plays input from FILE, see src/script.blood
+///   --render-demo FILE --out DIR [--fps 60] [--scale 2] [--window 326x373]
+///                     plays FILE without a window and draws a film of it into DIR
+///   --themes DIR      reads themes from there too
 ///   --headless        draws without opening a window
-///   --zoom N          with --headless: pictures N times larger
 ///   --no-focus        opens the window without taking the keyboard from the app in front
 namespace bloodnote.app
 
@@ -13,32 +15,68 @@ pub struct Flags {
     data: Option<str> = .None
     demo: Option<str> = .None
     script: Option<str> = .None
+    themes: Option<str> = .None
+    out: Option<str> = .None
+    render: bool = false
     headless: bool = false
     quiet: bool = false
-    zoom: f32 = 1.0
+    fps: u64 = 60
+    /// Pixels to a point.
+    scale: f32 = 2.0
+    window: Option<(f32, f32)> = .None
 }
 
-/// `.None` with something to say when a flag isn't known or lacks its value.
+/// `.Err` says what is wrong with the command line.
 pub fn read_flags(args: [str]) -> Result<Flags, str> {
     let f = Flags {}
     let i: u64 = 0
     while i < args.len() {
         let a = args[i].clone()
         i += 1
-        if a == "--headless" { f.headless = true } else if a == "--no-focus" { f.quiet = true } else if a == "--data-dir" || a == "--demo" || a == "--script" || a == "--zoom" {
-            if i >= args.len() { return .Err("$a needs a value") }
-            let v: Option<str> = .Some(args[i].clone())
-            i += 1
-            if a == "--zoom" {
-                f.zoom = std.num.clamp((std.num.parse_f64(args[i - 1]) ?? 1.0).to_f32(), 1.0, 8.0)
-                continue
+        if a == "--headless" {
+            f.headless = true
+            continue
+        }
+        if a == "--no-focus" {
+            f.quiet = true
+            continue
+        }
+        // Old launchers add this.
+        if a.starts_with("-psn_") { continue }
+        let known: Vec<str> = ["--data-dir", "--demo", "--script", "--themes", "--out", "--render-demo", "--fps", "--scale", "--window"]
+        if !known.contains(a) { return .Err("unknown option $a") }
+        if i >= args.len() { return .Err("$a needs a value") }
+        let v = args[i].clone()
+        i += 1
+        match a {
+            "--data-dir" => f.data = .Some(v)
+            "--demo" => f.demo = .Some(v)
+            "--script" => f.script = .Some(v)
+            "--themes" => f.themes = .Some(v)
+            "--out" => f.out = .Some(v)
+            "--render-demo" => {
+                f.script = .Some(v)
+                f.render = true
+                f.headless = true
             }
-            if a == "--data-dir" { f.data = v } else if a == "--demo" { f.demo = v } else { f.script = v }
-        } else if a.starts_with("-psn_") {
-            // Old launchers add this.
-        } else { return .Err("unknown option $a") }
+            "--fps" => {
+                f.fps = std.num.parse_u64(v) ?? 0
+                if f.fps == 0 || f.fps > 240 { return .Err("--fps goes from 1 to 240") }
+            }
+            "--scale" => {
+                f.scale = (std.num.parse_f64(v) ?? 0.0).to_f32()
+                if !(f.scale >= 1.0 && f.scale <= 16.0) { return .Err("--scale goes from 1 to 16") }
+            }
+            _ => {
+                let p = v.split("x")
+                let (w, h) = if p.len() == 2 { (std.num.parse_f64(p[0]) ?? 0.0, std.num.parse_f64(p[1]) ?? 0.0) } else { (0.0f64, 0.0f64) }
+                if !(w >= 100.0 && h >= 100.0 && w <= 4000.0 && h <= 4000.0) { return .Err("--window is WxH in points, such as 326x373") }
+                f.window = .Some((w.to_f32(), h.to_f32()))
+            }
+        }
     }
-    if f.zoom != 1.0 && !f.headless { return .Err("--zoom works only with --headless") }
+    if f.render != f.out.is_some() { return .Err("--render-demo and --out go together") }
+    if f.scale != 2.0 && !f.headless { return .Err("--scale works only without a window") }
     .Ok(f)
 }
 
@@ -77,6 +115,7 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>, quiet: bool, script: bool) {
     }
     if script { sh.every("script", std.time.millis(8), .Wake) }
     if s.slide.moving || s.slide.down { sh.every("frame", std.time.millis(8), .Frame) }
+    if s.timer is .Some(t) && t.running { sh.every("timer", std.time.millis(100), .Second) }
     if s.now < s.chrome_until { sh.at("bars", s.chrome_until + 1_000_000, .Tidy) }
     if s.now < s.toast_until { sh.at("toast", s.toast_until + 1_000_000, .Tidy) }
     if s.focused && s.entered && s.visible && s.panel is .None && s.marked.is_empty() { sh.at("blink", s.blink_at, .Blink) }
@@ -110,16 +149,32 @@ priv fn run(flags: Flags) -> u8 needs { std.sys.Host, ui.WindowHost, bloodnote.n
         }
         .None => bloodnote.script.Script {}
     }
-    if flags.demo is .Some(path) {
-        let text = try { std.sys.Fs.read_text(path)? } catch { _ => {
-            std.sys.Stdio.eprintln("bloodnote: can't read $path")
+    if flags.window is .Some((w, h)) {
+        s.w = w
+        s.h = h
+    }
+    if flags.out is .Some(out) {
+        script.out = out.clone()
+        script.step_ns = 1_000_000_000 / flags.fps
+        if !script.has_start() { script.steps = script.from_the_start() }
+        try { std.sys.Fs.make_dir_all(out)? } catch { _ => {
+            std.sys.Stdio.eprintln("bloodnote: can't make $out")
             return 2
         } }
+    }
+    // A film never shows or touches the person's own notes.
+    if flags.demo.is_some() || (flags.render && flags.data.is_none()) {
+        let text = if flags.demo is .Some(path) {
+            try { std.sys.Fs.read_text(path)? } catch { _ => {
+                std.sys.Stdio.eprintln("bloodnote: can't read $path")
+                return 2
+            } }
+        } else { "" }
         for body in move split_demo(text) {
             s.notes.push(Note { id: s.next_id, doc: bloodnote.editor.Doc.new(body), created: s.wall, modified: s.wall })
             s.next_id += 1
         }
-        s.themes = bloodnote.theme.all(theme_dirs(dir))
+        s.themes = bloodnote.theme.all(theme_dirs(dir, flags.themes))
         let mem = try { bloodnote.store.Store.memory()? } catch { e => {
             std.sys.Stdio.eprintln("bloodnote: ${e.why}")
             return 1
@@ -131,7 +186,7 @@ priv fn run(flags: Flags) -> u8 needs { std.sys.Host, ui.WindowHost, bloodnote.n
         std.sys.Stdio.eprintln("bloodnote: ${e.why}")
         return 1
     } }
-    s.themes = bloodnote.theme.all(theme_dirs(dir))
+    s.themes = bloodnote.theme.all(theme_dirs(dir, flags.themes))
     if store.setting("prefs") is .Some(p) { s.prefs = bloodnote.prefs.decode(p) }
     let saved: Vec<bloodnote.store.Saved> = []
     let void: Vec<bloodnote.store.Saved> = []
@@ -159,11 +214,12 @@ priv fn run(flags: Flags) -> u8 needs { std.sys.Host, ui.WindowHost, bloodnote.n
 }
 
 /// Themes that came with the app, and the person's own.
-priv fn theme_dirs(dir: str) -> Vec<str> needs { bloodnote.native.Mac } {
+priv fn theme_dirs(dir: str, extra: Option<str>) -> Vec<str> needs { bloodnote.native.Mac } {
     let out: Vec<str> = []
     let path: [u8; 1024] = [0; 1024]
     let n = bloodnote.native.Mac.resources(mut path)
     if n > 0 { out.push(std.path.join(std.text.from_utf8_slice(path[0..n]) ?? "", "themes")) }
+    if extra is .Some(d) { out.push(d.clone()) }
     out.push(std.path.join(dir, "themes"))
     out
 }
@@ -174,7 +230,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
     let r = if live { ui.app.Runner.open<Win, Msg>() } else { ui.app.Runner.open_headless<Win, Msg>() }
     r.set_quit_policy(.Explicit)
     for (face, name) in [(FACE, "Menlo-Regular"), (FACE_BOLD, "Menlo-Bold"), (FACE_ITALIC, "Menlo-Italic"), (FACE_BOTH, "Menlo-BoldItalic")] { r.font(face, name) }
-    s.zoom = flags.zoom
+    s.zoom = flags.scale / 2.0
     s.pinned = s.prefs.pinned && s.prefs.restore_pin
     if s.prefs.frame is .Some(f) && live {
         s.w = f[2].to_f32()
@@ -231,11 +287,17 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
             let key = w.focused || !live || (quiet && playing)
             if key != s.focused { tell(mut r, mut s, .Focused(key)) }
         }
-        if playing && !script.play(mut r, mut s, host, live, s.now) { ending = true }
+        if playing && !script.play(mut r, mut s, host, live, s.now) {
+            ending = true
+            if !script.failed.is_empty() {
+                std.sys.Stdio.eprintln("bloodnote: ${script.failed}")
+                code = 1
+            } else if flags.render { std.sys.Stdio.eprintln("bloodnote: ${script.frame} pictures in ${script.out}") }
+        }
         measure(mut s, host)
         while !s.fx.is_empty() {
             let todo = std.mem.take(mut s.fx)
-            for f in move todo { do_one(move f, mut r, mut s, mut store, host, dir, live, playing, mut ending) }
+            for f in move todo { do_one(move f, mut r, mut s, mut store, host, dir, flags, live, playing, mut ending) }
         }
         save(mut s, mut store)
         outside(mut look, s, host, live)
@@ -377,7 +439,7 @@ priv fn confirm(title: str, body: str, yes: str, quiet: bool) -> u64 needs { blo
     bloodnote.native.Mac.confirm(title, body, yes, if quiet { 1 } else { 0 })
 }
 
-priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, host: u64, dir: str, live: bool, playing: bool, mut ending: bool)
+priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, host: u64, dir: str, flags: Flags, live: bool, playing: bool, mut ending: bool)
     needs { std.sys.Host, ui.WindowHost, bloodnote.native.Mac } {
     match move f {
         .Open(url) => { if live { let _ = bloodnote.native.Mac.open_url(url) } }
@@ -391,7 +453,7 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
         .Hotkey => { if live { hotkey(mut s, host) } }
         .Folder => { if live { let _ = bloodnote.native.Mac.reveal(dir) } }
         .Themes => {
-            s.themes = bloodnote.theme.all(theme_dirs(dir))
+            s.themes = bloodnote.theme.all(theme_dirs(dir, flags.themes))
             r.invalidate_all()
         }
         .Quit => { ending = true }

@@ -54,7 +54,7 @@ priv fn draw_note(s: State, mut v: ui.View<Msg>) {
         }
         let st = v.style(ui.Style { scale: s.zoom, anchor_x: 0.0, anchor_y: 0.0 })
         v.stack("ui", if s.zoom == 1.0 { ui.Box { h: .Fill } } else { ui.Box { w: .Fixed { pt: s.w }, h: .Fixed { pt: s.h }, style: st } }) { mut v =>
-            if note && s.notes[s.cur].a.gutter.paste { paste_icon(mut v, s, c, x) }
+            if note && s.notes[s.cur].a.mode is .Paste { paste_icon(mut v, s, c, x) }
             if s.panel is .Search | .Void { panel(mut v, s, c) }
             if s.panel is .Find { find_bar(mut v, s, c) }
             if s.slash_open() { slash_menu(mut v, s, c) }
@@ -216,22 +216,28 @@ priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: 
         let h = s.h * s.h / whole
         rect(mut v, s.zoom, ui.PaintRect { at: box_at(dx + s.w - 4.0, (s.h - h) * n.scroll / far, 4.0, h), fill: c.scrollbar, radius: 2.0 })
     }
-    if n.a.gutter.timer is .Some(t) { paint_timer(mut v, s, c, t, dx) }
-    else if i == s.cur && s.timer is .Some(t) { paint_timer(mut v, s, c, t, dx) }
+    if s.timer is .Some(t) {
+        let now = t.view(s.timer_ms())
+        paint_timer(mut v, s, c, bloodnote.analysis.Timer { rows: now.rows.clone(), progress: now.progress.to_f32(), upwards: now.upwards, paused: !now.running }, dx)
+    }
 }
 
-/// Stacked minutes and seconds over a line of dots, `progress` of them lit.
+/// Stacked rows of digits over a line of dots, `progress` of them lit. The dots keep to the margin
+/// where checkboxes stand only if there is room under the digits.
 priv fn paint_timer(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, t: bloodnote.analysis.Timer, dx: f32) {
     let ink = if t.paused { c.dimmed.with_alpha(0.5) } else { c.dimmed }
     let font = ui.Font { align: .Center, ..mono(9.0) }
-    text(mut v, s.zoom, t.top, ui.PaintText { at: box_at(dx + 6.0, 32.0, 23.0, 14.0), color: ink, font })
-    text(mut v, s.zoom, t.bottom, ui.PaintText { at: box_at(dx + 6.0, 42.5, 23.0, 14.0), color: ink, font })
-    let from: f32 = 66.0
+    let y: f32 = 32.0
+    for r in t.rows {
+        text(mut v, s.zoom, r, ui.PaintText { at: box_at(dx + 6.0, y, 23.0, 14.0), color: ink, font })
+        y += 10.5
+    }
+    let from = y + 13.0
     let count = std.num.max((s.h - 46.0 - from) / 4.63, 0.0).to_u64()
     let lit = std.f32.round(count.to_f32() * ui.clamp01(t.progress)).to_u64()
     for i in 0..count {
-        let fill = if i < lit { c.keyword } else { c.dimmed.with_alpha(0.32) }
-        rect(mut v, s.zoom, ui.PaintRect { at: box_at(dx + 16.2, from + i.to_f32() * 4.63, 2.7, 2.7), fill, radius: 1.35 })
+        let on = if t.upwards { i + lit >= count } else { i < lit }
+        rect(mut v, s.zoom, ui.PaintRect { at: box_at(dx + 16.2, from + i.to_f32() * 4.63, 2.7, 2.7), fill: if on { c.accent } else { c.dimmed.with_alpha(0.32) }, radius: 1.35 })
     }
 }
 
@@ -391,7 +397,11 @@ priv fn tip(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     let n = s.notes[s.cur]
     let link = match s.hover_link {
         .Some(l) => l
-        .None => if s.entered && s.focused && !n.doc.has_selection() { bloodnote.analysis.link_at(n.doc.text, n.doc.caret) ?? return } else { return }
+        .None => {
+            if !s.entered || !s.focused || n.doc.has_selection() { return }
+            let .Some(k) = n.a.link_at(n.doc.caret) else { return }
+            (k.lo, k.hi)
+        }
     }
     if link.1 > n.doc.text.len() { return }
     let short = false
@@ -413,7 +423,7 @@ priv fn slash_menu(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     let n = s.notes[s.cur]
     if n.l.rows.is_empty() { return }
     let w = n.l.rows[n.l.row_of(n.doc.caret, false)]
-    let tall = s.prefs.words.len().to_f32() * 22.0 + 10.0
+    let tall = s.slash_items().len().to_f32() * 22.0 + 10.0
     let below = TOP + w.y - n.scroll + w.h + 6.0
     let y = if below + tall > s.h - 6.0 { std.num.max(TOP + w.y - n.scroll - tall - 2.0, 6.0) } else { below }
     place(mut v, "slash", PAD_LEFT - 6.0, y) { mut v =>
@@ -422,16 +432,16 @@ priv fn slash_menu(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
             shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.25
         })
         v.col("menu", ui.Box { w: .Fixed { pt: std.num.min(s.w - PAD_LEFT - 12.0, 250.0) }, style: st }) { mut v =>
-            for i in 0..s.prefs.words.len() {
-                let on = i == s.slash_at
+            let items = s.slash_items()
+            for i in 0..items.len() {
+                let on = i == std.num.min(s.slash_at, items.len() - 1)
                 let row = v.style(ui.Style { bg: .Some(if on { c.selection } else { ui.Color.clear() }), hover_bg: .Some(c.selection), radius: 4.0 })
                 v.row_ix(i, ui.Box { h: .Fixed { pt: 22.0 }, align: .Center, gap: 9.0, pad: ui.Insets.xy(7.0, 0.0), style: row }) { mut v =>
-                    let k = s.prefs.words[i]
-                    v.text("n", "${i + 1}", v.style(ui.Style { font: mono(10.0), color: .Some(c.dimmed) }))
-                    v.text("w", if k.words.is_empty() { "" } else { k.words[0] }, v.style(ui.Style { font: mono(12.0), color: .Some(c.keyword) }))
-                    v.text("d", bloodnote.analysis.describe(k.mode), v.style(ui.Style { font: ui.Font.sized(10.5, 0), color: .Some(c.dimmed) }))
+                    v.text("n", "${items[i].number}", v.style(ui.Style { font: mono(10.0), color: .Some(c.dimmed) }))
+                    v.text("w", items[i].keyword, v.style(ui.Style { font: mono(12.0), color: .Some(c.keyword) }))
+                    v.text("d", bloodnote.analysis.describe(items[i].mode), v.style(ui.Style { font: ui.Font.sized(10.5, 0), color: .Some(c.dimmed) }))
                 }
-                v.on_click(.Slash(i))
+                v.on_click(.Slash(items[i].number))
             }
         }
     }

@@ -85,11 +85,11 @@ priv fn general(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     heading(mut v, "Copy", c)
     toggle(mut v, "bare", "Leave the keyword out when copying a note", p.copy_bare, c, .CopyBare)
     heading(mut v, "Paste", c)
-    toggle(mut v, "spaces", "Strip spaces at line ends", p.paste.spaces, c, .PasteSpaces)
-    toggle(mut v, "bullets", "Strip bullets", p.paste.bullets, c, .PasteBullets)
-    toggle(mut v, "numbers", "Strip list numbers", p.paste.numbers, c, .PasteNumbers)
-    toggle(mut v, "markdown", "Strip Markdown", p.paste.markdown, c, .PasteMarkdown)
-    toggle(mut v, "empty", "Strip empty lines", p.paste.empty, c, .PasteEmpty)
+    toggle(mut v, "spaces", "Strip spaces at line ends", p.paste.strip_indent, c, .PasteSpaces)
+    toggle(mut v, "bullets", "Strip bullets", p.paste.strip_bullets, c, .PasteBullets)
+    toggle(mut v, "numbers", "Strip list numbers", p.paste.strip_numbers, c, .PasteNumbers)
+    toggle(mut v, "markdown", "Strip Markdown", p.paste.strip_markdown, c, .PasteMarkdown)
+    toggle(mut v, "empty", "Strip empty lines", p.paste.strip_empty_lines, c, .PasteEmpty)
 }
 
 priv fn appearance(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
@@ -152,6 +152,9 @@ priv fn editor(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     heading(mut v, "Links", c)
     toggle(mut v, "links", "Detect and highlight links", p.links, c, .Links)
     toggle(mut v, "short", "Shorten long links", p.shorten, c, .Shorten)
+    heading(mut v, "List notes", c)
+    choice(mut v, "style", "Lines become", bloodnote.prefs.LIST_STYLES, p.list_style, c) { i => .ListStyle(i) }
+    choice(mut v, "done", "A checked item", bloodnote.prefs.ON_CHECK, p.on_check, c) { i => .OnCheck(i) }
     heading(mut v, "Lists in any note", c)
     toggle(mut v, "boxes", "Checkboxes from [] and [x]", p.checkboxes, c, .Checkboxes)
     toggle(mut v, "bullets", "Bullets from -", p.bullets, c, .Bullets)

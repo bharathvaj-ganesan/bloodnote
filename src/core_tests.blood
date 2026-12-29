@@ -1,8 +1,8 @@
 namespace bloodnote.core_tests
 
 priv fn plan(s: str) -> bloodnote.layout.Layout {
-    let o = bloodnote.analysis.Options {}
-    let a = bloodnote.analysis.analyze(s, .None, o, [])
+    let o = bloodnote_engine.Options.default()
+    let a = bloodnote.analysis.analyze(s, .None, o)
     bloodnote.layout.build(s, a, bloodnote.layout.Metrics { advance: 10.0, width: 100.0 }, bloodnote.layout.Widths {})
 }
 
@@ -24,46 +24,6 @@ test "rows break at spaces, long words anywhere, and spaces hang" {
     assert rows(plan("a\n\nb\n")) == "a||b|"
 }
 
-test "list lines get checkboxes, /x strikes them and comments stay plain" {
-    let s = "list: Trip\nmilk\nbread /x\n// note\n\neggs"
-    let a = bloodnote.analysis.analyze(s, .None, bloodnote.analysis.Options {}, [])
-    assert a.mode == .List
-    assert a.title == "Trip"
-    assert a.markers.len() == 3
-    assert !a.markers[0].checked && a.markers[1].checked && !a.markers[2].checked
-}
-
-test "toggling a list line adds and removes the check" {
-    let o = bloodnote.analysis.Options {}
-    let d = bloodnote.editor.Doc.new("list\nmilk\nbread")
-    let .Some(c) = bloodnote.analysis.toggle_check(d.text, 6, o) else { assert false }
-    d.apply(c)
-    assert d.text == "list\nmilk /x\nbread"
-    let .Some(c2) = bloodnote.analysis.toggle_check(d.text, 6, o) else { assert false }
-    d.apply(c2)
-    assert d.text == "list\nmilk\nbread"
-    assert bloodnote.analysis.toggle_check(d.text, 0, o) is .None
-}
-
-test "checkboxes work without a keyword" {
-    let o = bloodnote.analysis.Options {}
-    for (a, b) in [("[] x", "[x] x"), ("[ ] x", "[x] x"), ("[x] x", "[] x"), ("- [ ] x", "- [x] x"), ("- [x] x", "- [] x")] {
-        let d = bloodnote.editor.Doc.new(a.clone())
-        let .Some(c) = bloodnote.analysis.toggle_check(d.text, 0, o) else { assert false }
-        d.apply(c)
-        assert d.text == b
-    }
-}
-
-test "sum adds every number exactly" {
-    let s = "sum\n$2 for apples, $25 for bus\ntickets, $6 for coffee and\n$4.25 for a bagel.\n// 100"
-    let a = bloodnote.analysis.analyze(s, .None, bloodnote.analysis.Options {}, [])
-    assert a.footers.len() == 1
-    assert a.footers[0].text == "Total: 37.25"
-    assert bloodnote.analysis.money(190400) == "1,904.00"
-    assert bloodnote.analysis.money(-5) == "-0.05"
-}
-
 test "a long link is drawn short and the caret skips what is hidden" {
     let s = "see https://docs.google.com/presentation/d/1n2JEw7ZYnUfotien now"
     let l = plan(s)
@@ -72,7 +32,7 @@ test "a long link is drawn short and the caret skips what is hidden" {
     d.place(4, false)
     d.go(l, .Right, false, 1)
     assert d.caret == 12
-    let head = s.find("presentation")?
+    let head = s.find("/presentation")?
     d.place(head, false)
     d.go(l, .Right, false, 1)
     assert d.caret == s.find("fotien")?
@@ -82,7 +42,7 @@ test "a long link is drawn short and the caret skips what is hidden" {
 
 test "same link twice gets a number" {
     let u = "https://docs.google.com/presentation/d/1n2JEw7ZYnUfotien"
-    assert rows(plan("$u\n$u")).replace("|", "").ends_with("fotien[2]+")
+    assert rows(plan("$u\n$u")).replace("|", "").ends_with("fotien+[2]")
 }
 
 test "caret and click agree on every stop" {
@@ -149,85 +109,44 @@ test "typing undoes by words and redo brings it back" {
     assert !d.redo_step()
 }
 
-test "marks wrap the word and come off again" {
-    let d = bloodnote.editor.Doc.new("very bold word")
-    d.place(7, false)
-    d.toggle_mark("**")
-    assert d.text == "very **bold** word"
-    d.toggle_mark("**")
-    assert d.text == "very bold word"
-    d.toggle_mark("*")
-    d.toggle_mark("**")
-    assert d.text == "very ***bold*** word"
-}
-
-test "headings and markers cycle, lines move" {
-    let d = bloodnote.editor.Doc.new("a\nb\nc")
-    d.place(2, false)
-    for want in ["a\n# b\nc", "a\n## b\nc", "a\n### b\nc", "a\nb\nc"] {
-        d.cycle_heading()
-        assert d.text == want
-    }
-    for want in ["a\n[] b\nc", "a\n- b\nc", "a\n1. b\nc", "a\n[] b\nc"] {
-        d.cycle_marker()
-        assert d.text == want
-    }
-    d.move_lines(false)
-    assert d.text == "[] b\na\nc"
-    d.move_lines(true)
-    d.move_lines(true)
-    assert d.text == "a\nc\n[] b"
-    d.move_lines(true)
-    assert d.text == "a\nc\n[] b"
-}
-
-test "return continues a list and an empty item ends it" {
-    let o = bloodnote.analysis.Options {}
-    let d = bloodnote.editor.Doc.new("  2. two")
-    d.place(8, false)
-    let .Some(c) = bloodnote.analysis.newline(d.text, d.caret, o) else { assert false }
-    d.apply(c)
-    assert d.text == "  2. two\n  3. "
-    let .Some(e) = bloodnote.analysis.newline(d.text, d.caret, o) else { assert false }
-    d.apply(e)
-    assert d.text == "  2. two\n"
-}
-
-test "backspace after a marker removes the marker" {
-    let s = "[] milk"
-    let o = bloodnote.analysis.Options {}
-    let d = bloodnote.editor.Doc.new(s.clone())
-    d.place(3, false)
-    d.erase(plan(s), bloodnote.analysis.analyze(s, .None, o, []), false, .Grapheme)
-    assert d.text == "milk"
-}
-
-test "copy leaves the keyword and checks behind" {
-    let o = bloodnote.analysis.Options {}
-    assert bloodnote.analysis.copy_text("list: Trip\nmilk /x\neggs", o, true) == "Trip\nmilk\neggs"
-    assert bloodnote.analysis.copy_text("list\nmilk", o, true) == "milk"
-    assert bloodnote.analysis.copy_text("just text", o, true) == "just text"
-}
-
-test "paste drops another app's list formatting" {
-    let r = bloodnote.analysis.PasteRules {}
-    assert bloodnote.analysis.clean_paste("  - one\r\n  - two\n 3. three ", r) == "one\ntwo\nthree"
-    assert bloodnote.analysis.clean_paste("-5", r) == "-5"
-}
-
-test "the slash menu replaces the keyword" {
-    let o = bloodnote.analysis.Options {}
-    let d = bloodnote.editor.Doc.new("/")
-    d.place(1, false)
-    d.set_keyword(bloodnote.analysis.analyze(d.text, .None, o, []), "list")
-    assert d.text == "list" && d.caret == 4
-    d.text = "math: Trip\n1+1\n/"
-    d.place(d.text.len(), false)
-    d.set_keyword(bloodnote.analysis.analyze(d.text, .None, o, []), "sum")
-    assert d.text == "sum: Trip\n1+1\n"
-}
-
 test "find is case-insensitive on request and keeps offsets" {
     assert bloodnote.text.find_all("Aa aA", "aa", true).len() == 2
     assert bloodnote.text.find_all("Aa aA", "aa", false).len() == 0
+}
+
+test "a checked item shows no trigger and the caret can't get into it" {
+    let s = "list\nmilk /x\nbread"
+    let l = plan(s)
+    assert rows(l) == "list|milk|bread"
+    let d = bloodnote.editor.Doc.new(s.clone())
+    d.place(8, false)
+    d.go(l, .Right, false, 1)
+    assert d.caret == 9
+    d.go(l, .Right, false, 1)
+    assert d.caret == 13
+    d.go(l, .Left, false, 1)
+    assert d.caret == 9
+    d.go(l, .RowEnd, false, 1)
+    assert d.caret == 9
+}
+
+test "an engine's edit is one undo step around what changed" {
+    let d = bloodnote.editor.Doc.new("aé\nb")
+    d.take(bloodnote_engine.Edited { text: "aè\nb", from: 1, to: 3, changed: true })
+    assert d.text == "aè\nb" && d.selected() == "è"
+    assert d.undo_step() && d.text == "aé\nb"
+    d.replace(0, 1, "", false)
+    d.take_along(bloodnote_engine.Edited { text: "é\nbc", from: 0, to: 0, changed: true })
+    assert d.undo_step() && d.text == "aé\nb" && !d.undo_step()
+}
+
+test "answers, footers and hidden parts come from the engine" {
+    let o = bloodnote_engine.Options.default()
+    let a = bloodnote.analysis.analyze("sum: Trip\n$$2, $$25\n$$6.25", .None, o)
+    assert a.title == "Trip" && a.footers[0].text == "Total: 33.25" && a.footers[0].copy == "33.25"
+    assert rows(plan("math\n1+1 =")) == "math|1+1 = 2.00" || rows(plan("math\n1+1 =")).replace("|", "") == "math1+1 = 2.00"
+    let h = bloodnote.analysis.analyze("## Two", .None, o)
+    let big = false
+    for p in h.spans { if p.role is .Heading2 { big = true } }
+    assert big
 }

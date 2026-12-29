@@ -1,0 +1,13 @@
+# Film shot: the answer appears as the = is typed.
+window 326 373
+notes
+math: Party
+
+
+end
+start
+wait 175
+type 3 pizzas x $14 + $6 tip
+wait 150
+type  =
+wait 1000

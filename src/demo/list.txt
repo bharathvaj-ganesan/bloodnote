@@ -1,0 +1,17 @@
+# Film shot: three items checked by clicks.
+window 326 373
+notes
+list: Before sunrise
+Order 10 pizzas
+Hide the coffin
+Uninvite the sun
+end
+caret none
+start
+wait 500
+click 26 69
+wait 460
+click 26 96
+wait 460
+click 26 123
+wait 460

@@ -21,7 +21,8 @@ pub struct Note {
     /// `doc.rev` that storage has.
     saved: u64 = 0
     scroll: f32 = 0.0
-    expanded: Vec<u64> = []
+    /// Addresses the person wants to see whole.
+    expanded: Vec<str> = []
     a: bloodnote.analysis.Analysis = bloodnote.analysis.Analysis {}
     l: bloodnote.layout.Layout = bloodnote.layout.Layout {}
     fresh: Option<Fresh> = .None
@@ -125,7 +126,7 @@ pub struct State {
     prefs: bloodnote.prefs.Prefs = bloodnote.prefs.Prefs {}
     /// Goes up when a setting changes how notes read.
     rules: u64 = 0
-    options: bloodnote.analysis.Options = bloodnote.analysis.Options {}
+    options: bloodnote_engine.Options = bloodnote_engine.Options.default()
     themes: Vec<bloodnote.theme.Theme> = [bloodnote.theme.dark(), bloodnote.theme.light()]
     system_dark: bool = true
     w: f32 = 326.0
@@ -177,8 +178,13 @@ pub struct State {
     zone: i64 = 0
     want_focus: Option<ui.Id> = .None
     fx: Vec<Fx> = []
-    /// Shown in the gutter of every note while a timer runs.
-    timer: Option<bloodnote.analysis.Timer> = .None
+    /// Shown in the gutter of every note while it runs.
+    timer: Option<bloodnote_engine.Timer> = .None
+    /// How many times faster than the clock the timer runs, for films.
+    timer_speed: f64 = 1.0
+    /// The timer's clock read `timer_base` milliseconds at `timer_since`.
+    timer_base: f64 = 0.0
+    timer_since: u64 = 0
 }
 
 pub enum Msg {
@@ -227,15 +233,15 @@ pub enum Msg {
     Set(Setting)
     Recorded { key: ui.KeyIn, mods: ui.Mods }
     CopyNote
-    /// What the gutter timer shows, from whatever runs it.
-    Timer(Option<bloodnote.analysis.Timer>)
+    /// The timer's turn, a few times a second while there is one.
+    Second
 }
 
 /// One change made in Settings.
 pub enum Setting {
     Look(bloodnote.prefs.Look), Theme { name: str, dark: bool }, Size(u64), Double, Paper(u64), Ink(u64), Translucent, Opacity(u64)
     StartNew, NewAfter(u64), DeleteAfter(u64), EmptyAfter(u64), Count, RestorePin, HideUnfocused, AskDelete, KeywordsOn
-    Words { mode: bloodnote.analysis.Mode, text: str }, CheckWord(str), Links, Shorten, Checkboxes, Bullets, Numbers, CopyBare
+    Words { mode: bloodnote_engine.Mode, text: str }, CheckWord(str), OnCheck(u64), ListStyle(u64), Links, Shorten, Checkboxes, Bullets, Numbers, CopyBare
     PasteSpaces, PasteNumbers, PasteBullets, PasteMarkdown, PasteEmpty, Record, Folder, Reload, Sweep
 }
 
@@ -252,8 +258,17 @@ pub fn Note.of(s: bloodnote.store.Saved) -> Note {
 }
 
 priv fn Note.go(mut n: Note, how: bloodnote.editor.Move, extend: bool, page: u64) { n.doc.go(n.l, how, extend, page) }
-priv fn Note.erase(mut n: Note, right: bool, unit: ui.CaretUnit) { n.doc.erase(n.l, n.a, right, unit) }
-priv fn Note.set_keyword(mut n: Note, word: str) { n.doc.set_keyword(n.a, word) }
+
+/// Moves a caret out of characters that aren't shown: a marker's, or a checked item's trigger.
+priv fn Note.settle_caret(mut n: Note) {
+    if n.doc.has_selection() { return }
+    for m in n.a.markers {
+        let at = n.doc.caret
+        if at < m.line || at > m.end { continue }
+        if at < m.hi { n.doc.place(m.hi, false) } else if at > m.stop { n.doc.place(m.stop, false) }
+        return
+    }
+}
 
 pub fn Note.is_empty(n: Note) -> bool { bloodnote.text.is_blank(n.doc.text) }
 
@@ -296,16 +311,46 @@ pub fn State.arrange(mut s: State, i: u64) {
     }
     if s.notes[i].fresh == .Some(key) { return }
     let at: Option<u64> = if caret == std.u64.MAX { .None } else { .Some(caret) }
-    let a = if expand_all {
-        let o = s.prefs.options()
-        o.shorten = false
-        bloodnote.analysis.analyze(s.notes[i].doc.text, at, o, [])
-    } else { bloodnote.analysis.analyze(s.notes[i].doc.text, at, s.options, s.notes[i].expanded.view_of()) }
+    let o = s.prefs.options()
+    if expand_all { o.shorten_links = false } else { o.expanded_links = s.notes[i].expanded.clone() }
+    let a = bloodnote.analysis.analyze(s.notes[i].doc.text, at, o)
     let l = bloodnote.layout.build(s.notes[i].doc.text, a, m, s.widths)
     s.notes[i].a = move a
     s.notes[i].l = move l
     s.notes[i].fresh = .Some(key)
     s.notes[i].scroll = std.num.clamp(s.notes[i].scroll, 0.0, s.furthest(i))
+}
+
+/// Replaces every note, front note last, with the caret at its end. For scripts.
+pub fn State.load_notes(mut s: State, bodies: [str]) {
+    s.notes.clear()
+    for b in bodies {
+        let d = bloodnote.editor.Doc.new(b.clone())
+        d.place(d.text.len(), false)
+        s.notes.push(Note {
+            id:
+            s.next_id, doc: move d, created:
+            s.wall, modified:
+            s.wall
+        })
+        s.next_id += 1
+    }
+    s.cur = s.notes.len() - 1
+    s.entered = true
+    s.slide = Slide {}
+    s.solid_caret()
+    s.arrange(s.cur)
+}
+
+/// Shows theme `name`, light or dark as it is. False when there is none.
+pub fn State.show_theme(mut s: State, name: str) -> bool {
+    for t in s.themes {
+        if t.name != name { continue }
+        s.prefs.look = if t.dark { .Dark } else { .Light }
+        if t.dark { s.prefs.theme_dark = name.clone() } else { s.prefs.theme_light = name.clone() }
+        return true
+    }
+    false
 }
 
 /// The pages that can be on screen: the note, and the one a swipe uncovers.
@@ -539,13 +584,14 @@ priv fn State.enter(mut s: State, end: bool) {
     s.follow()
 }
 
-/// `/` alone on a line opens the keyword menu.
-pub fn State.slash_open(s: State) -> bool {
-    if !s.entered || s.slash_off || !s.prefs.keywords_on || !(s.panel is .None) { return false }
+/// The `/` menu's items for the caret; none while there is no menu.
+pub fn State.slash_items(s: State) -> Vec<bloodnote_engine.MenuItem> {
     let d = s.notes[s.cur].doc
-    let lo = bloodnote.text.line_start(d.text, d.caret)
-    !d.has_selection() && d.caret == lo + 1 && bloodnote.text.line_end(d.text, d.caret) == lo + 1 && d.text.byte(lo) == '/'
+    if !s.entered || s.slash_off || !(s.panel is .None) || d.has_selection() { return [] }
+    bloodnote_engine.slash_menu(d.text, d.caret, s.options)
 }
+
+pub fn State.slash_open(s: State) -> bool { !s.slash_items().is_empty() }
 
 priv fn State.typed(mut s: State, t: str) {
     if !s.entered { s.enter(true) }
@@ -554,17 +600,144 @@ priv fn State.typed(mut s: State, t: str) {
     if t != "/" { s.slash_off = false }
     s.slash_at = 0
     s.chrome_until = 0
+    if s.notes[i].a.mode is .List { s.trigger() }
     s.follow()
 }
 
-priv fn State.choose_slash(mut s: State, at: u64) {
-    if at >= s.prefs.words.len() || s.prefs.words[at].words.is_empty() { return }
-    let word = s.prefs.words[at].words[0].clone()
-    let i = s.cur
-    s.arrange(i)
-    s.notes[i].set_keyword(word)
+/// Checks the item, or unchecks it, when typing has just completed the trigger at its end.
+priv fn State.trigger(mut s: State) {
+    let d = s.notes[s.cur].doc
+    let word = s.options.check_trigger.clone()
+    let n = word.len()
+    if n == 0 || d.caret < n || !bloodnote.text.starts_at(d.text, d.caret - n, word) { return }
+    // A checked item keeps its trigger unseen behind the caret.
+    let end = bloodnote.text.line_end(d.text, d.caret)
+    let left = d.text[d.caret..end].trim()
+    if !left.is_empty() && left != word { return }
+    let at = bloodnote.text.trim_right(d.text, d.caret, end)
+    let e = bloodnote_engine.apply_trigger(d.text, at, s.options)
+    if e.changed {
+        s.notes[s.cur].doc.take(e)
+        s.arrange(s.cur)
+        s.notes[s.cur].settle_caret()
+    }
+}
+
+priv fn State.choose_slash(mut s: State, number: u64) {
+    let d = s.notes[s.cur].doc
+    for k in s.slash_items() {
+        if k.number != number { continue }
+        s.notes[s.cur].doc.take(bloodnote_engine.insert_keyword(d.text, d.caret, k.keyword, s.options))
+        break
+    }
     s.slash_at = 0
     s.follow()
+}
+
+/// Takes an engine's edit over and shows it.
+priv fn State.take(mut s: State, e: bloodnote_engine.Edited) {
+    s.notes[s.cur].doc.take(e)
+    s.arrange(s.cur)
+    s.notes[s.cur].settle_caret()
+}
+
+/// Return: runs a timer line, or goes on with the list, or just breaks the line.
+priv fn State.newline(mut s: State) {
+    let i = s.cur
+    let d = s.notes[i].doc
+    if !d.has_selection() && bloodnote_engine.run_command(d.text, d.caret, s.options) is .Some(run) {
+        if run.command is .Timer { command, title } {
+            s.take(run.edited)
+            s.run_timer(command, title)
+            return
+        }
+    }
+    s.take(bloodnote_engine.new_line(d.text, d.lo(), d.hi(), s.options))
+}
+
+/// Takes away what Backspace or Delete reaches. What isn't shown follows what is: a checked item
+/// stays checked when the next line joins it, and an emptied one leaves no trigger behind.
+priv fn State.erase(mut s: State, right: bool, unit: ui.CaretUnit) {
+    let i = s.cur
+    let (lo, hi) = s.notes[i].doc.reach(s.notes[i].l, s.notes[i].a, right, unit)
+    if lo == hi { return }
+    let keep = ""
+    let numbered = false
+    for m in s.notes[i].a.markers {
+        if m.kind is .Number { numbered = true }
+        if !m.checked || m.stop >= m.end || lo < m.hi || lo > m.stop { continue }
+        if hi > m.end {
+            // The line break went, so the trigger moves to the end of the joined line.
+            if lo > m.hi { keep = s.notes[i].doc.text[m.stop..m.end].clone() }
+        } else if lo == m.hi && hi == m.stop { hi = m.end }
+    }
+    s.notes[i].doc.replace(lo, hi, "", false)
+    let d = s.notes[i].doc
+    if !keep.is_empty() {
+        let end = bloodnote.text.line_end(d.text, lo)
+        let line = d.text[bloodnote.text.line_start(d.text, lo)..end].clone()
+        if !line.ends_with(keep) {
+            let text = bloodnote.text.splice(d.text, end, end, keep)
+            s.notes[i].doc.take_along(bloodnote_engine.Edited { text, from: lo, to: lo, changed: true })
+        }
+    }
+    if numbered && !(s.notes[i].a.mode is .List) {
+        let now = s.notes[i].doc
+        s.notes[i].doc.take_along(bloodnote_engine.renumber(now.text, now.lo(), now.hi(), s.options))
+    }
+    s.arrange(i)
+    s.notes[i].settle_caret()
+}
+
+/// Milliseconds on the timer's clock.
+pub fn State.timer_ms(s: State) -> u64 {
+    (s.timer_base + (s.now - std.num.min(s.timer_since, s.now)).to_f64() / 1_000_000.0 * s.timer_speed).to_u64()
+}
+
+/// Makes the timer's clock run `speed` times as fast from now on.
+pub fn State.set_timer_speed(mut s: State, speed: f64) {
+    s.timer_base = s.timer_ms().to_f64()
+    s.timer_since = s.now
+    s.timer_speed = speed
+}
+
+priv fn State.run_timer(mut s: State, c: bloodnote_engine.TimerCommand, title: str) {
+    let ms = s.timer_ms()
+    match c {
+        .Stop => { s.timer = .None }
+        .PauseOrResume => { s.pause_timer() }
+        .Restart => { if s.timer is .Some(t) {
+            let u = t.clone()
+            u.restart(ms)
+            s.timer = .Some(u)
+        } }
+        _ => { s.timer = bloodnote_engine.Timer.start(c, title, ms, (std.num.max(s.wall + s.zone, 0) % 86400).to_u64()) }
+    }
+}
+
+priv fn State.pause_timer(mut s: State) {
+    if s.timer is .Some(t) {
+        let u = t.clone()
+        u.pause_or_resume(s.timer_ms())
+        s.timer = .Some(u)
+    }
+}
+
+priv fn State.time_passes(mut s: State) {
+    let .Some(t) = s.timer else { return }
+    let u = t.clone()
+    let event = u.advance(s.timer_ms())
+    let name = if u.title.is_empty() { "Timer" } else { u.title.clone() }
+    s.timer = .Some(u)
+    match event {
+        .Some(.Finished) => {
+            s.say("$name: time is up")
+            s.timer = .None
+        }
+        .Some(.WorkEnded) => { s.say("$name: rest now") }
+        .Some(.RestEnded) => { s.say("$name: back to work") }
+        .None => {}
+    }
 }
 
 priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
@@ -574,7 +747,9 @@ priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
         return
     }
     if s.slash_open() {
-        let n = s.prefs.words.len()
+        let items = s.slash_items()
+        let n = items.len()
+        s.slash_at = std.num.min(s.slash_at, n - 1)
         match key {
             .Down => {
                 s.slash_at = (s.slash_at + 1) % n
@@ -585,7 +760,7 @@ priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
                 return
             }
             .Enter | .Tab => {
-                s.choose_slash(s.slash_at)
+                s.choose_slash(items[s.slash_at].number)
                 return
             }
             .Escape => {
@@ -612,7 +787,10 @@ priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
     s.arrange(i)
     match key {
         .Escape => {
-            if !(s.panel is .None) { s.close_panel() } else if s.notes[i].doc.has_selection() { s.notes[i].doc.place(s.notes[i].doc.caret, false) }
+            if !(s.panel is .None) { s.close_panel() } else if s.notes[i].doc.has_selection() { s.notes[i].doc.place(s.notes[i].doc.caret, false) } else if s.timer is .Some(_) {
+                s.timer = .None
+                s.say("Timer stopped")
+            }
             return
         }
         .Space => {
@@ -623,18 +801,14 @@ priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
             if m.cmd || m.ctrl { return }
             if !s.entered { s.enter(true) }
             s.arrange(i)
-            let d = s.notes[i].doc
-            let c = if d.has_selection() || m.shift { Option<bloodnote.analysis.Change>.None } else { bloodnote.analysis.newline(d.text, d.caret, s.options) }
-            match move c {
-                .Some(change) => { s.notes[i].doc.apply(change) }
-                .None => { s.notes[i].doc.insert("\n", false) }
-            }
+            s.newline()
             s.follow()
             return
         }
         .Tab => {
-            if s.notes[i].a.markers.is_empty() && !m.shift && !s.notes[i].doc.has_selection() { s.typed("  ") }
-            else { s.notes[i].doc.indent(m.shift) }
+            let d = s.notes[i].doc
+            let e = if m.shift { bloodnote_engine.outdent(d.text, d.lo(), d.hi(), s.options) } else { bloodnote_engine.indent(d.text, d.lo(), d.hi(), s.options) }
+            s.take(e)
             s.follow()
             return
         }
@@ -668,7 +842,7 @@ priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
         }
         .Delete { unit, right } => {
             if !s.entered { s.enter(true) }
-            s.notes[i].erase(right, unit)
+            s.erase(right, unit)
         }
         .SelectAll => {
             s.entered = true
@@ -681,14 +855,14 @@ priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
             return
         }
         .Cut => {
-            if !s.notes[i].doc.has_selection() {
-                let d = s.notes[i].doc
-                let hi = std.num.min(bloodnote.text.line_end(d.text, d.caret) + 1, d.text.len())
-                s.notes[i].doc.select(bloodnote.text.line_start(d.text, d.caret), hi)
-            }
-            if s.notes[i].doc.has_selection() {
-                s.fx.push(.Copy(s.notes[i].doc.selected()))
-                s.notes[i].doc.insert("", false)
+            let d = s.notes[i].doc
+            if d.has_selection() {
+                s.fx.push(.Copy(s.copied()))
+                s.erase(false, .Grapheme)
+            } else {
+                let (e, taken) = bloodnote_engine.cut_line(d.text, d.caret, s.options)
+                s.fx.push(.Copy(taken))
+                s.take(e)
             }
         }
         .Paste => {
@@ -702,25 +876,19 @@ priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
     s.follow()
 }
 
-/// The selection, or the whole note without its keyword.
-priv fn State.copy_out(mut s: State) {
+/// What Copy puts on the clipboard: the selection, or the whole note without its keyword.
+priv fn State.copied(s: State) -> str {
     let d = s.notes[s.cur].doc
-    if d.has_selection() && s.entered { s.fx.push(.Copy(d.selected())) } else {
-        s.fx.push(.Copy(bloodnote.analysis.copy_text(d.text, s.options, s.prefs.copy_bare)))
-        s.say("Note copied")
-    }
+    let (lo, hi) = if s.entered { (d.lo(), d.hi()) } else { (0u64, 0u64) }
+    bloodnote_engine.copy_text(d.text, lo, hi, s.options, bloodnote_engine.CopyOptions {
+        skip_keyword:
+        s.prefs.copy_bare
+    })
 }
 
-priv fn State.apply(mut s: State, c: Option<bloodnote.analysis.Change>) {
-    let .Some(change) = c else { return }
-    let i = s.cur
-    let was = s.notes[i].doc.caret
-    let grew = change.text.len().to_i64() - (change.hi - change.lo).to_i64()
-    s.notes[i].doc.apply(change)
-    // The caret keeps its place in its own line.
-    let at = if was >= change.hi { (was.to_i64() + grew).to_u64() } else { was }
-    s.notes[i].doc.place(s.notes[i].doc.text.floor_char_boundary(std.num.min(at, s.notes[i].doc.text.len())), false)
-    s.arrange(i)
+priv fn State.copy_out(mut s: State) {
+    s.fx.push(.Copy(s.copied()))
+    if !s.entered || !s.notes[s.cur].doc.has_selection() { s.say("Note copied") }
 }
 
 pub fn State.command(mut s: State, c: bloodnote.command.Command) {
@@ -793,23 +961,27 @@ pub fn State.command(mut s: State, c: bloodnote.command.Command) {
         .Minimize => { s.fx.push(.Minimize) }
         .OpenLink => {
             let d = s.notes[i].doc
-            if bloodnote.analysis.link_at(d.text, d.caret) is .Some((lo, hi)) { s.fx.push(.Open(d.text[lo..hi].clone())) }
+            if s.notes[i].a.link_at(d.caret) is .Some(k) { s.fx.push(.Open(k.url.clone())) }
         }
         _ => {
             if !s.entered { s.enter(true) }
-            match c {
-                .Bold => { s.notes[i].doc.toggle_mark("**") }
-                .Italic => { s.notes[i].doc.toggle_mark("*") }
-                .Underline => { s.notes[i].doc.toggle_mark("__") }
-                .Strike => { s.notes[i].doc.toggle_mark("~~") }
-                .Heading => { s.notes[i].doc.cycle_heading() }
-                .Comment => { s.notes[i].doc.toggle_comment() }
-                .Marker => { s.notes[i].doc.cycle_marker() }
-                .LineUp => { s.notes[i].doc.move_lines(false) }
-                .LineDown => { s.notes[i].doc.move_lines(true) }
-                .Check => { s.apply(bloodnote.analysis.toggle_check(s.notes[i].doc.text, s.notes[i].doc.caret, s.options)) }
-                _ => {}
+            let d = s.notes[i].doc
+            let (lo, hi) = (d.lo(), d.hi())
+            let o = s.options
+            let e = match c {
+                .Bold => bloodnote_engine.toggle_mark(d.text, lo, hi, .Bold, o)
+                .Italic => bloodnote_engine.toggle_mark(d.text, lo, hi, .Italic, o)
+                .Underline => bloodnote_engine.toggle_mark(d.text, lo, hi, .Underline, o)
+                .Strike => bloodnote_engine.toggle_mark(d.text, lo, hi, .Strike, o)
+                .Heading => bloodnote_engine.cycle_heading(d.text, lo, hi, o)
+                .Comment => bloodnote_engine.toggle_comment(d.text, lo, hi, o)
+                .Marker => bloodnote_engine.cycle_list(d.text, lo, hi, o)
+                .LineUp => bloodnote_engine.move_lines(d.text, lo, hi, false, o)
+                .LineDown => bloodnote_engine.move_lines(d.text, lo, hi, true, o)
+                .Check => bloodnote_engine.toggle_check(d.text, lo, hi, o)
+                _ => return
             }
+            s.take(e)
             s.follow()
         }
     }
@@ -913,8 +1085,9 @@ priv fn State.open_hit(mut s: State, id: i64) {
 /// Finds every match of the find bar in the note and goes to the first after the caret.
 pub fn State.seek(mut s: State) {
     let text = s.notes[s.cur].doc.text.clone()
+    s.find.hits.clear()
     s.find.bad = false
-    s.find.hits = matches(text, s.find.query, s.find.any_case, s.find.how, mut s.find.bad)
+    try { for m in move bloodnote_engine.find_all(text, s.find.query, s.find.options())? { s.find.hits.push((m.start, m.end)) } } catch { bloodnote_engine.BadPattern { .. } => { s.find.bad = true } }
     s.find.at = 0
     let from = s.notes[s.cur].doc.lo()
     for i in 0..s.find.hits.len() { if s.find.hits[i].0 >= from {
@@ -924,33 +1097,11 @@ pub fn State.seek(mut s: State) {
     s.show_hit()
 }
 
-pub fn matches(text: str, query: str, any_case: bool, how: FindHow, mut bad: bool) -> Vec<(u64, u64)> {
-    let out: Vec<(u64, u64)> = []
-    if query.is_empty() { return out }
-    if how is .Regex {
-        let m = try { regex.Matcher.compile(if any_case { "(?im)$query" } else { "(?m)$query" }, regex.CompileOptions {})? } catch { _ => {
-            bad = true
-            return out
-        } }
-        let at: u64 = 0
-        while at <= text.len() {
-            let .Some(hit) = m.find_bytes_at(std.bytes.of_str(text), at) else { break }
-            if hit.hi > hit.lo { out.push((hit.lo, hit.hi)) }
-            at = std.num.max(hit.hi, at + 1)
-            while at < text.len() && !text.is_char_boundary(at) { at += 1 }
-        }
-        return out
+priv fn Find.options(f: Find) -> bloodnote_engine.FindOptions {
+    bloodnote_engine.FindOptions {
+        mode: match f.how { .Contains => .Contains, .Word => .Word, .Starts => .StartsWith, .Ends => .EndsWith, .Regex => .Regex }
+        case_sensitive: !f.any_case
     }
-    for (lo, hi) in move bloodnote.text.find_all(text, query, any_case) {
-        let ok = match how {
-            .Word => (lo == 0 || !bloodnote.text.is_word(text.byte(lo - 1))) && (hi == text.len() || !bloodnote.text.is_word(text.byte(hi)))
-            .Starts => lo == bloodnote.text.line_start(text, lo)
-            .Ends => hi == bloodnote.text.line_end(text, hi)
-            _ => true
-        }
-        if ok { out.push((lo, hi)) }
-    }
-    out
 }
 
 priv fn State.show_hit(mut s: State) {
@@ -970,24 +1121,15 @@ priv fn State.next_hit(mut s: State, back: bool) {
 priv fn State.replace(mut s: State, all: bool) {
     if s.find.hits.is_empty() { return }
     let i = s.cur
-    let with = s.find.with.clone()
-    if all {
-        let n = s.find.hits.len()
-        let text = s.notes[i].doc.text.clone()
-        let out = ""
-        let from: u64 = 0
-        for (lo, hi) in s.find.hits {
-            out.push(text[from..lo])
-            out.push(with)
-            from = hi
-        }
-        out.push(text[from..text.len()])
-        s.notes[i].doc.replace(0, text.len(), out, false)
-        s.say(if n == 1 { "1 replaced" } else { "$n replaced" })
-    } else {
-        let (lo, hi) = s.find.hits[s.find.at]
-        s.notes[i].doc.replace(lo, hi, with, false)
-    }
+    let text = s.notes[i].doc.text.clone()
+    let n = s.find.hits.len()
+    let (lo, hi) = s.find.hits[s.find.at]
+    let e = try {
+        if all { bloodnote_engine.replace_all(text, s.find.query, s.find.with, s.find.options())? }
+        else { bloodnote_engine.replace_one(text, bloodnote_engine.Match { start: lo, end: hi }, s.find.query, s.find.with, s.find.options())? }
+    } catch { bloodnote_engine.BadPattern { .. } => return }
+    s.notes[i].doc.take(e)
+    if all { s.say(if n == 1 { "1 replaced" } else { "$n replaced" }) }
     s.arrange(i)
     s.seek()
 }
@@ -1018,7 +1160,9 @@ priv fn State.link_under(s: State, x: f32, y: f32) -> Option<(u64, u64)> {
     if ty < r.y || ty > r.y + r.h { return .None }
     for i in r.first..r.last {
         let c = n.l.cells[i]
-        if c.look.role is .Link && tx >= r.x + c.x && tx < r.x + c.x + c.w { return bloodnote.analysis.link_at(n.doc.text, c.lo) }
+        if !(c.look.role is .Link) || tx < r.x + c.x || tx >= r.x + c.x + c.w { continue }
+        let .Some(k) = n.a.link_at(c.lo) else { return .None }
+        return .Some((k.lo, k.hi))
     }
     .None
 }
@@ -1039,16 +1183,17 @@ priv fn State.down(mut s: State, x: f32, y: f32, clicks: u32, m: ui.Mods) {
     s.arrange(i)
     s.chrome_until = 0
     if s.slide.x != 0.0 { return }
-    if s.link_under(x, y) is .Some((lo, hi)) && m.cmd {
+    if s.link_under(x, y) is .Some((lo, _)) && m.cmd && s.notes[i].a.link_at(lo) is .Some(k) {
+        let url = k.url.clone()
         if m.shift {
-            let kept: Vec<u64> = []
-            let was = false
-            for o in s.notes[i].expanded { if o == lo { was = true } else { kept.push(o) } }
-            if !was { kept.push(lo) }
-            s.notes[i].expanded = move kept
-            s.notes[i].fresh = .None
+            if s.notes[i].expanded.contains(url) { s.notes[i].expanded.retain({ u => u != url }) } else { s.notes[i].expanded.push(url) }
             s.arrange(i)
-        } else { s.fx.push(.Open(s.notes[i].doc.text[lo..hi].clone())) }
+        } else { s.fx.push(.Open(url)) }
+        return
+    }
+    if s.timer is .Some(_) && x < 32.0 && y < 60.0 {
+        s.pause_timer()
+        if clicks == 2 { s.timer = .None }
         return
     }
     let (row, tx, ty) = s.at(x, y)
@@ -1056,8 +1201,9 @@ priv fn State.down(mut s: State, x: f32, y: f32, clicks: u32, m: ui.Mods) {
         for k in s.notes[i].l.marks {
             let r = s.notes[i].l.rows[k.row]
             if ty >= r.y - 3.0 && ty < r.y + r.h + 3.0 && s.notes[i].a.markers[k.marker].kind is .Checkbox && tx > r.x - 28.0 {
-                let line = s.notes[i].a.markers[k.marker].line
-                s.apply(bloodnote.analysis.toggle_check(s.notes[i].doc.text, line, s.options))
+                let no = s.notes[i].a.markers[k.marker].no
+                let d = s.notes[i].doc
+                s.take(bloodnote_engine.toggle_line(d.text, d.lo(), d.hi(), no, s.options))
                 return
             }
         }
@@ -1076,22 +1222,20 @@ priv fn State.down(mut s: State, x: f32, y: f32, clicks: u32, m: ui.Mods) {
     s.solid_caret()
 }
 
-/// A shown answer, without its label: clicking `Total: 37.25` copies `37.25`.
+/// What a click on a shown answer copies.
 priv fn State.result_under(s: State, tx: f32, ty: f32) -> Option<str> {
     let n = s.notes[s.cur]
     for r in n.l.rows {
         if ty < r.y || ty >= r.y + r.h { continue }
-        let text = ""
-        let hit = false
         for i in r.first..r.last {
             let c = n.l.cells[i]
-            if !(c.look.role is .Result) || c.hi > c.lo { continue }
-            text.push(n.l.shown[c.at..c.at + c.len])
-            if tx >= r.x + c.x && tx < r.x + c.x + c.w { hit = true }
-        }
-        if hit {
-            let from = try { text.find(": ")? + 2 } catch { NotFound { .. } => 0 }
-            return .Some(text[from..text.len()].trim())
+            if c.hi > c.lo || tx < r.x + c.x || tx >= r.x + c.x + c.w { continue }
+            if r.real {
+                for v in n.a.virtuals { if bloodnote.text.line_start(n.doc.text, v.after) == bloodnote.text.line_start(n.doc.text, c.lo) && !v.copy.is_empty() && c.look.role is .Result { return .Some(v.copy.clone()) } }
+            } else {
+                let text = n.l.shown[n.l.cells[r.first].at..n.l.cells[r.last - 1].at + n.l.cells[r.last - 1].len].clone()
+                for f in n.a.footers { if f.text == text && !f.copy.is_empty() { return .Some(f.copy.clone()) } }
+            }
         }
     }
     .None
@@ -1159,7 +1303,7 @@ pub fn on(mut s: State, move msg: Msg) {
         .Key { key, mods } => { s.key(key, mods) }
         .Text(t) => {
             s.marked = ""
-            if s.slash_open() && t.len() == 1 && t.byte(0) >= '1' && t.byte(0) <= '9' { s.choose_slash((t.byte(0) - '1').to_u64()) }
+            if s.slash_open() && t.len() == 1 && t.byte(0) >= '1' && t.byte(0) <= '9' { s.choose_slash((t.byte(0) - '0').to_u64()) }
             else { s.typed(t) }
         }
         .Marked(t) => {
@@ -1221,7 +1365,7 @@ pub fn on(mut s: State, move msg: Msg) {
         .Do(c) => { s.command(c) }
         .Pasted { text, plain } => {
             if !s.entered { s.enter(true) }
-            let t = if plain { text.replace("\r\n", "\n").replace("\r", "\n") } else { bloodnote.analysis.clean_paste(text, s.prefs.paste) }
+            let t = if plain || s.notes[s.cur].a.mode is .Code { text.replace("\r\n", "\n").replace("\r", "\n") } else { bloodnote_engine.clean_paste(text, s.prefs.paste) }
             s.notes[s.cur].doc.insert(t, false)
             s.follow()
         }
@@ -1338,7 +1482,7 @@ pub fn on(mut s: State, move msg: Msg) {
         }
         .Set(x) => { s.set(move x) }
         .CopyNote => { s.copy_out() }
-        .Timer(t) => { s.timer = t }
+        .Second => { s.time_passes() }
     }
     if button && s.want_focus is .None { s.want_focus = .Some(s.typing_place()) }
     s.arrange_all()
@@ -1465,17 +1609,19 @@ priv fn State.set(mut s: State, move x: Setting) {
             for i in 0..std.num.min(s.drafts.len(), s.prefs.words.len()) { if s.prefs.words[i].mode == mode { s.drafts[i] = text.clone() } }
         }
         .CheckWord(w) => { s.prefs.check = w }
+        .OnCheck(n) => { s.prefs.on_check = n }
+        .ListStyle(n) => { s.prefs.list_style = n }
         .Links => { s.prefs.links = !s.prefs.links }
         .Shorten => { s.prefs.shorten = !s.prefs.shorten }
         .Checkboxes => { s.prefs.checkboxes = !s.prefs.checkboxes }
         .Bullets => { s.prefs.bullets = !s.prefs.bullets }
         .Numbers => { s.prefs.numbers = !s.prefs.numbers }
         .CopyBare => { s.prefs.copy_bare = !s.prefs.copy_bare }
-        .PasteSpaces => { s.prefs.paste.spaces = !s.prefs.paste.spaces }
-        .PasteNumbers => { s.prefs.paste.numbers = !s.prefs.paste.numbers }
-        .PasteBullets => { s.prefs.paste.bullets = !s.prefs.paste.bullets }
-        .PasteMarkdown => { s.prefs.paste.markdown = !s.prefs.paste.markdown }
-        .PasteEmpty => { s.prefs.paste.empty = !s.prefs.paste.empty }
+        .PasteSpaces => { s.prefs.paste.strip_indent = !s.prefs.paste.strip_indent }
+        .PasteNumbers => { s.prefs.paste.strip_numbers = !s.prefs.paste.strip_numbers }
+        .PasteBullets => { s.prefs.paste.strip_bullets = !s.prefs.paste.strip_bullets }
+        .PasteMarkdown => { s.prefs.paste.strip_markdown = !s.prefs.paste.strip_markdown }
+        .PasteEmpty => { s.prefs.paste.strip_empty_lines = !s.prefs.paste.strip_empty_lines }
         .Record => {
             s.recording = !s.recording
             if s.recording { s.want_focus = .Some(ui.key("settings")) }

@@ -130,32 +130,32 @@ pub fn build(s: str, a: bloodnote.analysis.Analysis, m: Metrics, widths: Widths)
             x0 = a.markers[mk].indent.to_f32() * m.advance * 2.4
             out.marks.push(Mark { marker: mk, row: out.rows.len() })
         }
+        // A checked item's trigger is not there as far as rows and carets know.
+        let stop = if marked { a.markers[mk].stop } else { end }
         let first = out.cells.len()
         let i = from
-        while i < end {
+        while i < stop {
             while sh < a.shrinks.len() && a.shrinks[sh].hi <= i { sh += 1 }
             if sh < a.shrinks.len() && a.shrinks[sh].lo == i {
                 let k = a.shrinks[sh]
                 extra(mut out, "+", k.lo, k.lo, looks[i], m, widths)
-                let scheme = k.lo + (if bloodnote.text.starts_at(s, k.lo, "https://") { 8 } else { 7 })
-                if bloodnote.text.starts_at(s, scheme, "www.") { scheme += 4 }
-                run(mut out, s, bytes, scheme, k.head, looks, m, widths)
-                extra(mut out, "...", k.head, k.tail, looks[i], m, widths)
-                run(mut out, s, bytes, k.tail, k.hi, looks, m, widths)
+                run(mut out, s, bytes, k.host, k.head, looks, m, widths)
+                extra(mut out, "/...", k.head, k.tail, looks[i], m, widths)
+                run(mut out, s, bytes, k.tail, k.stop, looks, m, widths)
                 extra(mut out, k.trail, k.hi, k.hi, looks[i], m, widths)
                 for g in out.cells.len() - k.trail.len()..out.cells.len() { out.cells[g].glue = true }
                 i = k.hi
             } else {
-                let to = if sh < a.shrinks.len() && a.shrinks[sh].lo < end { a.shrinks[sh].lo } else { end }
+                let to = if sh < a.shrinks.len() && a.shrinks[sh].lo < stop { a.shrinks[sh].lo } else { stop }
                 run(mut out, s, bytes, i, to, looks, m, widths)
                 i = to
             }
         }
         while vt < a.virtuals.len() && a.virtuals[vt].after <= end {
-            if a.virtuals[vt].after >= at { extra(mut out, a.virtuals[vt].text, end, end, Look { role: a.virtuals[vt].role }, m, widths) }
+            if a.virtuals[vt].after >= at { extra(mut out, a.virtuals[vt].text, stop, stop, Look { role: a.virtuals[vt].role }, m, widths) }
             vt += 1
         }
-        wrap(mut out, first, from, end, x0, m, if list { m.list_row } else { m.row }, if list { m.list_gap } else { 0.0 }, true)
+        wrap(mut out, first, from, stop, x0, m, if list { m.list_row } else { m.row }, if list { m.list_gap } else { 0.0 }, true)
         if at == 0 {
             for h in a.hints {
                 let c = out.cells.len()

@@ -9,6 +9,8 @@ pub const NEW_AFTER: [str; 6] = ["Always", "3 mins", "30 mins", "1 hr", "1 day",
 pub const DELETE_AFTER: [str; 5] = ["Today", "1 week", "1 month", "1 year", "Never"]
 pub const EMPTY_AFTER: [str; 4] = ["7 days", "30 days", "90 days", "Never"]
 pub const PAPERS: [str; 5] = ["Blank", "Lines", "Dots", "Small grid", "Large grid"]
+pub const ON_CHECK: [str; 3] = ["Stays", "Goes to the bottom", "Is deleted"]
+pub const LIST_STYLES: [str; 3] = ["Checkboxes", "Bullets", "Numbers"]
 pub const INKS: [str; 3] = ["Subtle", "Clear", "Bold"]
 
 pub struct Prefs {
@@ -32,7 +34,7 @@ pub struct Prefs {
     hide_unfocused: bool = false
     ask_delete: bool = true
     keywords_on: bool = true
-    words: Vec<bloodnote.analysis.Keyword> = bloodnote.analysis.default_keywords()
+    words: Vec<bloodnote_engine.Keyword> = default_words()
     check: str = "/x"
     links: bool = true
     shorten: bool = true
@@ -40,7 +42,9 @@ pub struct Prefs {
     bullets: bool = true
     numbers: bool = true
     copy_bare: bool = true
-    paste: bloodnote.analysis.PasteRules = bloodnote.analysis.PasteRules {}
+    paste: bloodnote_engine.PasteOptions = bloodnote_engine.PasteOptions {}
+    on_check: u64 = 0
+    list_style: u64 = 0
     cards: bool = false
     /// Carbon key code and modifier bits (1 Command, 2 Shift, 4 Option, 8 Control).
     hot_key: u64 = 0
@@ -69,20 +73,29 @@ pub fn Prefs.empty_after_s(p: Prefs) -> Option<i64> {
     match p.empty_after { 0 => .Some(604800), 1 => .Some(2592000), 2 => .Some(7776000), _ => .None }
 }
 
-pub fn Prefs.options(p: Prefs) -> bloodnote.analysis.Options {
-    bloodnote.analysis.Options {
-        keywords: p.words.clone(), keywords_on: p.keywords_on, check: p.check.clone(), links: p.links, shorten: p.shorten
+pub fn Prefs.options(p: Prefs) -> bloodnote_engine.Options {
+    bloodnote_engine.Options {
+        keywords: [bloodnote_engine.Keyword { mode: k.mode, words: k.words.clone() } for k in p.words]
+        keywords_on: p.keywords_on, check_trigger: p.check.clone(), detect_links: p.links, shorten_links: p.shorten
         checkboxes: p.checkboxes, bullets: p.bullets, numbers: p.numbers
+        on_check: match p.on_check { 1 => .MoveToBottom, 2 => .Delete, _ => .Stay }
+        list_style: match p.list_style { 1 => .Bullet, 2 => .Number, _ => .Checkbox }
+        ..bloodnote_engine.Options.default()
     }
 }
 
+/// Every keyword but `paste`, which needs the clipboard watched: nothing does that yet.
+pub fn default_words() -> Vec<bloodnote_engine.Keyword> {
+    [bloodnote_engine.Keyword { mode: k.mode, words: k.words.clone() } for k in bloodnote_engine.Options.default().keywords if !(k.mode is .Paste)]
+}
+
 /// `list, todo` for the Settings field.
-pub fn Prefs.words_of(p: Prefs, m: bloodnote.analysis.Mode) -> str {
+pub fn Prefs.words_of(p: Prefs, m: bloodnote_engine.Mode) -> str {
     for k in p.words { if k.mode == m { return std.text.join(k.words, ", ") } }
     ""
 }
 
-pub fn Prefs.set_words(mut p: Prefs, m: bloodnote.analysis.Mode, text: str) {
+pub fn Prefs.set_words(mut p: Prefs, m: bloodnote_engine.Mode, text: str) {
     let words: Vec<str> = []
     for w in text.split(",") {
         let t = w.trim()
@@ -96,8 +109,8 @@ pub fn Prefs.set_words(mut p: Prefs, m: bloodnote.analysis.Mode, text: str) {
     }
 }
 
-priv const MODES: [(str, bloodnote.analysis.Mode); 6] = [
-    ("list", .List), ("math", .Math), ("sum", .Sum), ("avg", .Average), ("count", .Count), ("code", .Code),
+priv const MODES: [(str, bloodnote_engine.Mode); 7] = [
+    ("list", .List), ("math", .Math), ("sum", .Sum), ("avg", .Avg), ("count", .Count), ("code", .Code), ("timer", .Timer),
 ]
 
 pub fn Prefs.encode(p: Prefs) -> str {
@@ -109,14 +122,14 @@ pub fn Prefs.encode(p: Prefs) -> str {
     out.push("paper=${paper_index(p.paper)}")
     for (name, n) in [
         ("size", p.size), ("ink", p.ink), ("opacity", p.opacity), ("new_after", p.new_after), ("delete_after", p.delete_after)
-        ("empty_after", p.empty_after), ("hot_key", p.hot_key), ("hot_mods", p.hot_mods)
+        ("empty_after", p.empty_after), ("on_check", p.on_check), ("list_style", p.list_style), ("hot_key", p.hot_key), ("hot_mods", p.hot_mods)
     ] { out.push("$name=$n") }
     for (name, on) in [
         ("double", p.double), ("translucent", p.translucent), ("start_new", p.start_new), ("count", p.count), ("pinned", p.pinned)
         ("restore_pin", p.restore_pin), ("hide_unfocused", p.hide_unfocused), ("ask_delete", p.ask_delete), ("keywords_on", p.keywords_on)
         ("links", p.links), ("shorten", p.shorten), ("checkboxes", p.checkboxes), ("bullets", p.bullets), ("numbers", p.numbers)
-        ("copy_bare", p.copy_bare), ("paste_spaces", p.paste.spaces), ("paste_numbers", p.paste.numbers), ("paste_bullets", p.paste.bullets)
-        ("paste_markdown", p.paste.markdown), ("paste_empty", p.paste.empty), ("cards", p.cards)
+        ("copy_bare", p.copy_bare), ("paste_spaces", p.paste.strip_indent), ("paste_numbers", p.paste.strip_numbers), ("paste_bullets", p.paste.strip_bullets)
+        ("paste_markdown", p.paste.strip_markdown), ("paste_empty", p.paste.strip_empty_lines), ("cards", p.cards)
     ] { out.push(if on { "$name=1" } else { "$name=0" }) }
     out.push("check=${p.check}")
     out.push("hot_name=${p.hot_name}")
@@ -148,6 +161,8 @@ pub fn decode(s: str) -> Prefs {
             "new_after" => p.new_after = std.num.min(n, 5)
             "delete_after" => p.delete_after = std.num.min(n, 4)
             "empty_after" => p.empty_after = std.num.min(n, 3)
+            "on_check" => p.on_check = std.num.min(n, 2)
+            "list_style" => p.list_style = std.num.min(n, 2)
             "hot_key" => p.hot_key = n
             "hot_mods" => p.hot_mods = n
             "hot_name" => p.hot_name = v
@@ -166,11 +181,11 @@ pub fn decode(s: str) -> Prefs {
             "bullets" => p.bullets = on
             "numbers" => p.numbers = on
             "copy_bare" => p.copy_bare = on
-            "paste_spaces" => p.paste.spaces = on
-            "paste_numbers" => p.paste.numbers = on
-            "paste_bullets" => p.paste.bullets = on
-            "paste_markdown" => p.paste.markdown = on
-            "paste_empty" => p.paste.empty = on
+            "paste_spaces" => p.paste.strip_indent = on
+            "paste_numbers" => p.paste.strip_numbers = on
+            "paste_bullets" => p.paste.strip_bullets = on
+            "paste_markdown" => p.paste.strip_markdown = on
+            "paste_empty" => p.paste.strip_empty_lines = on
             "cards" => p.cards = on
             "check" => p.check = v
             "frame" => {

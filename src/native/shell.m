@@ -7,7 +7,6 @@
 // Everything runs on the main thread. After queuing, the shim posts one `UI_EV_HOTKEY` with id
 // `BN_WAKE` so Blood's event loop takes a turn and drains the queue with `bn_next`.
 #import <AppKit/AppKit.h>
-#import <dlfcn.h>
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
@@ -344,24 +343,7 @@ void bn_translucent(uint64_t host, uint64_t on, uint64_t dark) {
     }
 }
 
-// Picture of our own window as the person sees it, corners and shadow included. macOS lets an app
-// capture its own windows without asking for screen recording.
-uint64_t bn_capture(uint64_t host, const uint8_t *path, uint64_t n) {
-    @autoreleasepool {
-        NSWindow *w = win_of(host);
-        typedef CGImageRef (*Shot)(CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption);
-        Shot shot = (Shot)dlsym(RTLD_DEFAULT, "CGWindowListCreateImage");
-        if (!w || !shot) return 0;
-        CGImageRef img = shot(CGRectNull, kCGWindowListOptionIncludingWindow, (CGWindowID)w.windowNumber, kCGWindowImageBestResolution);
-        if (!img) return 0;
-        NSData *d = [[[NSBitmapImageRep alloc] initWithCGImage:img] representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
-        CGImageRelease(img);
-        return [d writeToFile:text_of(path, n) atomically:YES];
-    }
-}
-
-// Test and filming input: the same AppKit events a trackpad, mouse and keyboard send, posted to
-// this app's own queue. Nothing reaches other apps.
+// Test input: AppKit events like those of a trackpad, mouse and keyboard, for this app only.
 void bn_fake_scroll(uint64_t host, double dx, double dy, uint64_t phase, uint64_t momentum) {
     @autoreleasepool {
         NSWindow *w = win_of(host);
@@ -371,16 +353,9 @@ void bn_fake_scroll(uint64_t host, double dx, double dy, uint64_t phase, uint64_
         CGEventSetIntegerValueField(e, kCGScrollWheelEventIsContinuous, 1);
         CGEventSetIntegerValueField(e, kCGScrollWheelEventScrollPhase, (int64_t)phase);
         CGEventSetIntegerValueField(e, kCGScrollWheelEventMomentumPhase, (int64_t)momentum);
-        NSPoint mid = [w convertPointToScreen:NSMakePoint(w.frame.size.width / 2, w.frame.size.height / 2)];
-        CGEventSetLocation(e, CGPointMake(mid.x, NSScreen.screens.firstObject.frame.size.height - mid.y));
-        void (*at)(CGEventRef, CGPoint) = (void (*)(CGEventRef, CGPoint))dlsym(RTLD_DEFAULT, "CGEventSetWindowLocation");
-        if (at) at(e, CGPointMake(w.frame.size.width / 2, w.frame.size.height / 2));
-        CGEventSetIntegerValueField(e, 51, w.windowNumber); // the window the event belongs to
-        CGEventSetIntegerValueField(e, 91, w.windowNumber);
-        CGEventSetIntegerValueField(e, 92, w.windowNumber);
         NSEvent *n = [NSEvent eventWithCGEvent:e];
         CFRelease(e);
-        if (n) [NSApp postEvent:n atStart:NO];
+        if (n) [g_scroll scrollWheel:n];
     }
 }
 
