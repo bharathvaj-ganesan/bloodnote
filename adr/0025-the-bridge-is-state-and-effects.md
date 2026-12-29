@@ -14,7 +14,8 @@ All of it goes through one message, `Msg.Mac`, and one effect, `Fx.Mac`. `src/br
 
 - **Settings** of the bridge are a row of their own, `mac`, in the settings table. Opening at login isn't stored: macOS knows it, and Settings asks.
 - **The app starts in the Dock and the menu bar.** A change needs no restart.
-- **A link that `confirm()` names** becomes a native question before anything changes. The question shows the new text, or the scheme of the app that would get the notes.
+- **A link that `confirm()` names** becomes a native question before anything changes. The question shows the new text, or the name of the app that would get the notes. Only Raycast, Alfred, Shortcuts, Obsidian and Bear may get them; a list of refused schemes would always miss some that leave the Mac.
+- **Links are limited**, because any web page can open them: 100,000 bytes of text each, and ten a minute that add text or ask something. The rest are ignored.
 - **The first line of a note becomes its title** in Apple Notes, Bear and PDF, and leaves the body, unless it is a list item or over 100 bytes: then it stays in both. Obsidian gets the whole text, because its titles are file names, which lose characters.
 - **AutoPaste stays with the note it began in**, also while another one is shown, and ends when that note goes.
 

@@ -27,6 +27,8 @@ pub struct Bridge {
     /// When to hang the note under a menu bar icon that has just appeared: macOS takes a moment to
     /// say where it is.
     drop_at: u64 = 0
+    /// When links last did something a page could flood the person with, oldest first.
+    links: Vec<u64> = []
 }
 
 pub enum MacMsg {
@@ -189,8 +191,9 @@ pub fn question(a: bloodnote_mac.Action) -> (str, str, str) {
         }
         .Search { term, callback } => {
             let to = callback ?? ""
-            let scheme = to[0..to.find(":") ?? to.len()].clone()
-            ("Share notes with another app?", "A link asks for every note that contains “$term”, with its whole text. They would go to the app that opens $scheme: links.", "Share")
+            let app = bloodnote_mac.callback_app(to) ?? "another app"
+            let which = if term.trim().is_empty() { "all your notes" } else { "every note that contains “$term”" }
+            ("Share notes with $app?", "A link from another app or a web page asks for $which, with their whole text. They would go to $app.", "Share")
         }
         _ => ("Go on?", "", "Go On")
     }
@@ -215,6 +218,20 @@ pub fn State.found_json(s: State, term: str) -> str {
         out.push(std.json.encode(Found { id: "${n.id}", content: n.doc.text.clone(), last_modified: n.modified }))
     }
     "[${std.text.join(out, ",")}]"
+}
+
+/// Links that add text or ask something, in any `LINKS_NS`. A web page can open them by the thousand.
+pub const MOST_LINKS: u64 = 10
+priv const LINKS_NS: u64 = 60_000_000_000
+
+/// Counts a link that adds text or asks a question. False when there were too many.
+priv fn State.link_allowed(mut s: State, a: bloodnote_mac.Action) -> bool {
+    if !(a is .CreateNote { .. } | .AppendToCurrent { .. }) && a.confirm() is .None { return true }
+    let now = s.now
+    s.mac.links.retain({ t => now - std.num.min(t, now) < LINKS_NS })
+    if s.mac.links.len() >= MOST_LINKS { return false }
+    s.mac.links.push(now)
+    true
 }
 
 priv fn State.do_url(mut s: State, move a: bloodnote_mac.Action) {
@@ -331,7 +348,7 @@ pub fn State.mac_on(mut s: State, move m: MacMsg) {
         }
         .ImageOver => { s.say("Drop it to read its text") }
         .ImageLeft => { s.toast_until = s.now }
-        .Url(a) => { if a.confirm() is .Some(_) { s.fx.push(.Mac(.Ask(a))) } else { s.do_url(a) } }
+        .Url(a) => { if !s.link_allowed(a) { s.say("Too many links, ignored") } else if a.confirm() is .Some(_) { s.fx.push(.Mac(.Ask(a))) } else { s.do_url(a) } }
         .Agreed(a) => { s.do_url(a) }
         .Reloaded(saved) => { s.reloaded(saved) }
         .Say(t) => { s.say(t) }
