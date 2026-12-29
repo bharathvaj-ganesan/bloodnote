@@ -300,6 +300,8 @@ details p { padding: 0 40px 24px 0; max-width: 42em; color: var(--soft); }
 .end ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0 28px; }
 .end li a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
 .end p { grid-column: 1 / -1; color: var(--soft); font-size: 15px; max-width: 52em; }
+.end .by { color: inherit; font-size: 19px; margin-bottom: -24px; }
+.end .by a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; }
 
 /* Manual */
 .manual-top { background: var(--red); color: #fff4ee; }
@@ -401,6 +403,7 @@ tbody th kbd { font-size: 14px; color: var(--ink); border-color: #8f6e6b; }
   .screen { aspect-ratio: 4 / 3; border-radius: 16px; }
   .screen.has { aspect-ratio: 16 / 9; }
   .end .wrap { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .end .by { margin-bottom: -12px; }
   .manual h2 { font-size: 30px; }
   tbody th { width: 44%; }
   th, td { padding-right: 12px; }

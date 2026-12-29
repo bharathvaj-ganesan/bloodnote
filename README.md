@@ -175,3 +175,5 @@ Bloodnote is independent. It is not affiliated with Antinote, or with the makers
 ## Thanks
 
 To [Antinote](https://antinote.io) for the idea and for the design that Bloodnote follows. And to Anomaly for Blood and its window toolkit.
+
+Made by [Bharathvaj Ganesan](https://bharathvaj.com).
