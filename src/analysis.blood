@@ -139,6 +139,14 @@ pub fn mode_of(s: str, o: Options) -> Mode { read_head(s, o).mode }
 pub fn analyze(s: str, caret: Option<u64>, o: Options, expanded: [u64]) -> Analysis {
     let a = Analysis {}
     let head = read_head(s, o)
+    if o.keywords_on && head.mode is .Plain && s[0..head.end] == "paste" {
+        // The gutter's paste icon and the hint lines have no engine behind them yet.
+        a.mode = .Paste
+        a.spans.push(Span { lo: 0, hi: head.end, role: .Keyword })
+        a.gutter.paste = true
+        if head.end == s.len() { a.hints = ["Return starts collecting.", "Whatever you copy lands here", "until you press Esc."] }
+        return a
+    }
     a.mode = head.mode
     if !(head.mode is .Plain) {
         a.spans.push(Span { lo: head.lo, hi: head.hi, role: .Keyword })

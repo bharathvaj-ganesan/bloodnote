@@ -287,7 +287,7 @@ priv fn icon(mut v: ui.View<Msg>, key: str, symbol: str, size: f32, color: ui.Co
 }
 
 priv fn icon_button(mut v: ui.View<Msg>, key: str, symbol: str, label: str, c: bloodnote.theme.Colors, on: bool, move msg: Msg) {
-    let st = v.style(ui.Style { radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(c.text.with_alpha(0.09)), pressed_bg: .Some(c.text.with_alpha(0.16)) })
+    let st = v.style(ui.Style { radius: 5.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.12)), pressed_bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.18)) })
     v.row(key, ui.Box { w: .Fixed { pt: 23.0 }, h: .Fixed { pt: 21.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
         icon(mut v, "i", symbol, 11.5, if on { c.keyword } else { c.dimmed })
     }
@@ -552,10 +552,10 @@ priv fn hit_row(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, id: i6
     let held = s.search.drag is .Some(d) && d.live && d.id == id
     let bg = if held { ui.Color.over_srgb(c.card, c.accent, 0.35) } else if on { c.selection } else { ui.Color.clear() }
     let st = v.style(ui.Style {
-        radius: 7.0, bg: .Some(bg), hover_bg: .Some(if on || held { bg } else { c.text.with_alpha(0.06) }), animate:
+        radius: 7.0, bg: .Some(bg), hover_bg: .Some(if on || held { bg } else { ui.Color.over_srgb(c.card, c.text, 0.07) }), animate:
         s.search.drag is .Some(_)
     })
-    let room = std.num.max((s.w - 24.0 - 88.0) / (12.0 * 0.602), 8.0).to_u64()
+    let room = std.num.max((s.w - 24.0 - (if s.search.selecting { 114.0 } else { 88.0 })) / (12.0 * 0.602), 8.0).to_u64()
     v.row_ix(id.to_u64(), ui.Box { h: .Fixed { pt: 43.0 }, align: .Center, gap: 7.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
         if s.search.selecting { icon(mut v, "tick", if s.search.picked.contains(id) { "checkmark.square.fill" } else { "square" }, 12.0, c.keyword) }
         v.col("text", ui.Box { gap: 2.0 }) { mut v =>
@@ -591,7 +591,7 @@ priv fn card(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, id: i64, 
         border_w: 1.0, border: .Some(if on { c.keyword } else { ui.Color.over_srgb(c.card, c.text, 0.13) }), pad: ui.Insets.all(8.0)
     })
     v.col_ix(id.to_u64(), ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 118.0 }, gap: 1.0, style: st }) { mut v =>
-        let room = std.num.max((w - 16.0) / (7.6 * 0.602), 6.0).to_u64()
+        let room = std.num.max((w - 18.0) / (7.6 * 0.602), 7.0).to_u64() - 1
         let lines = s.notes[i].doc.text.split("\n")
         let plain = bloodnote.analysis.mode_of(s.notes[i].doc.text, s.options) is .Plain
         for k in 0..std.num.min(lines.len(), 8) {
@@ -614,7 +614,7 @@ priv fn search_bar(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
         chip(mut v, "select", if s.search.selecting { "Done" } else { "Select" }, s.search.selecting, c, .SelectMode)
         if s.search.selecting && !s.search.picked.is_empty() {
             chip(mut v, "front", "To front", false, c, .PromotePicked)
-            chip(mut v, "delete", "Delete ${s.search.picked.len()}", false, c, .Confirmed { what: .DeleteMany, quiet: false })
+            chip(mut v, "delete", "Delete ${s.search.picked.len()}", false, c, .DeletePicked)
         }
         v.space()
         let n = s.search.hits.len()
@@ -639,7 +639,7 @@ priv fn void_panel(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     let room = std.num.max((s.w - 24.0 - 88.0) / (12.0 * 0.602), 8.0).to_u64()
     v.scroll("list", ui.Box { h: .Fill, gap: 3.0 }) { mut v =>
         for n in s.void {
-            let st = v.style(ui.Style { radius: 7.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(c.text.with_alpha(0.06)) })
+            let st = v.style(ui.Style { radius: 7.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.07)) })
             let id = n.id
             v.row_ix(id.to_u64(), ui.Box { h: .Fixed { pt: 43.0 }, align: .Center, gap: 7.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
                 v.col("text", ui.Box { gap: 2.0 }) { mut v =>

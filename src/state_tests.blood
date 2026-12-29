@@ -362,3 +362,16 @@ test "every panel and page of Settings draws" {
         assert w.slab.v.decl.len() > 20
     }
 }
+
+test "typing in a long note stays quick" {
+    let long = ""
+    for i in 0..1200 { long.push("line $i of a long note with **bold** words and https://docs.google.com/d/1n2JEw7ZYnUfotien\n") }
+    let s = app([long.clone()])
+    s.notes[0].doc.place(long.len() / 2, false)
+    let from = std.perf.now_ns()
+    for _ in 0..20 { on(mut s, .Text("x")) }
+    let each = (std.perf.now_ns() - from) / 20
+    assert s.notes[0].doc.text.len() == long.len() + 20
+    // 100 kB, unoptimized test build.
+    assert each < 120_000_000
+}

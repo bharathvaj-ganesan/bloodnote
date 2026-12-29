@@ -173,6 +173,7 @@ pub struct State {
     zone: i64 = 0
     want_focus: Option<ui.Id> = .None
     fx: Vec<Fx> = []
+    /// Shown in the gutter of every note while a timer runs.
     timer: Option<bloodnote.analysis.Timer> = .None
 }
 
@@ -204,6 +205,7 @@ pub enum Msg {
     PickHit(i64)
     SelectMode
     PromotePicked
+    DeletePicked
     Cards
     RowDrag { id: i64, ev: ui.DragEvent, grid: Grid }
     ClosePanel
@@ -220,6 +222,8 @@ pub enum Msg {
     Set(Setting)
     Recorded { key: ui.KeyIn, mods: ui.Mods }
     CopyNote
+    /// What the gutter timer shows, from whatever runs it.
+    Timer(Option<bloodnote.analysis.Timer>)
 }
 
 /// One change made in Settings.
@@ -847,11 +851,9 @@ priv fn State.open_panel(mut s: State, p: Panel) {
         .Search => {
             s.search = Search {}
             s.look_up()
-            s.want_focus = .Some(ui.key("root").child("panel").child("query"))
         }
         .Void => {
             s.fx.push(.LoadVoid)
-            s.want_focus = .Some(page_id())
         }
         .Find => {
             let d = s.notes[s.cur].doc
@@ -859,10 +861,10 @@ priv fn State.open_panel(mut s: State, p: Panel) {
             s.find.replacing = false
             s.arrange(s.cur)
             s.seek()
-            s.want_focus = .Some(ui.key("root").child("find").child("line").child("query"))
         }
         .None => {}
     }
+    s.want_focus = .Some(s.typing_place())
 }
 
 priv fn State.close_panel(mut s: State) {
@@ -1120,7 +1122,24 @@ priv fn State.hovered(mut s: State, x: f32, y: f32) {
     }
 }
 
+/// Messages of buttons in the note window. A press takes the keyboard away from the text, so it is
+/// handed back afterwards.
+priv fn from_button(m: Msg) -> bool {
+    m is .Do(_) | .Slash(_) | .Hit(_) | .PromoteHit(_) | .DeleteHit(_) | .PickHit(_) | .SelectMode | .PromotePicked | .DeletePicked | .Cards | .RowDrag { .. }
+        | .ClosePanel | .Restore(_) | .Destroy(_) | .FindCase | .FindHow(_) | .Replace { .. } | .CopyNote | .Confirmed { .. }
+}
+
+/// Where typing belongs right now.
+priv fn State.typing_place(s: State) -> ui.Id {
+    match s.panel {
+        .Search => ui.key("root").child("panel").child("query")
+        .Find => ui.key("root").child("find").child("line").child(if s.find.replacing { "with" } else { "query" })
+        _ => page_id()
+    }
+}
+
 pub fn on(mut s: State, move msg: Msg) {
+    let button = from_button(msg)
     match move msg {
         .Wake => {}
         .Frame => { s.settle() }
@@ -1252,6 +1271,7 @@ pub fn on(mut s: State, move msg: Msg) {
             s.search.picked.clear()
             s.look_up()
         }
+        .DeletePicked => { if s.prefs.ask_delete { s.fx.push(.Confirm(.DeleteMany)) } else { on(mut s, .Confirmed { what: .DeleteMany, quiet: false }) } }
         .Cards => {
             s.prefs.cards = !s.prefs.cards
             s.fx.push(.Prefs)
@@ -1275,7 +1295,7 @@ pub fn on(mut s: State, move msg: Msg) {
                 .Enter => { if s.find.replacing { s.replace(m.shift) } else { s.next_hit(m.shift) } }
                 .Tab => {
                     s.find.replacing = !s.find.replacing
-                    s.want_focus = .Some(ui.key("root").child("find").child("line").child(if s.find.replacing { "with" } else { "query" }))
+                    s.want_focus = .Some(s.typing_place())
                 }
                 .Escape => { s.close_panel() }
                 _ => {}
@@ -1310,7 +1330,9 @@ pub fn on(mut s: State, move msg: Msg) {
         }
         .Set(x) => { s.set(move x) }
         .CopyNote => { s.copy_out() }
+        .Timer(t) => { s.timer = t }
     }
+    if button && s.want_focus is .None { s.want_focus = .Some(s.typing_place()) }
     s.arrange_all()
 }
 

@@ -5,6 +5,7 @@
 ///   wait MS             type TEXT           paste TEXT          key cmd+shift+1
 ///   click X Y [N] [cmd|cmd+shift|shift]     drag X Y X2 Y2 MS   move X Y
 ///   swipe left|right    pull DX MS          scroll DY           size W H
+///   timer TOP BOTTOM SHARE   shows the gutter timer, SHARE of its dots lit
 ///   ime TEXT            commit TEXT         hotkey              log
 ///   shot PATH           shot settings PATH  light | dark        tab N      drop      quit
 /// `swipe right` is fingers moving right: the older note. `pull` drags the page and holds it.
@@ -12,7 +13,7 @@ namespace bloodnote.script
 
 enum Act {
     Wait(u64), Text(str), Paste(str), Key { code: i32, mods: u32 }, Mouse { kind: u32, x: f32, y: f32, mods: u32 }
-    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Ime { text: str, commit: bool }, Hotkey, Log, Size { w: f32, h: f32 }, Dark(bool), Quit
+    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Ime { text: str, commit: bool }, Hotkey, Log, Timer { top: str, bottom: str, share: f32 }, Size { w: f32, h: f32 }, Dark(bool), Quit
 }
 
 pub struct Script { steps: Vec<Act> = [], next: u64 = 0, due: u64 = 0 }
@@ -134,6 +135,10 @@ pub fn parse(text: str) -> Result<Script, str> {
             "commit" => out.push(.Ime { text: rest, commit: true })
             "hotkey" => out.push(.Hotkey)
             "log" => out.push(.Log)
+            "timer" => {
+                if a.len() < 3 { return .Err("line $no: timer TOP BOTTOM SHARE") }
+                out.push(.Timer { top: a[0].clone(), bottom: a[1].clone(), share: number(a[2]) })
+            }
             "tab" => out.push(.Tab(std.num.parse_u64(rest) ?? 0))
             "light" => out.push(.Dark(false))
             "dark" => out.push(.Dark(true))
@@ -177,6 +182,7 @@ pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodn
                     bloodnote.native.Mac.fake_scroll(host, dx.to_f64(), dy.to_f64(), phase, 0)
                 } else { bloodnote.app.tell(mut r, mut s, .Scroll { bits, dx, dy }) }
             }
+            .Timer { top, bottom, share } => { bloodnote.app.tell(mut r, mut s, .Timer(.Some(bloodnote.analysis.Timer { top: top.clone(), bottom: bottom.clone(), progress: share }))) }
             .Tab(n) => { bloodnote.app.tell(mut r, mut s, .Tab(n)) }
             .Shot { path, settings } => {
                 let host = if settings { r.window_handle(.Settings) } else { host }
