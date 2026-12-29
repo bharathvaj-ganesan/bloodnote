@@ -13,8 +13,8 @@ pub const INKS: [str; 3] = ["Subtle", "Clear", "Bold"]
 
 pub struct Prefs {
     look: Look = .System
-    theme_dark: str = "Blood Dark"
-    theme_light: str = "Blood Light"
+    theme_dark: str = "Bloodnote Dark"
+    theme_light: str = "Bloodnote Light"
     size: u64 = 2
     double: bool = false
     paper: Paper = .Blank

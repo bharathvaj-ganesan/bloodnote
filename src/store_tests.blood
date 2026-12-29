@@ -12,7 +12,7 @@ test "notes survive a reopen, in order, with their caret" {
         assert notes.len() == 2
         assert notes[0].body == "second"
         assert notes[1].body == "first, longer — ünïcode 日本" && notes[1].caret == 3 && notes[1].modified == 300
-        assert r.setting("theme") == .Some("Blood Dark")
+        assert r.setting("theme") == .Some("Bloodnote Dark")
         assert r.setting("nothing") is .None
     }
 }
@@ -25,8 +25,8 @@ priv fn fill(dir: str) needs { std.sys.Fs } fails { bloodnote.store.Failed } {
     s.add(b, "second", 200)?
     s.save(a, "first, longer — ünïcode 日本", 3, 300)?
     s.reorder([b, a])?
-    s.set("theme", "Blood Light")?
-    s.set("theme", "Blood Dark")?
+    s.set("theme", "Bloodnote Light")?
+    s.set("theme", "Bloodnote Dark")?
 }
 
 test "The Void keeps a note until it is destroyed" {

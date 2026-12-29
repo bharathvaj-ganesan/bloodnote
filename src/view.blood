@@ -68,8 +68,8 @@ priv fn draw_note(s: State, mut v: ui.View<Msg>) {
 }
 
 priv fn paint_paper(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
-    let ink: f32 = match s.prefs.ink { 0 => 0.055, 1 => 0.11, _ => 0.2 }
-    let color = c.text.with_alpha(ink)
+    // The theme's paper colour is the middle strength.
+    let color = match s.prefs.ink { 0 => ui.Color.over_srgb(c.card, c.paper, 0.55), 1 => c.paper, _ => ui.Color.over_srgb(c.paper, c.text, 0.18) }
     let m = s.metrics()
     let row = if s.notes[s.cur].a.mode is .List { m.list_row + m.list_gap } else { m.row }
     let scroll = if s.panel is .None | .Find { s.notes[s.cur].scroll } else { 0.0 }
@@ -87,7 +87,7 @@ priv fn paint_paper(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
             while y < s.h {
                 let x: f32 = rest(PAD_LEFT, m.row)
                 while x < s.w {
-                    let _ = v.paint_rect(ui.PaintRect { at: box_at(x - 0.8, y - 0.8, 1.6, 1.6), fill: c.text.with_alpha(ink * 1.8), radius: 0.8 })
+                    let _ = v.paint_rect(ui.PaintRect { at: box_at(x - 0.8, y - 0.8, 1.6, 1.6), fill: ui.Color.over_srgb(color, c.text, 0.12), radius: 0.8 })
                     x += m.row
                 }
                 y += m.row
@@ -153,7 +153,7 @@ priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: 
             .Checkbox => {
                 let e = 12.0 * k
                 let at = box_at(x - 22.2 * k, y - e * 0.5, e, e)
-                let ink = if g.checked { c.accent.with_alpha(0.6) } else { c.text }
+                let ink = if g.checked { c.checkbox.with_alpha(0.6) } else { c.text }
                 let _ = v.paint_rect(ui.PaintRect { at, fill: ui.Color.clear(), radius: 2.4 * k, border_w: 1.1, border_color: ink })
             }
             .Bullet => {
@@ -200,7 +200,7 @@ priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: 
     if far > 0.0 {
         let whole = s.h + far
         let h = s.h * s.h / whole
-        let _ = v.paint_rect(ui.PaintRect { at: box_at(dx + s.w - 4.0, (s.h - h) * n.scroll / far, 4.0, h), fill: c.selection, radius: 2.0 })
+        let _ = v.paint_rect(ui.PaintRect { at: box_at(dx + s.w - 4.0, (s.h - h) * n.scroll / far, 4.0, h), fill: c.scrollbar, radius: 2.0 })
     }
     if n.a.gutter.timer is .Some(t) { paint_timer(mut v, s, c, t, dx) }
     else if i == s.cur && s.timer is .Some(t) { paint_timer(mut v, s, c, t, dx) }
@@ -256,7 +256,7 @@ priv fn paint_over(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, pag
         let w = n.l.rows[mark.row]
         let y = top + w.y + w.h * 0.5 + drop
         let font = ui.Font { size_pt: 9.0 * k, face: 2, explicit_face: true, align: .Center }
-        let _ = v.paint_text("✓", ui.PaintText { at: box_at(left + w.x - 22.2 * k, y - 7.0 * k, 12.0 * k, 14.0 * k), color: c.accent.with_alpha(0.8), font })
+        let _ = v.paint_text("✓", ui.PaintText { at: box_at(left + w.x - 22.2 * k, y - 7.0 * k, 12.0 * k, 14.0 * k), color: c.checkbox.with_alpha(0.8), font })
     }
     if page != s.cur { return }
     let caret = s.entered && s.focused && s.blink_on && !n.doc.has_selection() && s.slide.x == 0.0 && !n.l.rows.is_empty()

@@ -1,38 +1,36 @@
 /// Colour themes: two built in, more from JSON files.
 ///
-/// A theme file is one object. `name` is shown in Settings, `appearance` is `dark` or `light`, and
-/// `colors` holds `#RRGGBB` values. Only `card` and `text` are required.
-///
-/// { "name": "Clot", "appearance": "dark", "colors": { "card": "#160B0C", "text": "#EFE3DA",
-///   "keyword": "#FF4D5A", "caret": "#FF4D5A", "result": "#FF8A5C", "variable": "#C98A86",
-///   "dimmed": "#8F6E6B", "accent": "#D3122B", "selection": "#5A1620", "link": "#FF8A5C",
-///   "operator": "#FF4D5A", "title": "#FF4D5A", "comment": "#8F6E6B" } }
+/// A theme file is one object with `name`, `appearance` (`dark` or `light`) and `#RRGGBB` colours;
+/// `themes/README.md` lists them. Only `card` and `text` must be there, the rest falls back. The
+/// colours may also stand in an object called `colors`.
 namespace bloodnote.theme
 
-@derive(Copy)
 pub struct Colors {
-    card: ui.Color, text: ui.Color, keyword: ui.Color, caret: ui.Color, result: ui.Color, variable: ui.Color
-    dimmed: ui.Color, accent: ui.Color, selection: ui.Color, link: ui.Color, operator: ui.Color, title: ui.Color, comment: ui.Color
+    card: ui.Color, text: ui.Color, keyword: ui.Color, caret: ui.Color, result: ui.Color, variable: ui.Color, operator: ui.Color
+    link: ui.Color, dimmed: ui.Color, accent: ui.Color, selection: ui.Color, checkbox: ui.Color, paper: ui.Color, scrollbar: ui.Color
 }
 
 pub struct Theme { name: str, dark: bool, colors: Colors }
 
-priv fn made(card: u32, text: u32, keyword: u32, result: u32, variable: u32, dimmed: u32, accent: u32, selection: u32) -> Colors {
+/// In the order of the fields.
+priv fn made(c: [u32; 14]) -> Colors {
     Colors {
-        card: ui.Color.from_rgb(card, 1.0), text: ui.Color.from_rgb(text, 1.0), keyword: ui.Color.from_rgb(keyword, 1.0)
-        caret: ui.Color.from_rgb(keyword, 1.0), result: ui.Color.from_rgb(result, 1.0), variable: ui.Color.from_rgb(variable, 1.0)
-        dimmed: ui.Color.from_rgb(dimmed, 1.0), accent: ui.Color.from_rgb(accent, 1.0), selection: ui.Color.from_rgb(selection, 1.0)
-        link: ui.Color.from_rgb(result, 1.0), operator: ui.Color.from_rgb(accent, 1.0), title: ui.Color.from_rgb(keyword, 1.0)
-        comment: ui.Color.from_rgb(dimmed, 1.0)
+        card: ui.Color.from_rgb(c[0], 1.0), text: ui.Color.from_rgb(c[1], 1.0), keyword: ui.Color.from_rgb(c[2], 1.0)
+        caret: ui.Color.from_rgb(c[3], 1.0), result: ui.Color.from_rgb(c[4], 1.0), variable: ui.Color.from_rgb(c[5], 1.0)
+        operator: ui.Color.from_rgb(c[6], 1.0), link: ui.Color.from_rgb(c[7], 1.0), dimmed: ui.Color.from_rgb(c[8], 1.0)
+        accent: ui.Color.from_rgb(c[9], 1.0), selection: ui.Color.from_rgb(c[10], 1.0), checkbox: ui.Color.from_rgb(c[11], 1.0)
+        paper: ui.Color.from_rgb(c[12], 1.0), scrollbar: ui.Color.from_rgb(c[13], 1.0)
     }
 }
 
+/// The same as `themes/bloodnote-dark.json`.
 pub fn dark() -> Theme {
-    Theme { name: "Blood Dark", dark: true, colors: made(0x160B0C, 0xEFE3DA, 0xFF4D5A, 0xFF8A5C, 0xC98A86, 0x8F6E6B, 0xD3122B, 0x5A1620) }
+    Theme { name: "Bloodnote Dark", dark: true, colors: made([0x160B0C, 0xEFE3DA, 0xFF4D5A, 0xFF4D5A, 0xFF8A5C, 0xC98A86, 0xE0A9A0, 0xFF9E9E, 0x8F6E6B, 0xD3122B, 0x5A1620, 0xFF4D5A, 0x2C1719, 0x5C3236]) }
 }
 
+/// The same as `themes/bloodnote-light.json`.
 pub fn light() -> Theme {
-    Theme { name: "Blood Light", dark: false, colors: made(0xFBF4EF, 0x2A1213, 0xB00E23, 0xA63A00, 0x7D3B3B, 0x8A6A66, 0xB00E23, 0xF5C9C6) }
+    Theme { name: "Bloodnote Light", dark: false, colors: made([0xFBF4EF, 0x2A1213, 0xB00E23, 0xB00E23, 0xA63A00, 0x7D3B3B, 0x8A3F36, 0xA11A4B, 0x8A6A66, 0xB00E23, 0xF5C9C6, 0xB00E23, 0xEBDCD4, 0xD3B3AC]) }
 }
 
 pub fn hex(s: str) -> Option<ui.Color> {
@@ -75,11 +73,12 @@ pub fn parse(json: str, fallback_name: str) -> Option<Theme> {
         card, text, keyword, result, dimmed, accent
         caret: color(v, "caret") ?? keyword
         variable: color(v, "variable") ?? base.variable
-        selection: color(v, "selection") ?? base.selection
-        link: color(v, "link") ?? result
         operator: color(v, "operator") ?? accent
-        title: color(v, "title") ?? keyword
-        comment: color(v, "comment") ?? dimmed
+        link: color(v, "link") ?? result
+        selection: color(v, "selection") ?? base.selection
+        checkbox: color(v, "checkbox") ?? keyword
+        paper: color(v, "paper") ?? ui.Color.over_srgb(card, text, 0.12)
+        scrollbar: color(v, "scrollbar") ?? color(v, "selection") ?? base.scrollbar
     } })
 }
 
@@ -112,12 +111,12 @@ pub fn all(dirs: [str]) -> Vec<Theme> needs { std.sys.Fs } {
 pub fn Colors.of(c: Colors, r: bloodnote.analysis.Role) -> ui.Color {
     match r {
         .Keyword => c.keyword
-        .Title => c.title
+        .Title => c.keyword
         .Variable => c.variable
         .Operator => c.operator
         .Result => c.result
         .Link => c.link
-        .Comment => c.comment
+        .Comment => c.dimmed
         .Dimmed => c.dimmed
         _ => c.text
     }
