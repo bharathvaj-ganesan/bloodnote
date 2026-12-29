@@ -21,6 +21,7 @@
   const say = $("#say");
   for (const note of notes.values()) {
     let t;
+    note.onToggle = (on) => { if (say) say.textContent = on ? "Checked" : "Unchecked"; };
     note.onEdit = () => {
       clearTimeout(t);
       t = setTimeout(() => {
@@ -172,12 +173,13 @@
   {
     const n = noteIn("lists");
     if (n) add("lists", async (r) => {
-      const plain = n.first.replace(/ \/x/g, "");
+      const [one, two] = n.firstDone;
       n.set("", true); await r.wait(500);
-      await r.type(n, plain);
+      await r.type(n, n.first);
       await r.type(n, " /x", 160);
-      await r.wait(700);
-      n.set(n.first);
+      n.set(n.first, true, [two]);
+      await r.wait(900);
+      n.set(n.first, false, [one, two]);
       await r.wait(1200);
     }, () => n.reset());
   }

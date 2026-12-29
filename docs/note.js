@@ -89,7 +89,8 @@
   const KEYS = /^(math|list|sum|avg|count)(?=$|:|\s*$)/i;
   const NUMS = /\d[\d,]*\.?\d*|\.\d+/g;
 
-  function read(text) {
+  // done: the numbers of the checked lines, which the text itself doesn't show.
+  function read(text, done = new Set()) {
     const lines = text.split("\n"), key = (KEYS.exec(lines[0]) || [""])[0].toLowerCase();
     const vars = {}, out = [], nums = [];
     const works = key === "math" || key === "sum" || key === "avg";
@@ -98,7 +99,7 @@
       out.push(L);
       if (i === 0 && key) { L.key = key; return; }
       if (/^\s*\/\//.test(raw)) { L.note = true; return; }
-      if (key === "list") { L.box = raw.trim() !== "" && !/^#/.test(raw); L.done = /\s*\/x\s*$/.test(raw); return; }
+      if (key === "list") { L.box = raw.trim() !== "" && !/^#/.test(raw); L.done = done.has(i); return; }
       if (!works) return;
       let body = raw;
       const v = /^\s*([^\d:=][^:=]*):\s*(.+)$/.exec(raw);
@@ -139,10 +140,7 @@
     if (raw === "") return "<br>";
     if (line.key) return `<span class="k">${esc(raw.slice(0, line.key.length))}</span>${esc(raw.slice(line.key.length))}`;
     if (line.note) return `<span class="c">${esc(raw)}</span>`;
-    if (line.box) {
-      const cut = line.done ? raw.search(/\s*\/x\s*$/) : raw.length;
-      return `<span class="t">${esc(raw.slice(0, cut))}</span>${esc(raw.slice(cut))}`;
-    }
+    if (line.box) return `<span class="t">${esc(raw)}</span>`;
     if (/https?:/.test(raw)) {
       let html = "", at = 0;
       for (const m of raw.matchAll(URL_RE)) {
@@ -176,6 +174,8 @@
       this.foot = card.querySelector(".foot");
       this.toastEl = card.querySelector(".toast");
       this.text = this.first = this.el.textContent.replace(/^\n|\n$/g, "");
+      this.firstDone = (this.el.dataset.done || "").split(",").filter(Boolean).map(Number);
+      this.done = new Set(this.firstDone);
       this.undo = [];
       this.caretLine = -1;
       this.onEnter = null;
@@ -198,7 +198,7 @@
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
           e.preventDefault();
           const last = this.undo.pop();
-          if (last) { this.text = last[0]; this.render(last[1]); }
+          if (last) { this.text = last[0]; this.done = last[2]; this.render(last[1]); }
         }
       });
       el.addEventListener("copy", (e) => this.copy(e));
@@ -207,7 +207,9 @@
         const line = e.target.closest?.(".box");
         if (line && e.clientX < line.getBoundingClientRect().left + 26) {
           e.preventDefault();
+          this.undo.push([this.text, this.text.length, new Set(this.done)]);
           this.toggle([...el.children].indexOf(line));
+          this.render();
         }
       });
       el.addEventListener("blur", () => { this.caretLine = -1; this.render(); });
@@ -220,11 +222,8 @@
     }
 
     toggle(i) {
-      const lines = this.text.split("\n");
-      lines[i] = /\s*\/x\s*$/.test(lines[i]) ? lines[i].replace(/\s*\/x\s*$/, "") : `${lines[i]} /x`;
-      this.text = lines.join("\n");
-      this.render();
-      this.onEdit?.();
+      if (!this.done.delete(i)) this.done.add(i);
+      this.onToggle?.(this.done.has(i));
     }
 
     offset(node, off) {
@@ -288,14 +287,38 @@
       this.replace(a, b, put);
     }
 
-    replace(a, b, put) { this.change(this.text.slice(0, a) + put + this.text.slice(b), a + put.length); }
+    replace(a, b, put) {
+      const { text } = this, line = (at) => text.slice(0, at).split("\n").length - 1;
+      const from = line(a), to = line(b), more = put.split("\n").length - 1, atStart = a === 0 || text[a - 1] === "\n";
+      // Checked lines keep their check when lines above them come or go.
+      const done = new Set();
+      for (const i of this.done) {
+        if (i < from) done.add(i);
+        else if (i > to) done.add(i + more - (to - from));
+        else if (atStart ? i === to : i === from) done.add(atStart ? from + more : from);
+      }
+      this.change(text.slice(0, a) + put + text.slice(b), a + put.length, done, put !== "");
+    }
 
-    change(text, at) {
-      this.undo.push([this.text, at]);
+    change(text, at, done = new Set(this.done), typed = true) {
+      this.undo.push([this.text, at, this.done]);
       if (this.undo.length > 200) this.undo.shift();
       this.text = text;
+      this.done = done;
+      if (typed) at = this.trigger(at);
       this.render(at);
       this.onEdit?.();
+    }
+
+    // In a list, "/x" typed at the end of a line checks or unchecks it and is taken out again.
+    trigger(at) {
+      const { text } = this, start = text.lastIndexOf("\n", at - 1) + 1, line = text.slice(start, at);
+      if (start === 0 || !/^list\s*(:|\n)/i.test(text) || (at < text.length && text[at] !== "\n")) return at;
+      const m = /^(\s*[^\s/#].*?)\s*\/x$/i.exec(line);
+      if (!m || /https?:\S*$/.test(line)) return at;
+      this.text = text.slice(0, start) + m[1] + text.slice(at);
+      this.toggle(text.slice(0, start).split("\n").length - 1);
+      return start + m[1].length;
     }
 
     // As in the app, the keyword on the first line is left out of what is copied.
@@ -308,7 +331,7 @@
 
     // at: caret position of the person typing. ghost: position of the drawn caret in a demonstration.
     render(at = null, ghost = null) {
-      const note = read(this.text), { el } = this;
+      const note = read(this.text, this.done), { el } = this;
       const old = [...el.children].map((l) => l.dataset?.r);
       const spot = at ?? ghost;
       this.caretLine = spot === null ? -1 : this.text.slice(0, spot).split("\n").length - 1;
@@ -330,8 +353,8 @@
       return note;
     }
 
-    set(text, ghost = false) { this.text = text; this.render(null, ghost ? text.length : null); }
-    reset() { this.undo = []; this.set(this.first); }
+    set(text, ghost = false, done = []) { this.text = text; this.done = new Set(done); this.render(null, ghost ? text.length : null); }
+    reset() { this.undo = []; this.set(this.first, false, this.firstDone); }
 
     toast(text) {
       if (!this.toastEl) return;
