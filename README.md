@@ -15,7 +15,9 @@ Apple hasn't checked this app, so your Mac blocks it the first time:
 1. Unpack the zip and move Bloodnote to Applications.
 2. Open it. Your Mac says it can't verify the app. Close that message without moving the app to the Trash.
 3. Open System Settings, then Privacy & Security, and scroll down to the message about Bloodnote.
-4. Choose Open Anyway and confirm. The button goes away about an hour after step 2. If it's gone, open the app again.
+4. Choose Open Anyway, and enter your login password when your Mac asks. The button goes away about an hour after step 2. If it's gone, open the app again.
+
+These are [Apple's own steps](https://support.apple.com/guide/mac-help/open-an-app-by-overriding-security-settings-mh40617/mac). If your work or school manages your Mac, it may not let you do this.
 
 You do this once for each version you download. If you'd rather not, you can [build it yourself](#build-it-yourself).
 
