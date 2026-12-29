@@ -1,0 +1,18 @@
+{
+  "name": "Bat Hour",
+  "appearance": "dark",
+  "card": "#21123A",
+  "text": "#EBE0FA",
+  "keyword": "#D58CFF",
+  "caret": "#FF5C8A",
+  "result": "#FFB35C",
+  "variable": "#AA9BE0",
+  "operator": "#F39BD0",
+  "link": "#7FE3D4",
+  "dimmed": "#8573AE",
+  "accent": "#A63DF0",
+  "selection": "#4F2C86",
+  "checkbox": "#D58CFF",
+  "paper": "#301F4D",
+  "scrollbar": "#5B4485"
+}

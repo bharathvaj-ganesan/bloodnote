@@ -1,0 +1,18 @@
+{
+  "name": "Gauze",
+  "appearance": "light",
+  "card": "#FFFFFF",
+  "text": "#161616",
+  "keyword": "#D0021B",
+  "caret": "#D0021B",
+  "result": "#1B5E9B",
+  "variable": "#3F3F3F",
+  "operator": "#6E6E6E",
+  "link": "#D0021B",
+  "dimmed": "#8C8C8C",
+  "accent": "#D0021B",
+  "selection": "#FFD9DC",
+  "checkbox": "#161616",
+  "paper": "#EEEEEE",
+  "scrollbar": "#CFCFCF"
+}
