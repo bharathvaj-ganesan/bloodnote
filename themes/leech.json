@@ -1,0 +1,18 @@
+{
+  "name": "Leech",
+  "appearance": "dark",
+  "card": "#171C0E",
+  "text": "#E6E8D0",
+  "keyword": "#B6D44A",
+  "caret": "#B6D44A",
+  "result": "#F2796B",
+  "variable": "#9DB07A",
+  "operator": "#D9C36A",
+  "link": "#D8E58C",
+  "dimmed": "#7B8563",
+  "accent": "#C0392F",
+  "selection": "#3F4D1C",
+  "checkbox": "#B6D44A",
+  "paper": "#252C18",
+  "scrollbar": "#4C5836"
+}

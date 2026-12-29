@@ -1,0 +1,18 @@
+{
+  "name": "Horseshoe",
+  "appearance": "dark",
+  "card": "#062A2E",
+  "text": "#DDF1EC",
+  "keyword": "#45D9C8",
+  "caret": "#F0935A",
+  "result": "#F5A26B",
+  "variable": "#86BFC9",
+  "operator": "#E8C7A0",
+  "link": "#7FC7FF",
+  "dimmed": "#5F9296",
+  "accent": "#E07A3F",
+  "selection": "#14555A",
+  "checkbox": "#45D9C8",
+  "paper": "#0E3A3F",
+  "scrollbar": "#2C666A"
+}
