@@ -1,0 +1,147 @@
+# Bloodnote
+
+A scratchpad for your Mac. Press Option-A, type, and press it again to go back to what you were doing. Notes can do sums, convert units and currencies, keep checklists and run timers. Written in [Blood](https://blood-lang.org).
+
+[![Watch the film](docs/media/film.jpg)](docs/media/film.mp4)
+
+[Watch the film](docs/media/film.mp4) or visit [the website](https://bharathvaj-ganesan.github.io/bloodnote/).
+
+## Download
+
+Get `bloodnote-mac-arm64.zip` from [Releases](https://github.com/bharathvaj-ganesan/bloodnote/releases). You need a Mac with Apple silicon and macOS 15 or later.
+
+Apple hasn't checked this app, so your Mac blocks it the first time:
+
+1. Unpack the zip and move Bloodnote to Applications.
+2. Open it. Your Mac says it can't verify the app. Close that message without moving the app to the Trash.
+3. Open System Settings, then Privacy & Security, and scroll down to the message about Bloodnote.
+4. Choose Open Anyway, and enter your login password when your Mac asks. The button goes away about an hour after step 2. If it's gone, open the app again.
+
+These are [Apple's own steps](https://support.apple.com/guide/mac-help/open-an-app-by-overriding-security-settings-mh40617/mac). If your work or school manages your Mac, it may not let you do this.
+
+You do this once for each version you download. If you'd rather not, you can [build it yourself](#build-it-yourself).
+
+To check a download, put the `.sha256` file from the same release beside it and run `shasum -a 256 -c bloodnote-mac-arm64.zip.sha256`.
+
+To update, replace the app. Your notes stay where they are.
+
+![A math note in Bloodnote, drawn by the app itself](docs/media/app.png)
+
+## What it does
+
+You swipe through a stack of notes with two fingers. Swiping past the newest one starts a new note, and an empty note disappears when you leave it.
+
+The first word of a note can turn it into something else:
+
+| First line | What the note does |
+|---|---|
+| `list` | Makes every line an item to check off |
+| `math` | Works out lines that end in `=`, with variables, percentages, units and currencies |
+| `sum` | Adds up the numbers |
+| `avg` | Averages the numbers |
+| `count` | Counts items, lines, words and characters |
+| `code` | Leaves the text alone and colours it as code |
+
+A title can follow a colon, as in `list: Groceries`. Type `/` at the start of a line to see the words, and choose others in Settings.
+
+Type `timer 5` and Return for a countdown of five minutes. `timer` alone is a stopwatch, and `timer pomo` is a pomodoro.
+
+It also does this:
+
+- Lines that start with `[]`, `-` or `1.` become checkboxes, bullets and numbered items in any note.
+- Pasted text loses its list marks. Long links are shown short, but stay whole when you copy them.
+- Headings, bold, italic, underline and strikethrough use simple Markdown marks.
+- You can search all notes, and find and replace in one.
+- Deleted notes wait in The Void, where you can bring them back until it is emptied.
+
+## Shortcuts
+
+| Keys | Does |
+|---|---|
+| Option-A | Shows or hides Bloodnote from any app |
+| Command-N | Starts a new note |
+| Command-[ and Command-] | Goes to the previous or next note |
+| Command-1 | Goes to the newest note |
+| Command-Shift-1 | Moves this note to the front |
+| Command-D | Deletes this note |
+| Command-F | Searches all notes |
+| Command-Shift-F | Finds and replaces in this note |
+| Command-Shift-K | Checks off a line |
+| Command-Shift-M | Changes a line between checkbox, bullet and number |
+| Command-B, Command-I, Command-U | Bold, italic, underline |
+| Command-Shift-X | Strikethrough |
+| Command-Shift-H | Changes the heading level |
+| Command-/ | Comments a line out |
+| Option-Up and Option-Down | Moves a line |
+| Command-Shift-V | Pastes without changing the text |
+| Command-click, or Command-Return | Opens a link |
+| Command-plus and Command-minus | Makes the text bigger or smaller |
+| Command-P | Keeps the window above others |
+| Command-W | Closes the window. Option-A brings it back. |
+
+You can change Option-A in Settings.
+
+## Your notes and the network
+
+Your notes are in one SQLite file on your Mac, in `~/Library/Application Support/Bloodnote`. Bloodnote doesn't make backups, so copy that folder if you need one. They aren't encrypted by Bloodnote.
+
+The only thing Bloodnote asks the network for is exchange rates, for currencies in `math` notes. They come from the free [exchange-api](https://github.com/fawazahmed0/exchange-api). The request doesn't contain anything from your notes. There is no account, no sync, no tracking and no update check. When you open a link, your browser does what it always does.
+
+To remove everything, delete the app and that folder.
+
+## Size and memory
+
+Measured on 30 December 2026 with a build of 0.1.0 from shortly before its release, on a MacBook Pro with an M4 Pro and macOS 26.7.5.
+
+| | Bloodnote 0.1.0 |
+|---|---|
+| Download | 3.5 MB |
+| Installed | 6.1 MB |
+| Memory when idle | 37 MB |
+
+Memory is the "Footprint" that macOS reports, with one empty note open and a minute after starting. It peaked at 212 MB while starting.
+
+## Themes
+
+![All 14 themes side by side](assets/themes.png)
+
+Bloodnote comes with 14 themes, seven dark and seven light. Bloodnote Dark and Bloodnote Light are the defaults. A theme is a JSON file with a name and colours, and [`themes/README.md`](themes/README.md) explains each field. To make your own:
+
+1. Copy the file in [`themes/`](themes) that is closest to what you want, and change its name and colours. `python3 assets/check_themes.py my-theme.json` tells you if a field is missing or a colour is hard to read.
+2. In Settings, Appearance, open your theme folder and put the file there.
+3. Reload the themes in the same place, then choose yours.
+
+## Known limits
+
+- It runs only on Macs with Apple silicon.
+- Notes don't sync between Macs, and there is no iPhone or iPad app.
+- It can't read text from images, collect what you copy, export notes, live in the menu bar or answer links from other apps yet.
+- There are no extensions.
+- Apple hasn't checked the app.
+- Blood itself is at an early stage and still changing.
+
+## Build it yourself
+
+You need a Mac with Apple silicon, macOS 15 or later, Xcode 16.3 or later, and [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25). Older versions of Xcode have a compiler that [Blood can't link with](https://github.com/anomalyco/blood/issues/1926).
+
+```sh
+git clone https://github.com/bharathvaj-ganesan/bloodnote
+cd bloodnote
+blood pkg fetch    # once, for Blood's own packages
+blood test
+tools/bundle.sh    # makes build/Bloodnote.app
+```
+
+An app you build yourself opens without the steps above.
+
+`tools/release.sh` makes the zip, its checksum and the release notes, and shows what it would publish. The version is in `tools/VERSION`. If you have an Apple Developer ID, the top of `tools/bundle.sh` says how to sign with it.
+
+## License
+
+[MIT](LICENSE). The app also contains other people's work, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+Bloodnote is independent. It is not affiliated with Antinote, or with the makers of Blood.
+
+## Thanks
+
+To [Antinote](https://antinote.io) for the idea and for the design that Bloodnote follows. And to Anomaly for Blood and its window toolkit.
