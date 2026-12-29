@@ -21,6 +21,8 @@ pub extern service Mac {
     fn system_dark() -> u64 = "bn_system_dark"
     /// The bundle's Resources folder, as a byte count.
     fn resources(mut out: [u8]) -> u64 = "bn_resources"
+    fn fetch(url: [u8]) = "bn_fetch"
+    fn fetched(mut out: [u8]) -> u64 = "bn_fetched"
     fn open_url(url: [u8]) -> u64 = "bn_open_url"
     fn reveal(path: [u8]) -> u64 = "bn_reveal"
     fn confirm(title: [u8], body: [u8], yes: [u8], suppress: u64) -> u64 = "bn_confirm"

@@ -143,7 +143,7 @@ priv fn home() -> str needs { std.sys.Env } { std.sys.Env.var("HOME") ?? "/tmp" 
 priv fn run(flags: Flags) -> u8 needs { std.sys.Host, ui.WindowHost, bloodnote.native.Mac } {
     let dir = flags.data ?? std.path.join(home(), "Library/Application Support/Bloodnote")
     let s = State { system_dark: bloodnote.native.Mac.system_dark() == 1, now: std.sys.Clock.now(), wall: std.sys.Clock.wall().ns / 1_000_000_000 }
-    s.zone = try { std.sys.Clock.zone_offset(std.sys.Clock.wall())? } catch { _ => 0 }
+    s.zone = try { std.sys.Clock.zone_offset(std.sys.Clock.wall())? } catch { std.sys.IoError { .. } => 0 }
     let script = match flags.script {
         .Some(path) => match move bloodnote.script.load(path) {
             .Ok(x) => x
@@ -192,7 +192,8 @@ priv fn run(flags: Flags) -> u8 needs { std.sys.Host, ui.WindowHost, bloodnote.n
         return 1
     } }
     s.themes = bloodnote.theme.all(theme_dirs(dir, flags.themes))
-    if store.setting("prefs") is .Some(p) { s.prefs = bloodnote.prefs.decode(p) }
+    if setting(mut store, "prefs") is .Some(p) { s.prefs = bloodnote.prefs.decode(p) }
+    if setting(mut store, "rates") is .Some(reply) { let _ = s.use_rates(reply, std.num.parse_i64(setting(mut store, "rates_at") ?? "") ?? 0) }
     let saved: Vec<bloodnote.store.Saved> = []
     let void: Vec<bloodnote.store.Saved> = []
     let bad: Option<str> = .None
@@ -216,6 +217,13 @@ priv fn run(flags: Flags) -> u8 needs { std.sys.Host, ui.WindowHost, bloodnote.n
     }
     s.sweep(false)
     turn(move s, move store, dir, flags, move script)
+}
+
+priv fn setting(mut store: bloodnote.store.Store, name: str) -> Option<str> needs { std.sys.Fs, std.sys.Stdio } {
+    try { store.setting(name)? } catch { e => {
+        std.sys.Stdio.eprintln("bloodnote: can't read $name: ${e.why}")
+        .None
+    } }
 }
 
 /// Themes that came with the app, and the person's own.
@@ -249,6 +257,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
     let look = Look {}
     let code: u8 = 0
     let ending = false
+    let rates_again = false
     while !ending && r.next(mut s, { s, mut sh => shell(s, mut sh, quiet, playing) }, draw, { mut s, move msg, mut cmds =>
         s.now = s.film_now ?? std.perf.now_ns()
         on(mut s, move msg)
@@ -282,6 +291,10 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
                 }
                 3 => tell(mut r, mut s, .Dark(a == 1))
                 5 => tell(mut r, mut s, .Active(a == 1))
+                6 => {
+                    let reply = if a == 1 { fetched() } else { "" }
+                    tell(mut r, mut s, .RatesCame { reply, again: rates_again })
+                }
                 _ => {}
             }
         }
@@ -302,7 +315,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
         measure(mut s, host)
         while !s.fx.is_empty() {
             let todo = std.mem.take(mut s.fx)
-            for f in move todo { do_one(move f, mut r, mut s, mut store, host, dir, flags, live, playing, mut ending) }
+            for f in move todo { do_one(move f, mut r, mut s, mut store, host, dir, flags, live, playing, mut ending, mut rates_again) }
         }
         save(mut s, mut store)
         outside(mut look, s, host, live)
@@ -432,19 +445,26 @@ priv fn ime_at(s: State) -> ui.ImeCursor {
     ui.ImeCursor.at(ui.Rect.new(PAD_LEFT + n.l.x_of(row, n.doc.caret), TOP + n.l.rows[row].y - n.scroll, 1.5, n.l.rows[row].h), 0, 0)
 }
 
+/// The text of the last download, or "".
+priv fn fetched() -> str needs { bloodnote.native.Mac } {
+    let buf = Vec.filled<u8>(1 << 20, 0)
+    let n = bloodnote.native.Mac.fetched(mut buf.items.slice_mut(0, 1 << 20))
+    std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""
+}
+
 priv fn read_clipboard(host: u64) -> Option<str> needs { ui.WindowHost } {
     let buf = Vec.filled<u8>(1 << 20, 0)
     let n = ui.WindowHost.clipboard_read(host, mut buf.items.slice_mut(0, 1 << 20))
     if n == 0 { return .None }
     let used = std.num.min(n, 1 << 20)
-    try { .Some(std.text.from_utf8_slice(buf.view_of()[0..used])?) } catch { _ => .None }
+    try { .Some(std.text.from_utf8_slice(buf.view_of()[0..used])?) } catch { std.Malformed { .. } => .None }
 }
 
 priv fn confirm(title: str, body: str, yes: str, quiet: bool) -> u64 needs { bloodnote.native.Mac } {
     bloodnote.native.Mac.confirm(title, body, yes, if quiet { 1 } else { 0 })
 }
 
-priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, host: u64, dir: str, flags: Flags, live: bool, playing: bool, mut ending: bool)
+priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, host: u64, dir: str, flags: Flags, live: bool, playing: bool, mut ending: bool, mut rates_again: bool)
     needs { std.sys.Host, ui.WindowHost, bloodnote.native.Mac } {
     match move f {
         .Open(url) => { if live { let _ = bloodnote.native.Mac.open_url(url) } }
@@ -462,6 +482,11 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
             r.invalidate_all()
         }
         .Quit => { ending = true }
+        .FetchRates { again } => {
+            // Without a window, as in tests and films, nothing asks the network.
+            rates_again = again
+            if live { bloodnote.native.Mac.fetch(if again { bloodnote_engine.rates.fallback_address() } else { bloodnote_engine.rates.address() }) }
+        }
         .Zoom => {}
         .Confirm(what) => {
             let (title, body, yes) = match what {
@@ -475,7 +500,10 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
             let answer = if live { confirm(title, body, yes, what is .Delete(_)) } else { 1 }
             if answer & 1 == 1 {
                 if what is .EmptyVoid {
-                    let gone = try { store.notes(true)? } catch { _ => [] }
+                    let gone = try { store.notes(true)? } catch { e => {
+                        std.sys.Stdio.eprintln("bloodnote: The Void: ${e.why}")
+                        []
+                    } }
                     for n in gone { let _ = try store.destroy(n.id) }
                 }
                 tell(mut r, mut s, .Confirmed { what, quiet: answer & 2 == 2 })
@@ -495,6 +523,10 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
                         store.reorder(ids.view_of())?
                     }
                     .Prefs => { store.set("prefs", s.prefs.encode())? }
+                    .KeepRates(reply) => {
+                        store.set("rates", reply)?
+                        store.set("rates_at", "${s.rates_at}")?
+                    }
                     .LoadVoid => {
                         let v = store.notes(true)?
                         tell(mut r, mut s, .VoidLoaded(v))

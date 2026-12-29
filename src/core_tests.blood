@@ -62,11 +62,14 @@ test "caret and click agree on every stop" {
         seen += 1
         assert seen < 200
     }
+    assert seen > 30 && d.caret == s.len()
     while d.caret > 0 {
         let was = d.caret
         d.go(l, .Left, false, 1)
         assert d.caret < was
+        seen -= 1
     }
+    assert seen == 0
 }
 
 test "up and down keep the column" {

@@ -43,6 +43,8 @@ pub struct Prefs {
     numbers: bool = true
     copy_bare: bool = true
     paste: bloodnote_engine.PasteOptions = bloodnote_engine.PasteOptions {}
+    /// Exchange rates may be downloaded.
+    online: bool = true
     on_check: u64 = 0
     list_style: u64 = 0
     cards: bool = false
@@ -129,7 +131,7 @@ pub fn Prefs.encode(p: Prefs) -> str {
         ("restore_pin", p.restore_pin), ("hide_unfocused", p.hide_unfocused), ("ask_delete", p.ask_delete), ("keywords_on", p.keywords_on)
         ("links", p.links), ("shorten", p.shorten), ("checkboxes", p.checkboxes), ("bullets", p.bullets), ("numbers", p.numbers)
         ("copy_bare", p.copy_bare), ("paste_spaces", p.paste.strip_indent), ("paste_numbers", p.paste.strip_numbers), ("paste_bullets", p.paste.strip_bullets)
-        ("paste_markdown", p.paste.strip_markdown), ("paste_empty", p.paste.strip_empty_lines), ("cards", p.cards)
+        ("paste_markdown", p.paste.strip_markdown), ("paste_empty", p.paste.strip_empty_lines), ("cards", p.cards), ("online", p.online)
     ] { out.push(if on { "$name=1" } else { "$name=0" }) }
     out.push("check=${p.check}")
     out.push("hot_name=${p.hot_name}")
@@ -186,6 +188,7 @@ pub fn decode(s: str) -> Prefs {
             "paste_bullets" => p.paste.strip_bullets = on
             "paste_markdown" => p.paste.strip_markdown = on
             "paste_empty" => p.paste.strip_empty_lines = on
+            "online" => p.online = on
             "cards" => p.cards = on
             "check" => p.check = v
             "frame" => {

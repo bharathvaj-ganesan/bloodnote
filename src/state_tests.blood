@@ -471,3 +471,48 @@ test "every example film can be read" {
         assert found >= 7
     }
 }
+
+priv const REPLY: str = r##"{"date":"2026-01-31","usd":{"eur":0.5,"cad":1.25}}"##
+
+priv fn asked(s: State) -> u64 {
+    let n: u64 = 0
+    for f in s.fx { if f is .FetchRates { .. } { n += 1 } }
+    n
+}
+
+test "no rates are asked for until a note converts a currency, then once a day" {
+    let s = app(["plain", "math\n6 x 7 ="])
+    on(mut s, .Wake)
+    assert asked(s) == 0
+    s.notes[1].doc.place(s.notes[1].doc.text.len(), false)
+    on(mut s, .Pasted { text: "\n$$10 to EUR =", plain: true })
+    on(mut s, .Wake)
+    assert asked(s) == 1 && s.notes[1].a.virtuals[1].text.contains("no rate")
+    on(mut s, .RatesCame { reply: REPLY, again: false })
+    assert s.notes[1].a.virtuals[1].text == " 5.00 EUR"
+    s.fx.clear()
+    s.wall += 86_000
+    on(mut s, .Wake)
+    assert asked(s) == 0
+    // A day later it asks again; a failure keeps the old rates and waits before the next try.
+    s.wall += 1_000
+    on(mut s, .Wake)
+    assert asked(s) == 1
+    on(mut s, .RatesCame { reply: "", again: false })
+    assert asked(s) == 2
+    on(mut s, .RatesCame { reply: "<html>", again: true })
+    on(mut s, .Wake)
+    assert asked(s) == 2 && s.notes[1].a.virtuals[1].text == " 5.00 EUR"
+    s.wall += 901
+    on(mut s, .Wake)
+    assert asked(s) == 3
+}
+
+test "with downloads switched off nothing is asked for" {
+    let s = app(["math\n$$10 to EUR ="])
+    s.prefs.online = false
+    on(mut s, .Wake)
+    assert asked(s) == 0
+    on(mut s, .Set(.Online))
+    assert asked(s) == 1 && bloodnote.prefs.decode(s.prefs.encode()).online
+}

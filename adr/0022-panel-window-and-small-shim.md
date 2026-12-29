@@ -10,7 +10,7 @@
 
 ## Decision
 
-The note is `ui.app`'s floating panel. `src/native/shell.m` gives it an ordinary level, moves it to the Space in front, rounds it, and lays a view over it that takes only scroll events, with their phases. The app moves and resizes the window itself from pointer events. The shim also fills the menu bar from a table in `src/command.blood`, and asks yes or no with `NSAlert`.
+The note is `ui.app`'s floating panel. `src/native/shell.m` gives it an ordinary level, moves it to the Space in front, rounds it, and lays a view over it that takes only scroll events, with their phases. The app moves and resizes the window itself from pointer events. The shim also fills the menu bar from a table in `src/command.blood`, and asks yes or no with `NSAlert`. It also downloads the exchange rates of 0033 with `NSURLSession`, because Blood calls its own TLS unaudited and not for production.
 
 ## Options considered
 

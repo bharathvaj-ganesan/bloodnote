@@ -58,7 +58,7 @@ priv fn plain_color(v: std.json.Value, name: str) -> Option<ui.Color> {
 
 /// `.None` when it isn't JSON or lacks `card` or `text`.
 pub fn parse(json: str, fallback_name: str) -> Option<Theme> {
-    let v = try { std.json.Value.parse(json)? } catch { _ => return .None }
+    let v = try { std.json.Value.parse(json)? } catch { std.json.Bad { .. } => return .None }
     let name = match v.get_view("name") { .Some(n) => n.as_str() ?? fallback_name.clone(), .None => fallback_name.clone() }
     let look = match v.get_view("appearance") { .Some(n) => n.as_str() ?? "", .None => "" }
     let card = color(v, "card")?
@@ -85,10 +85,10 @@ pub fn parse(json: str, fallback_name: str) -> Option<Theme> {
 /// Every readable `*.json` in `dir`, by file name. A folder that isn't there has none.
 pub fn load_dir(dir: str) -> Vec<Theme> needs { std.sys.Fs } {
     let out: Vec<Theme> = []
-    let entries = try { std.sys.Fs.list(dir)? } catch { _ => return out }
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => return out }
     for e in entries {
         if !e.name.ends_with(".json") { continue }
-        let text = try { std.sys.Fs.read_text(std.path.join(dir, e.name))? } catch { _ => continue }
+        let text = try { std.sys.Fs.read_text(std.path.join(dir, e.name))? } catch { std.sys.IoError { .. } | std.Malformed { .. } => continue }
         let stem = e.name[0..e.name.len() - 5].clone()
         if parse(text, stem) is .Some(t) { out.push(t) }
     }

@@ -118,9 +118,9 @@ pub fn Store.reorder(mut s: Store, ids: [i64]) needs { std.sys.Fs } fails { Fail
     } catch { e => fail Failed { why: "$e" } }
 }
 
-pub fn Store.setting(mut s: Store, name: str) -> Option<str> needs { std.sys.Fs } {
+pub fn Store.setting(mut s: Store, name: str) -> Option<str> needs { std.sys.Fs } fails { Failed } {
     let args: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(name)]
-    let rows = try { s.db.query_params("SELECT value FROM settings WHERE name = ?1", args.view_of())? } catch { _ => return .None }
+    let rows = try { s.db.query_params("SELECT value FROM settings WHERE name = ?1", args.view_of())? } catch { e => fail Failed { why: "$e" } }
     if rows.is_empty() { return .None }
     .Some(text(rows.cell(0, 0)))
 }

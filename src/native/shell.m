@@ -3,6 +3,7 @@
 // - turns ui's floating panel into an ordinary note card (level, Spaces, corners, edge resizing)
 // - reports trackpad gesture phases, menu commands and system changes through one small queue
 // - builds the menu bar from data, opens links, asks a yes/no question
+// - downloads one small file at a time over macOS's own TLS (Blood's isn't audited yet)
 //
 // Everything runs on the main thread. After queuing, the shim posts one `UI_EV_HOTKEY` with id
 // `BN_WAKE` so Blood's event loop takes a turn and drains the queue with `bn_next`.
@@ -22,6 +23,7 @@ enum {
     BN_EV_APPEARANCE = 3, // a = 1 when the system is dark
     BN_EV_FRAME = 4,    // the note window moved or changed size
     BN_EV_ACTIVE = 5,   // a = 1 when the app became active, 0 when it stopped being so
+    BN_EV_FETCHED = 6,  // a download ended; a = 1 when its bytes wait in bn_fetched
 };
 
 typedef struct { uint32_t kind; int32_t a; double x, y; } BnEvent;
@@ -247,6 +249,39 @@ uint64_t bn_resources(uint8_t *out, uint64_t cap) {
         memcpy(out, d.bytes, d.length);
         return d.length;
     }
+}
+
+static NSData *g_fetched = nil;
+
+// Downloads `url` in the background: no cookies, no cache, nothing sent but the request itself.
+void bn_fetch(const uint8_t *url, uint64_t n) {
+    @autoreleasepool {
+        NSURL *u = [NSURL URLWithString:text_of(url, n)];
+        NSURLSessionConfiguration *c = NSURLSessionConfiguration.ephemeralSessionConfiguration;
+        c.timeoutIntervalForRequest = 15;
+        c.timeoutIntervalForResource = 30;
+        c.HTTPShouldSetCookies = NO;
+        c.URLCache = nil;
+        NSURLSession *s = [NSURLSession sessionWithConfiguration:c];
+        void (^end)(NSData *) = ^(NSData *d) {
+            dispatch_async(dispatch_get_main_queue(), ^{ g_fetched = d; push(BN_EV_FETCHED, d ? 1 : 0, 0, 0); });
+        };
+        if (!u) { end(nil); return; }
+        [[s dataTaskWithURL:u completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+            bool ok = !e && [r isKindOfClass:NSHTTPURLResponse.class] && ((NSHTTPURLResponse *)r).statusCode == 200;
+            end(ok ? d : nil);
+        }] resume];
+        [s finishTasksAndInvalidate];
+    }
+}
+
+// Hands the downloaded bytes over once; 0 when there are none or they don't fit.
+uint64_t bn_fetched(uint8_t *out, uint64_t cap) {
+    NSData *d = g_fetched;
+    g_fetched = nil;
+    if (!d || d.length > cap) return 0;
+    memcpy(out, d.bytes, d.length);
+    return d.length;
 }
 
 uint64_t bn_open_url(const uint8_t *s, uint64_t n) {

@@ -12,8 +12,8 @@ test "notes survive a reopen, in order, with their caret" {
         assert notes.len() == 2
         assert notes[0].body == "second"
         assert notes[1].body == "first, longer — ünïcode 日本" && notes[1].caret == 3 && notes[1].modified == 300
-        assert r.setting("theme") == .Some("Bloodnote Dark")
-        assert r.setting("nothing") is .None
+        assert r.setting("theme")? == .Some("Bloodnote Dark")
+        assert r.setting("nothing")? is .None
     }
 }
 

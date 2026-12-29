@@ -100,6 +100,9 @@ pub enum Fx {
     Destroy { id: i64 }
     Order
     Prefs
+    /// Download the rates, from the service's second host when `again`.
+    FetchRates { again: bool }
+    KeepRates(str)
     LoadVoid
     Open(str)
     Copy(str)
@@ -182,6 +185,13 @@ pub struct State {
     timer: Option<bloodnote_engine.Timer> = .None
     /// How many times faster than the clock the timer runs, for films.
     timer_speed: f64 = 1.0
+    rates: bloodnote_engine.rates.Rates = bloodnote_engine.rates.Rates.none()
+    /// Wall-clock seconds of the last download, and of the last try.
+    rates_at: i64 = 0
+    rates_tried: i64 = 0
+    rates_busy: bool = false
+    /// Whether the note with this id and revision converts a currency.
+    rates_asked: Option<(i64, u64, bool)> = .None
     /// The timer's clock read `timer_base` milliseconds at `timer_since`.
     timer_base: f64 = 0.0
     timer_since: u64 = 0
@@ -233,6 +243,8 @@ pub enum Msg {
     Set(Setting)
     Recorded { key: ui.KeyIn, mods: ui.Mods }
     CopyNote
+    /// What the download brought; empty when it failed.
+    RatesCame { reply: str, again: bool }
     /// The timer's turn, a few times a second while there is one.
     Second
 }
@@ -242,7 +254,7 @@ pub enum Setting {
     Look(bloodnote.prefs.Look), Theme { name: str, dark: bool }, Size(u64), Double, Paper(u64), Ink(u64), Translucent, Opacity(u64)
     StartNew, NewAfter(u64), DeleteAfter(u64), EmptyAfter(u64), Count, RestorePin, HideUnfocused, AskDelete, KeywordsOn
     Words { mode: bloodnote_engine.Mode, text: str }, CheckWord(str), OnCheck(u64), ListStyle(u64), Links, Shorten, Checkboxes, Bullets, Numbers, CopyBare
-    PasteSpaces, PasteNumbers, PasteBullets, PasteMarkdown, PasteEmpty, Record, Folder, Reload, Sweep
+    PasteSpaces, PasteNumbers, PasteBullets, PasteMarkdown, PasteEmpty, Online, Record, Folder, Reload, Sweep
 }
 
 pub fn Note.of(s: bloodnote.store.Saved) -> Note {
@@ -312,6 +324,7 @@ pub fn State.arrange(mut s: State, i: u64) {
     if s.notes[i].fresh == .Some(key) { return }
     let at: Option<u64> = if caret == std.u64.MAX { .None } else { .Some(caret) }
     let o = s.prefs.options()
+    o.rates = s.rates.clone()
     if expand_all { o.shorten_links = false } else { o.expanded_links = s.notes[i].expanded.clone() }
     let a = bloodnote.analysis.analyze(s.notes[i].doc.text, at, o)
     let l = bloodnote.layout.build(s.notes[i].doc.text, a, m, s.widths)
@@ -319,6 +332,42 @@ pub fn State.arrange(mut s: State, i: u64) {
     s.notes[i].l = move l
     s.notes[i].fresh = .Some(key)
     s.notes[i].scroll = std.num.clamp(s.notes[i].scroll, 0.0, s.furthest(i))
+}
+
+const DAY_S: i64 = 86_400
+/// After a failed download.
+const RETRY_S: i64 = 900
+
+/// Asks for exchange rates when the note on screen converts a currency and there are none of today.
+priv fn State.want_rates(mut s: State) {
+    if !s.prefs.online || s.rates_busy { return }
+    let age = s.wall - s.rates_at
+    if !s.rates.is_empty() && age >= 0 && age < DAY_S { return }
+    let since = s.wall - s.rates_tried
+    if since >= 0 && since < RETRY_S { return }
+    let (id, rev) = (s.notes[s.cur].id, s.notes[s.cur].doc.rev)
+    let asks = if s.rates_asked is .Some((i, r, yes)) && i == id && r == rev { yes } else { converts(s.notes[s.cur].doc.text, s.prefs.options()) }
+    s.rates_asked = .Some((id, rev, asks))
+    if !asks { return }
+    s.rates_tried = s.wall
+    s.rates_busy = true
+    s.fx.push(.FetchRates { again: false })
+}
+
+/// Whether some line needs an exchange rate: without any, the engine says so there.
+pub fn converts(text: str, move o: bloodnote_engine.Options) -> bool {
+    o.rates = bloodnote_engine.rates.Rates.none()
+    for v in bloodnote_engine.analyze(text, bloodnote_engine.NO_CARET, o).virtuals { if v.text.contains("no rate for ") { return true } }
+    false
+}
+
+/// Takes a reply over. False when it isn't a table of rates.
+pub fn State.use_rates(mut s: State, reply: str, at: i64) -> bool {
+    let r = try { bloodnote_engine.rates.parse(std.bytes.of_str(reply))? } catch { bloodnote_engine.rates.Unreadable { .. } => return false }
+    s.rates = move r
+    s.rates_at = at
+    s.rules += 1
+    true
 }
 
 /// Replaces every note, front note last, with the caret at its end. For scripts.
@@ -1481,8 +1530,15 @@ pub fn on(mut s: State, move msg: Msg) {
         }
         .Set(x) => { s.set(move x) }
         .CopyNote => { s.copy_out() }
+        .RatesCame { reply, again } => {
+            if s.use_rates(reply, s.wall) {
+                s.rates_busy = false
+                s.fx.push(.KeepRates(reply))
+            } else if !again { s.fx.push(.FetchRates { again: true }) } else { s.rates_busy = false }
+        }
         .Second => { s.time_passes() }
     }
+    s.want_rates()
     if button && s.want_focus is .None { s.want_focus = .Some(s.typing_place()) }
     s.arrange_all()
 }
@@ -1621,6 +1677,10 @@ priv fn State.set(mut s: State, move x: Setting) {
         .PasteBullets => { s.prefs.paste.strip_bullets = !s.prefs.paste.strip_bullets }
         .PasteMarkdown => { s.prefs.paste.strip_markdown = !s.prefs.paste.strip_markdown }
         .PasteEmpty => { s.prefs.paste.strip_empty_lines = !s.prefs.paste.strip_empty_lines }
+        .Online => {
+            s.prefs.online = !s.prefs.online
+            s.rates_tried = 0
+        }
         .Record => {
             s.recording = !s.recording
             if s.recording { s.want_focus = .Some(ui.key("settings")) }
