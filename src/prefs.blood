@@ -86,9 +86,9 @@ pub fn Prefs.options(p: Prefs) -> bloodnote_engine.Options {
     }
 }
 
-/// Every keyword but `paste`, which needs the clipboard watched: nothing does that yet.
+/// Every keyword with its first words.
 pub fn default_words() -> Vec<bloodnote_engine.Keyword> {
-    [bloodnote_engine.Keyword { mode: k.mode, words: k.words.clone() } for k in bloodnote_engine.Options.default().keywords if !(k.mode is .Paste)]
+    [bloodnote_engine.Keyword { mode: k.mode, words: k.words.clone() } for k in bloodnote_engine.Options.default().keywords]
 }
 
 /// `list, todo` for the Settings field.
@@ -111,8 +111,8 @@ pub fn Prefs.set_words(mut p: Prefs, m: bloodnote_engine.Mode, text: str) {
     }
 }
 
-priv const MODES: [(str, bloodnote_engine.Mode); 7] = [
-    ("list", .List), ("math", .Math), ("sum", .Sum), ("avg", .Avg), ("count", .Count), ("code", .Code), ("timer", .Timer),
+priv const MODES: [(str, bloodnote_engine.Mode); 8] = [
+    ("list", .List), ("math", .Math), ("sum", .Sum), ("avg", .Avg), ("count", .Count), ("code", .Code), ("timer", .Timer), ("paste", .Paste),
 ]
 
 pub fn Prefs.encode(p: Prefs) -> str {

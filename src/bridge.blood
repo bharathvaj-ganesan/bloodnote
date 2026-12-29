@@ -1,0 +1,335 @@
+/// What the Mac bridge (`bloodnote_mac`) does for the note, as data: `mac_on` changes `State` for
+/// one `MacMsg`, and asks for work outside with `Fx.Mac`. `src/bridge_host.blood` carries it out.
+namespace bloodnote.app
+
+pub const PLACES: [str; 5] = ["Dock", "Menu bar", "Both", "Dropdown", "Neither"]
+
+pub fn place_at(i: u64) -> bloodnote_mac.Placement {
+    match i { 1 => .PseudoMenuBar, 2 => .DockAndPseudoMenuBar, 3 => .MenuBar, 4 => .Nothing, _ => .DockOnly }
+}
+
+/// Where a note can go.
+@derive(Copy, Eq, Show)
+pub enum Target { Text, Markdown, Pdf, AppleNotes, Obsidian, Bear }
+
+/// AutoPaste at work: what is copied goes to the end of note `id`.
+pub struct Capture { id: i64, delimiter: str, first: bool = true }
+
+pub struct Bridge {
+    /// Index into `PLACES`.
+    place: u64 = 2
+    /// The Obsidian vault to send notes to; empty for the one opened last.
+    vault: str = ""
+    login: bloodnote_mac.LoginItem = .Unknown
+    capture: Option<Capture> = .None
+    /// Readable while the bridge has events; below 0 when it isn't running.
+    fd: i32 = -1
+    /// When to hang the note under a menu bar icon that has just appeared: macOS takes a moment to
+    /// say where it is.
+    drop_at: u64 = 0
+}
+
+pub enum MacMsg {
+    Place(u64)
+    Drop
+    Vault(str)
+    Login
+    LoginIs(bloodnote_mac.LoginItem)
+    Copied(str)
+    Skipped(bloodnote_mac.Skipped)
+    StopCapture
+    /// Text read from an image that was given to note `id`.
+    ImageText { id: i64, text: str }
+    ImageOver
+    ImageLeft
+    Url(bloodnote_mac.Action)
+    /// The same, once the person said yes.
+    Agreed(bloodnote_mac.Action)
+    /// Notes as storage has them, after something else changed the file.
+    Reloaded(Vec<bloodnote.store.Saved>)
+    Say(str)
+}
+
+/// Something for `src/bridge_host.blood` to do.
+pub enum MacFx {
+    Place
+    Drop
+    /// `path` skips the save dialog, for scripts.
+    Export { to: Target, path: Option<str> }
+    Watch(bool)
+    Login(bool)
+    AskLogin
+    Ask(bloodnote_mac.Action)
+    /// Hands found notes to the app that asked for them.
+    Reply { callback: str, json: str }
+    Reload
+    Show
+    Save
+}
+
+pub fn Bridge.encode(b: Bridge) -> str { "place=${b.place}\nvault=${b.vault.replace("\n", " ")}" }
+
+/// Takes the settings of `encode`; what it doesn't know keeps its default.
+pub fn Bridge.decode(mut b: Bridge, text: str) {
+    for line in text.split("\n") {
+        let at = line.find("=") ?? continue
+        let v = line[at + 1..line.len()].clone()
+        match line[0..at].clone() {
+            "place" => b.place = std.num.min(std.num.parse_u64(v) ?? 2, PLACES.len() - 1)
+            "vault" => b.vault = v
+            _ => {}
+        }
+    }
+}
+
+/// Whether AutoPaste collects into the note on screen.
+pub fn State.capturing_here(s: State) -> bool {
+    s.mac.capture is .Some(c) && c.id == s.notes[s.cur].id
+}
+
+/// `paste` and Return: collects what is copied from now on. A second time ends it.
+pub fn State.start_capture(mut s: State, delimiter: str) {
+    if s.capturing_here() {
+        s.stop_capture()
+        return
+    }
+    s.mac.capture = .Some(Capture { id: s.notes[s.cur].id, delimiter: delimiter.clone() })
+    s.fx.push(.Mac(.Watch(true)))
+    s.say("AutoPaste on, Esc stops")
+}
+
+pub fn State.stop_capture(mut s: State) {
+    if s.mac.capture is .None { return }
+    s.mac.capture = .None
+    s.fx.push(.Mac(.Watch(false)))
+    s.say("AutoPaste off")
+}
+
+priv fn State.captured(mut s: State, text: str) {
+    let .Some(c) = s.mac.capture else { return }
+    let .Some(i) = s.index_of(c.id) else {
+        s.stop_capture()
+        return
+    }
+    let e = bloodnote_engine.append_captured(s.notes[i].doc.text, text, c.delimiter, c.first, s.prefs.paste)
+    if !e.changed { return }
+    s.mac.capture = .Some(Capture { id: c.id, delimiter: c.delimiter.clone(), first: false })
+    s.notes[i].doc.take(e)
+    if i == s.cur { s.follow() }
+}
+
+/// Puts `text` where the caret of note `id` is, or in a new note if that one is gone.
+priv fn State.put(mut s: State, id: i64, text: str) {
+    match s.index_of(id) {
+        .Some(i) => {
+            s.notes[i].doc.insert(text, false)
+            if i == s.cur {
+                s.entered = true
+                s.follow()
+            }
+        }
+        .None => { s.add_note(text) }
+    }
+}
+
+/// The current note without its keyword, as text.
+fn State.whole(s: State) -> str {
+    let d = s.notes[s.cur].doc
+    bloodnote_engine.copy_text(d.text, 0, d.text.len(), s.options, bloodnote_engine.CopyOptions { skip_keyword: s.prefs.copy_bare })
+}
+
+/// The longest first line that serves as a title, in bytes.
+priv const TITLE_MAX: u64 = 100
+
+/// `text` as a title and a body. A heading or a short first line becomes the title and leaves the
+/// body; a list item or a long line stays there too, so nothing of the note is ever lost.
+pub fn split_title(text: str) -> bloodnote_mac.Note {
+    let lo: u64 = 0
+    while lo < text.len() && bloodnote.text.is_blank(text[lo..bloodnote.text.line_end(text, lo)]) { lo = std.num.min(bloodnote.text.line_end(text, lo) + 1, text.len()) }
+    if lo >= text.len() { return bloodnote_mac.Note { title: "", body: text.clone() } }
+    let end = bloodnote.text.line_end(text, lo)
+    let line = text[lo..end].trim()
+    let at: u64 = 0
+    while at < line.len() && line.byte(at) == '#' { at += 1 }
+    let heading = at > 0 && at < line.len() && line.byte(at) == ' '
+    let item = false
+    for mark in ["- ", "* ", "[", "1. "] { if line.starts_with(mark) { item = true } }
+    let title = if heading { line[at..line.len()].trim() } else { line }
+    if item {
+        for mark in ["- [ ] ", "- [x] ", "[ ] ", "[x] ", "[] ", "- ", "* ", "1. "] { if title.starts_with(mark) {
+            title = title[mark.len()..title.len()].trim()
+            break
+        } }
+    }
+    let long = title.len() > TITLE_MAX
+    if long { title = title[0..title.floor_char_boundary(TITLE_MAX)].trim() }
+    let body = if item || long { text.clone() } else { text[std.num.min(end + 1, text.len())..text.len()].clone() }
+    bloodnote_mac.Note { title, body }
+}
+
+/// The current note on its way to Apple Notes, Bear or a PDF.
+pub fn State.outgoing(s: State) -> bloodnote_mac.Note { split_title(s.whole()) }
+
+/// The URL that makes the note in `to`. Obsidian names the note by its file, whose name can't hold
+/// everything a title can, so there the text stays whole.
+pub fn State.export_url(s: State, to: Target) -> str fails { bloodnote_mac.LinkError } {
+    let note = s.outgoing()
+    if to is .Bear { return bloodnote_mac.bear_url(note)? }
+    let vault: Option<str> = if s.mac.vault.trim().is_empty() { .None } else { .Some(s.mac.vault.trim()) }
+    bloodnote_mac.obsidian_url(bloodnote_mac.Note { title: note.title, body: s.whole() }, vault)?
+}
+
+/// What to ask before doing `a`: title, explanation and the button that agrees.
+pub fn question(a: bloodnote_mac.Action) -> (str, str, str) {
+    match a {
+        .OverwriteCurrent { content } => {
+            let n = content.floor_char_boundary(std.num.min(content.len(), 300))
+            let more = if n < content.len() { "…" } else { "" }
+            ("Replace the text of this note?", "A link from another app or a web page wants to replace it with:\n\n${content[0..n]}$more", "Replace")
+        }
+        .Search { term, callback } => {
+            let to = callback ?? ""
+            let scheme = to[0..to.find(":") ?? to.len()].clone()
+            ("Share notes with another app?", "A link asks for every note that contains “$term”, with its whole text. They would go to the app that opens $scheme: links.", "Share")
+        }
+        _ => ("Go on?", "", "Go On")
+    }
+}
+
+/// One note in the answer to a search. `last_modified` is in seconds since 1970.
+@derive(std.Json)
+struct Found {
+    id: str
+    content: str
+    @std.Json(rename: "lastModified") last_modified: i64
+}
+
+/// The notes that contain `term`, front note first, as JSON.
+pub fn State.found_json(s: State, term: str) -> str {
+    let out: Vec<str> = []
+    let i = s.notes.len()
+    while i > 0 {
+        i -= 1
+        let n = s.notes[i]
+        if n.is_empty() || (!term.is_empty() && bloodnote.text.find_all(n.doc.text, term, true).is_empty()) { continue }
+        out.push(std.json.encode(Found { id: "${n.id}", content: n.doc.text.clone(), last_modified: n.modified }))
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+priv fn State.do_url(mut s: State, move a: bloodnote_mac.Action) {
+    let show = true
+    match move a {
+        .Open => {}
+        .CreateNote { content } => {
+            s.close_panel()
+            if content.is_empty() { s.command(.New) } else {
+                let gone = s.leave()
+                let from = s.cur
+                s.add_note(content.replace("\r\n", "\n"))
+                if gone { s.drop_note(from) }
+                s.arrange(s.cur)
+            }
+        }
+        .AppendToCurrent { content } => {
+            let i = s.cur
+            let n = s.notes[i].doc.text.len()
+            let gap = if n == 0 || s.notes[i].doc.text.ends_with("\n") { "" } else { "\n" }
+            s.notes[i].doc.replace(n, n, "$gap${content.replace("\r\n", "\n")}", false)
+            s.entered = true
+            s.follow()
+        }
+        .OverwriteCurrent { content } => {
+            let n = s.notes[s.cur].doc.text.len()
+            s.notes[s.cur].doc.replace(0, n, content.replace("\r\n", "\n"), false)
+            s.entered = true
+            s.follow()
+        }
+        .PromoteAndOpen { note_id } => {
+            let id = std.num.parse_i64(note_id) ?? -1
+            if s.index_of(id) is .Some(_) {
+                s.promote([id])
+                s.open_hit(id)
+            } else { s.say("That note isn't here") }
+        }
+        .TogglePin => {
+            s.command(.Pin)
+            show = false
+        }
+        .Hotkey => {
+            s.command(.Toggle)
+            show = false
+        }
+        .Search { term, callback } => {
+            if callback is .Some(to) {
+                s.fx.push(.Mac(.Reply { callback: to, json: s.found_json(term) }))
+                return
+            }
+            s.open_panel(.Search)
+            s.search.query = term
+            s.look_up()
+        }
+        .ReloadDb => {
+            s.fx.push(.Mac(.Reload))
+            show = false
+        }
+    }
+    if show {
+        s.visible = true
+        s.fx.push(.Mac(.Show))
+    }
+}
+
+/// Takes storage's notes over. One that didn't change keeps its undo steps and its place.
+priv fn State.reloaded(mut s: State, move saved: Vec<bloodnote.store.Saved>) {
+    let shown = s.notes[s.cur].id
+    let old = std.mem.take(mut s.notes)
+    for n in move saved {
+        s.next_id = std.num.max(s.next_id, n.id + 1)
+        let at: Option<u64> = .None
+        for i in 0..old.len() { if old[i].id == n.id && old[i].doc.text == n.body { at = .Some(i) } }
+        match at {
+            .Some(i) => { s.notes.push(std.Vec.swap_remove(mut old, i) ?? continue) }
+            .None => { s.notes.push(Note.of(n)) }
+        }
+    }
+    s.slide = Slide {}
+    s.cur = 0
+    if s.notes.is_empty() { s.add_note("") }
+    s.cur = s.index_of(shown) ?? s.notes.len() - 1
+    if s.panel is .Search { s.look_up() }
+    s.say("Notes reloaded")
+}
+
+pub fn State.mac_on(mut s: State, move m: MacMsg) {
+    match move m {
+        .Place(n) => {
+            s.mac.place = std.num.min(n, PLACES.len() - 1)
+            s.fx.push(.Mac(.Place))
+            s.fx.push(.Mac(.Save))
+        }
+        .Drop => {
+            s.mac.drop_at = 0
+            s.fx.push(.Mac(.Drop))
+        }
+        .Vault(v) => {
+            s.mac.vault = v
+            s.fx.push(.Mac(.Save))
+        }
+        .Login => { s.fx.push(.Mac(.Login(!(s.mac.login is .On)))) }
+        .LoginIs(l) => { s.mac.login = l }
+        .Copied(text) => { s.captured(text) }
+        .Skipped(why) => { s.say(match why { .Secret => "Skipped a password", .NotText => "Only text is collected", .TooLarge => "Too long to collect" }) }
+        .StopCapture => { s.stop_capture() }
+        .ImageText { id, text } => {
+            s.put(id, text)
+            s.say("Text read from the image")
+        }
+        .ImageOver => { s.say("Drop it to read its text") }
+        .ImageLeft => { s.toast_until = s.now }
+        .Url(a) => { if a.confirm() is .Some(_) { s.fx.push(.Mac(.Ask(a))) } else { s.do_url(a) } }
+        .Agreed(a) => { s.do_url(a) }
+        .Reloaded(saved) => { s.reloaded(saved) }
+        .Say(t) => { s.say(t) }
+    }
+}

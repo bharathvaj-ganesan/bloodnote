@@ -117,6 +117,7 @@ pub enum Fx {
     Folder
     Minimize
     Zoom
+    Mac(MacFx)
     Quit
 }
 
@@ -127,6 +128,7 @@ pub struct State {
     entered: bool = true
     next_id: i64 = 1
     prefs: bloodnote.prefs.Prefs = bloodnote.prefs.Prefs {}
+    mac: Bridge = Bridge {}
     /// Goes up when a setting changes how notes read.
     rules: u64 = 0
     options: bloodnote_engine.Options = bloodnote_engine.Options.default()
@@ -245,6 +247,7 @@ pub enum Msg {
     CopyNote
     /// What the download brought; empty when it failed.
     RatesCame { reply: str, again: bool }
+    Mac(MacMsg)
     /// The timer's turn, a few times a second while there is one.
     Second
 }
@@ -254,7 +257,7 @@ pub enum Setting {
     Look(bloodnote.prefs.Look), Theme { name: str, dark: bool }, Size(u64), Double, Paper(u64), Ink(u64), Translucent, Opacity(u64)
     StartNew, NewAfter(u64), DeleteAfter(u64), EmptyAfter(u64), Count, RestorePin, HideUnfocused, AskDelete, KeywordsOn
     Words { mode: bloodnote_engine.Mode, text: str }, CheckWord(str), OnCheck(u64), ListStyle(u64), Links, Shorten, Checkboxes, Bullets, Numbers, CopyBare
-    PasteSpaces, PasteNumbers, PasteBullets, PasteMarkdown, PasteEmpty, Online, Record, Folder, Reload, Sweep
+    PasteSpaces, PasteNumbers, PasteBullets, PasteMarkdown, PasteEmpty, Online, Record, Folder, Reload, Sweep, Mac(MacMsg)
 }
 
 pub fn Note.of(s: bloodnote.store.Saved) -> Note {
@@ -424,7 +427,7 @@ priv fn State.solid_caret(mut s: State) {
 }
 
 /// Scrolls so the caret is on screen.
-priv fn State.follow(mut s: State) {
+fn State.follow(mut s: State) {
     s.arrange(s.cur)
     let i = s.cur
     if s.notes[i].l.rows.is_empty() { return }
@@ -451,7 +454,7 @@ pub fn State.start(mut s: State) {
 pub fn page_id() -> ui.Id { ui.key("root") }
 
 /// A new note in front, shown.
-priv fn State.add_note(mut s: State, body: str) {
+fn State.add_note(mut s: State, body: str) {
     let id = s.next_id
     s.next_id += 1
     let d = bloodnote.editor.Doc.new(body.clone())
@@ -477,13 +480,13 @@ priv fn take_out(mut notes: Vec<Note>, i: u64) {
     notes = move kept
 }
 
-priv fn State.index_of(s: State, id: i64) -> Option<u64> {
+fn State.index_of(s: State, id: i64) -> Option<u64> {
     for i in 0..s.notes.len() { if s.notes[i].id == id { return .Some(i) } }
     .None
 }
 
 /// Takes note `i` out of the stack. If it was the current one, its older neighbour is shown.
-priv fn State.drop_note(mut s: State, i: u64) {
+fn State.drop_note(mut s: State, i: u64) {
     take_out(mut s.notes, i)
     if s.notes.is_empty() {
         s.add_note("")
@@ -493,7 +496,7 @@ priv fn State.drop_note(mut s: State, i: u64) {
 }
 
 /// Leaves the current note: an empty one goes away. Returns whether it did.
-priv fn State.leave(mut s: State) -> bool {
+fn State.leave(mut s: State) -> bool {
     s.marked = ""
     s.slash_off = false
     let i = s.cur
@@ -700,6 +703,11 @@ priv fn State.newline(mut s: State) {
             s.run_timer(command, title)
             return
         }
+        if run.command is .Paste { delimiter } {
+            s.take(run.edited)
+            s.start_capture(delimiter)
+            return
+        }
     }
     s.take(bloodnote_engine.new_line(d.text, d.lo(), d.hi(), s.options))
 }
@@ -836,7 +844,7 @@ priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
     s.arrange(i)
     match key {
         .Escape => {
-            if !(s.panel is .None) { s.close_panel() } else if s.notes[i].doc.has_selection() { s.notes[i].doc.place(s.notes[i].doc.caret, false) } else if s.timer is .Some(_) {
+            if !(s.panel is .None) { s.close_panel() } else if s.notes[i].doc.has_selection() { s.notes[i].doc.place(s.notes[i].doc.caret, false) } else if s.mac.capture is .Some(_) { s.stop_capture() } else if s.timer is .Some(_) {
                 s.timer = .None
                 s.say("Timer stopped")
             }
@@ -1005,9 +1013,11 @@ pub fn State.command(mut s: State, c: bloodnote.command.Command) {
         }
         .Settings => {
             s.settings = true
+            s.fx.push(.Mac(.AskLogin))
             s.drafts = [std.text.join(k.words, ", ") for k in s.prefs.words]
         }
         .Minimize => { s.fx.push(.Minimize) }
+        .Export(to) => { s.fx.push(.Mac(.Export { to, path: .None })) }
         .OpenLink => {
             let d = s.notes[i].doc
             if s.notes[i].a.link_at(d.caret) is .Some(k) { s.fx.push(.Open(k.url.clone())) }
@@ -1059,7 +1069,7 @@ priv fn State.banish(mut s: State, id: i64) {
 }
 
 /// Moves notes to the front, keeping their order.
-priv fn State.promote(mut s: State, ids: Vec<i64>) {
+fn State.promote(mut s: State, ids: Vec<i64>) {
     let shown = s.notes[s.cur].id
     let kept: Vec<Note> = []
     let moved: Vec<Note> = []
@@ -1071,7 +1081,7 @@ priv fn State.promote(mut s: State, ids: Vec<i64>) {
     s.fx.push(.Order)
 }
 
-priv fn State.open_panel(mut s: State, p: Panel) {
+fn State.open_panel(mut s: State, p: Panel) {
     s.panel = p
     s.slide = Slide {}
     s.marked = ""
@@ -1095,7 +1105,7 @@ priv fn State.open_panel(mut s: State, p: Panel) {
     s.want_focus = .Some(s.typing_place())
 }
 
-priv fn State.close_panel(mut s: State) {
+fn State.close_panel(mut s: State) {
     if s.panel is .None { return }
     s.panel = .None
     s.search = Search {}
@@ -1104,7 +1114,7 @@ priv fn State.close_panel(mut s: State) {
 }
 
 /// Fills the results, front note first.
-priv fn State.look_up(mut s: State) {
+fn State.look_up(mut s: State) {
     let out: Vec<i64> = []
     let i = s.notes.len()
     while i > 0 {
@@ -1115,7 +1125,7 @@ priv fn State.look_up(mut s: State) {
     s.search.at = std.num.min(s.search.at, if s.search.hits.is_empty() { 0 } else { s.search.hits.len() - 1 })
 }
 
-priv fn State.open_hit(mut s: State, id: i64) {
+fn State.open_hit(mut s: State, id: i64) {
     let .Some(i) = s.index_of(id) else { return }
     s.close_panel()
     if i != s.cur {
@@ -1407,7 +1417,7 @@ pub fn on(mut s: State, move msg: Msg) {
                 s.visible = true
                 s.fx.push(.Show)
             }
-            if !on && s.prefs.hide_unfocused && !s.pinned && s.visible && !s.settings { s.visible = false }
+            if !on && (s.prefs.hide_unfocused || place_at(s.mac.place).drops_down()) && !s.pinned && s.visible && !s.settings { s.visible = false }
         }
         .Dark(on) => { s.system_dark = on }
         .Do(c) => { s.command(c) }
@@ -1536,6 +1546,7 @@ pub fn on(mut s: State, move msg: Msg) {
                 s.fx.push(.KeepRates(reply))
             } else if !again { s.fx.push(.FetchRates { again: true }) } else { s.rates_busy = false }
         }
+        .Mac(m) => { s.mac_on(m) }
         .Second => { s.time_passes() }
     }
     s.want_rates()
@@ -1696,6 +1707,10 @@ priv fn State.set(mut s: State, move x: Setting) {
         }
         .Sweep => {
             s.fx.push(.Confirm(.Sweep))
+            return
+        }
+        .Mac(m) => {
+            s.mac_on(m)
             return
         }
     }
