@@ -18,6 +18,8 @@ pub struct Prefs {
     theme_dark: str = "Bloodnote Dark"
     theme_light: str = "Bloodnote Light"
     size: u64 = 2
+    /// Place in `bloodnote.typeface.NAMES`.
+    font: u64 = 0
     double: bool = false
     paper: Paper = .Blank
     ink: u64 = 0
@@ -58,7 +60,7 @@ pub struct Prefs {
 
 /// Text size in points.
 pub fn Prefs.points(p: Prefs) -> f32 {
-    let base: f32 = match p.size { 0 => 11.0, 1 => 12.0, 2 => 13.0, 3 => 15.0, _ => 17.0 }
+    let base: f32 = match p.size { 0 => 12.0, 1 => 13.0, 2 => 15.0, 3 => 17.0, _ => 19.0 }
     if p.double { base * 2.0 } else { base }
 }
 
@@ -122,6 +124,7 @@ pub fn Prefs.encode(p: Prefs) -> str {
     out.push("theme_dark=${p.theme_dark}")
     out.push("theme_light=${p.theme_light}")
     out.push("paper=${paper_index(p.paper)}")
+    out.push("font=${bloodnote.typeface.KEYS[p.font]}")
     for (name, n) in [
         ("size", p.size), ("ink", p.ink), ("opacity", p.opacity), ("new_after", p.new_after), ("delete_after", p.delete_after)
         ("empty_after", p.empty_after), ("on_check", p.on_check), ("list_style", p.list_style), ("hot_key", p.hot_key), ("hot_mods", p.hot_mods)
@@ -146,6 +149,7 @@ pub fn paper_at(i: u64) -> Paper { match i { 1 => .Lines, 2 => .Dots, 3 => .Smal
 /// Unknown names and unreadable values keep their defaults, so an older or newer file still loads.
 pub fn decode(s: str) -> Prefs {
     let p = Prefs {}
+    let fonts = false
     for line in s.split("\n") {
         let at = line.find("=") ?? continue
         let name = line[0..at].clone()
@@ -158,6 +162,10 @@ pub fn decode(s: str) -> Prefs {
             "theme_light" => p.theme_light = v
             "paper" => p.paper = paper_at(n)
             "size" => p.size = std.num.min(n, 4)
+            "font" => {
+                fonts = true
+                for i in 0..bloodnote.typeface.KEYS.len() { if bloodnote.typeface.KEYS[i] == v { p.font = i } }
+            }
             "ink" => p.ink = std.num.min(n, 2)
             "opacity" => p.opacity = std.num.min(n, 100)
             "new_after" => p.new_after = std.num.min(n, 5)
@@ -204,5 +212,8 @@ pub fn decode(s: str) -> Prefs {
             }
         }
     }
+    // Bloodnote 0.1.0 had no choice of font, and its sizes were 11, 12, 13, 15 and 17 points. A
+    // size somebody chose stays as large as it was (11 becomes 12); 13, the default, becomes 15.
+    if !fonts { p.size = match p.size { 0 | 1 => 0, 2 | 3 => 2, _ => 3 } }
     p
 }

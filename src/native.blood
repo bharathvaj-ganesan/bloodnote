@@ -21,6 +21,11 @@ pub extern service Mac {
     fn system_dark() -> u64 = "bn_system_dark"
     /// The bundle's Resources folder, as a byte count.
     fn resources(mut out: [u8]) -> u64 = "bn_resources"
+    /// The PostScript name of macOS's own font, as a byte count. `face`: 1 bold, 2 italic.
+    fn system_font(mono: u64, face: u64, mut out: [u8]) -> u64 = "bn_system_font"
+    /// Ascent, descent, x-height and width of a digit at `size`, 1 when all characters are as wide,
+    /// and how far a `d` reaches up and a `g` down. 0 when `spec`, a PostScript name or a file, is no font.
+    fn font_shape(spec: [u8], size: f64, mut out: [f64]) -> u64 = "bn_font_shape"
     fn fetch(url: [u8]) = "bn_fetch"
     fn fetched(mut out: [u8]) -> u64 = "bn_fetched"
     fn open_url(url: [u8]) -> u64 = "bn_open_url"

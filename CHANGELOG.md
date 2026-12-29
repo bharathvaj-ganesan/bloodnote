@@ -2,6 +2,10 @@
 
 This file lists what changes in each version of Bloodnote. The version numbers match those on [GitHub Releases](https://github.com/bharathvaj-ganesan/bloodnote/releases).
 
+## 0.1.1 (not released yet)
+
+- Notes are easier to read: the text is larger and set in JetBrains Mono with quieter checkboxes, and Settings has a choice of four fonts.
+
 ## 0.1.0 (2026-12-30)
 
 The first version. Bloodnote is a scratchpad for Macs with Apple silicon and macOS 15 or later.

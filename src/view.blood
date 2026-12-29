@@ -7,6 +7,8 @@ pub const FACE: u8 = 16
 pub const FACE_BOLD: u8 = 17
 pub const FACE_ITALIC: u8 = 18
 pub const FACE_BOTH: u8 = 19
+/// The first of the faces that show each font's name in Settings.
+pub const SAMPLE: u8 = 20
 
 priv fn mono(size: f32) -> ui.Font { ui.Font { size_pt: size, face: FACE, explicit_face: true } }
 
@@ -90,7 +92,7 @@ priv fn paint_paper(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     match s.prefs.paper {
         .Blank => {}
         .Lines => {
-            let y = TOP + m.row + 1.0 - rest(scroll, m.row)
+            let y = TOP + m.row - 0.5 - rest(scroll, m.row)
             while y < s.h {
                 if y > TOP - 2.0 { paper_line(mut v, s.zoom, box_at(0.0, y, s.w, 1.0), color) }
                 y += m.row
@@ -128,25 +130,22 @@ priv fn paper_line(mut v: ui.View<Msg>, zoom: f32, at: ui.Rect, fill: ui.Color) 
 
 priv fn rest(x: f32, step: f32) -> f32 { x - std.f32.floor(x / step) * step }
 
-/// How far below its row's top a line of text sits, so it stands where the caret does.
-priv fn drop_of(s: State, a: bloodnote.analysis.Analysis) -> f32 { s.prefs.points() / 13.0 * (if a.mode is .List && !(s.prefs.paper is .Lines) { 0.6 } else { 2.5 }) }
-
 priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: u64, dx: f32) {
     let n = s.notes[i]
     let m = s.metrics()
     let left = PAD_LEFT + dx
     let top = TOP - n.scroll
-    let drop = drop_of(s, n.a)
-    let k = m.size / 13.0
+    let (side, out) = m.checkbox(PAD_LEFT - 4.0)
     if i == s.cur && s.entered && n.doc.has_selection() {
         let (lo, hi) = (n.doc.lo(), n.doc.hi())
         for r in 0..n.l.rows.len() {
             let w = n.l.rows[r]
             if !w.real || w.hi < lo || w.lo > hi || (w.lo == hi && hi > lo && w.lo > lo) { continue }
             if top + w.y > s.h || top + w.y + w.h < 0.0 { continue }
+            let band = n.l.band(r)
             let from = if lo <= w.lo { 0.0 } else { n.l.x_of(r, lo) }
             let to = if hi > w.hi || (hi == w.hi && !w.ends) { m.width } else { n.l.x_of(r, hi) }
-            rect(mut v, s.zoom, ui.PaintRect { at: box_at(left + from, top + w.y, to - from, w.h + w.gap), fill: c.selection })
+            rect(mut v, s.zoom, ui.PaintRect { at: box_at(left + from, top + band.0, to - from, band.1 - band.0), fill: c.selection })
         }
     }
     for h in s.find.hits {
@@ -155,55 +154,62 @@ priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: 
         let w = n.l.rows[r]
         let x = n.l.x_of(r, h.0)
         let to = if h.1 > w.hi { m.width } else { n.l.x_of(r, h.1) }
-        rect(mut v, s.zoom, ui.PaintRect { at: box_at(left + x, top + w.y + 1.0, to - x, w.h - 1.0), fill: c.accent.with_alpha(0.28), radius: 2.0 })
+        let (y, h) = m.caret(w)
+        rect(mut v, s.zoom, ui.PaintRect { at: box_at(left + x, top + w.y + y, to - x, h), fill: c.accent.with_alpha(0.28), radius: 2.0 })
     }
     for mark in n.l.marks {
         let w = n.l.rows[mark.row]
-        let y = top + w.y + w.h * 0.5 + drop
+        let y = top + w.y + m.middle(w)
         if y < -20.0 || y > s.h + 20.0 { continue }
         let g = n.a.markers[mark.marker]
         let x = left + w.x
         match g.kind {
             .Checkbox => {
-                let e = 12.0 * k
-                let at = box_at(x - 22.2 * k, y - e * 0.5, e, e)
-                let ink = if g.checked { c.checkbox.with_alpha(0.6) } else { c.text }
-                rect(mut v, s.zoom, ui.PaintRect { at, fill: ui.Color.clear(), radius: 2.4 * k, border_w: 1.1, border_color: ink })
+                let at = box_at(x - out, bloodnote.layout.crisp(y - side * 0.5), side, side)
+                let ink = if g.checked { ui.Color.over_srgb(c.card, c.checkbox, 0.75) } else { ui.Color.over_srgb(c.card, c.text, 0.6) }
+                rect(mut v, s.zoom, ui.PaintRect { at, fill: ui.Color.clear(), radius: side * 0.23, border_w: std.num.max(m.size / 15.0, 1.0), border_color: ink })
             }
             .Bullet => {
-                let e = 4.6 * k
-                rect(mut v, s.zoom, ui.PaintRect { at: box_at(x - 16.0 * k, y - e * 0.5, e, e), fill: c.keyword, radius: e * 0.5 })
+                let e = m.size * 0.33
+                rect(mut v, s.zoom, ui.PaintRect { at: box_at(x - out + (side - e) * 0.5, y - e * 0.5, e, e), fill: c.keyword, radius: e * 0.5 })
             }
             .Number => {
                 let font = ui.Font { align: .Right, ..mono(m.size) }
-                text(mut v, s.zoom, g.label, ui.PaintText { at: box_at(x - 42.0 * k, top + w.y + drop, 34.0 * k, w.h), color: c.keyword, font })
+                let (at, tall) = m.frame(top + w.y + m.base(w), m.size)
+                text(mut v, s.zoom, g.label, ui.PaintText { at: box_at(x - m.size * 3.2, at, m.size * 2.6, tall), color: c.keyword, font })
             }
         }
     }
+    // Checked text is pale, but still to be read.
+    let done = bloodnote.theme.readable(c.dimmed, c.card, c.text, 4.5)
     for w in n.l.rows {
         let y = top + w.y
         if y > s.h || y + w.h < 0.0 { continue }
+        let base = y + m.base(w)
+        paint_strikes(mut v, s, c, n.l, w, left, y + m.middle(w))
         let from = w.first
         while from < w.last {
             let look = n.l.cells[from].look
             let to = from + 1
-            while to < w.last && n.l.cells[to].look == look { to += 1 }
+            while to < w.last && n.l.cells[to].look == look && (m.shape.even || !n.l.starts_word(to)) { to += 1 }
             let a = n.l.cells[from]
             let b = n.l.cells[to - 1]
             let color = c.of(look.role)
             let x = left + w.x + a.x
             let wide = b.x + b.w - a.x
-            // Checked lines fade as in the reference: strike and text share one pale colour.
-            let ink = if look.role is .Dimmed { color.with_alpha(0.75) } else { color }
+            let struck = look.flags & bloodnote.layout.STRIKE != 0
+            let ink = if !(look.role is .Dimmed) { color } else if struck { done } else { color.with_alpha(0.75) }
+            let size = m.size * look.size
+            let (at, tall) = m.frame(base, size)
             text(mut v, s.zoom, n.l.shown[a.at..b.at + b.len], ui.PaintText {
-                at: box_at(x, y + drop, wide + 40.0, w.h), color: ink, font: ui.Font { size_pt: m.size * look.size, face: face_of(look.flags), explicit_face: true }
+                at: box_at(x, at, wide + 40.0, tall), color: ink
+                font: ui.Font { size_pt: size, face: face_of(look.flags), explicit_face: true }
             })
-            let base = y + drop + w.h * 0.5
-            if look.flags & bloodnote.layout.UNDERLINE != 0 { rect(mut v, s.zoom, ui.PaintRect { at: box_at(x, base + 6.5 * k, wide, 1.0), fill: color }) }
+            if look.flags & bloodnote.layout.UNDERLINE != 0 { rect(mut v, s.zoom, ui.PaintRect { at: box_at(x, base + size * 0.14, wide, 1.0), fill: color }) }
             if look.role is .Link {
                 let d = x
                 while d < x + wide {
-                    rect(mut v, s.zoom, ui.PaintRect { at: box_at(d, base + 6.8 * k, std.num.min(2.0, x + wide - d), 0.8), fill: color.with_alpha(0.6) })
+                    rect(mut v, s.zoom, ui.PaintRect { at: box_at(d, base + size * 0.17, std.num.min(2.0, x + wide - d), 0.8), fill: color.with_alpha(0.6) })
                     d += 4.0
                 }
             }
@@ -219,6 +225,23 @@ priv fn paint_page(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, i: 
     if s.timer is .Some(t) {
         let now = t.view(s.timer_ms())
         paint_timer(mut v, s, c, bloodnote.analysis.Timer { rows: now.rows.clone(), progress: now.progress.to_f32(), upwards: now.upwards, paused: !now.running && !now.finished }, dx)
+    }
+}
+
+/// The lines through what is done, behind its letters: `ui` draws all rectangles of a group first.
+priv fn paint_strikes(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, l: bloodnote.layout.Layout, w: bloodnote.layout.Row, left: f32, y: f32) {
+    let thick = std.num.max(s.metrics().size * 0.05, 0.5)
+    let from = w.first
+    while from < w.last {
+        let on = l.cells[from].look.flags & bloodnote.layout.STRIKE != 0
+        let to = from + 1
+        while to < w.last && (l.cells[to].look.flags & bloodnote.layout.STRIKE != 0) == on { to += 1 }
+        if on {
+            let a = l.cells[from]
+            let b = l.cells[to - 1]
+            rect(mut v, s.zoom, ui.PaintRect { at: box_at(left + w.x + a.x, bloodnote.layout.crisp(y - thick * 0.5), b.x + b.w - a.x, thick), fill: c.dimmed.with_alpha(0.75) })
+        }
+        from = to
     }
 }
 
@@ -245,38 +268,20 @@ priv fn paste_icon(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, dx:
     place(mut v, "paste", dx + 13.0, TOP + 4.0) { mut v => icon(mut v, s.zoom, "i", "doc.on.clipboard.fill", 13.0, c.keyword) }
 }
 
-/// What lies over the text: strikes, check marks and the caret.
+/// What lies over the text: check marks and the caret.
 priv fn paint_over(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, page: u64, dx: f32) {
     let n = s.notes[page]
     let m = s.metrics()
-    let k = m.size / 13.0
-    let drop = drop_of(s, n.a)
+    let (side, out) = m.checkbox(PAD_LEFT - 4.0)
     let top = TOP - n.scroll
     let left = PAD_LEFT + dx
-    for w in n.l.rows {
-        let y = top + w.y
-        if y > s.h || y + w.h < 0.0 { continue }
-        let from = w.first
-        while from < w.last {
-            let on = n.l.cells[from].look.flags & bloodnote.layout.STRIKE != 0
-            let to = from + 1
-            while to < w.last && (n.l.cells[to].look.flags & bloodnote.layout.STRIKE != 0) == on { to += 1 }
-            if on {
-                let a = n.l.cells[from]
-                let b = n.l.cells[to - 1]
-                let color = if a.look.role is .Dimmed { c.dimmed.with_alpha(0.75) } else { c.of(a.look.role) }
-                rect(mut v, s.zoom, ui.PaintRect { at: box_at(left + w.x + a.x, y + drop + w.h * 0.5 + 0.5, b.x + b.w - a.x, 1.0), fill: color })
-            }
-            from = to
-        }
-    }
     for mark in n.l.marks {
         let g = n.a.markers[mark.marker]
         if !(g.kind is .Checkbox) || !g.checked { continue }
         let w = n.l.rows[mark.row]
-        let y = top + w.y + w.h * 0.5 + drop
-        let font = ui.Font { size_pt: 9.0 * k, face: 2, explicit_face: true, align: .Center }
-        text(mut v, s.zoom, "✓", ui.PaintText { at: box_at(left + w.x - 22.2 * k, y - 7.0 * k, 12.0 * k, 14.0 * k), color: c.checkbox.with_alpha(0.8), font })
+        let y = top + w.y + bloodnote.layout.crisp(m.middle(w) - side * 0.5)
+        let font = ui.Font { size_pt: side * 0.75, face: 2, explicit_face: true, align: .Center }
+        text(mut v, s.zoom, "✓", ui.PaintText { at: box_at(left + w.x - out, y, side, side), color: ui.Color.over_srgb(c.card, c.checkbox, 0.9), font })
     }
     if page != s.cur { return }
     let caret = s.entered && s.focused && s.blink_on && !n.doc.has_selection() && s.slide.x == 0.0 && !n.l.rows.is_empty()
@@ -284,15 +289,17 @@ priv fn paint_over(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, pag
         let row = n.l.row_of(n.doc.caret, n.doc.up)
         let w = n.l.rows[row]
         let x = left + n.l.x_of(row, n.doc.caret)
-        let y = top + w.y + drop + w.h * 0.5 - 8.5 * k
-        if s.marked.is_empty() { rect(mut v, s.zoom, ui.PaintRect { at: box_at(x - 0.5, y, 1.5, 17.0 * k), fill: c.caret }) }
+        let (above, tall) = m.caret(w)
+        let y = top + w.y + above
+        if s.marked.is_empty() { rect(mut v, s.zoom, ui.PaintRect { at: box_at(x - 0.5, y, 1.5, tall), fill: c.caret }) }
         else {
             // Text an input method is still composing, over the note until it is committed.
             let wide: f32 = 0.0
             for ch in s.marked.chars() { wide += if ch < 128 { m.advance } else { m.advance * 1.67 } }
-            rect(mut v, s.zoom, ui.PaintRect { at: box_at(x, y, wide, 17.0 * k), fill: c.card })
-            text(mut v, s.zoom, s.marked, ui.PaintText { at: box_at(x, top + w.y + drop, wide + 60.0, w.h), color: c.text, font: mono(m.size) })
-            rect(mut v, s.zoom, ui.PaintRect { at: box_at(x, y + 16.0 * k, wide, 1.0), fill: c.caret })
+            rect(mut v, s.zoom, ui.PaintRect { at: box_at(x, y, wide, tall), fill: c.card })
+            let (at, room) = m.frame(top + w.y + m.base(w), m.size)
+            text(mut v, s.zoom, s.marked, ui.PaintText { at: box_at(x, at, wide + 60.0, room), color: c.text, font: mono(m.size) })
+            rect(mut v, s.zoom, ui.PaintRect { at: box_at(x, y + tall - 1.0, wide, 1.0), fill: c.caret })
         }
     }
 }
@@ -454,8 +461,12 @@ priv fn small_field(c: bloodnote.theme.Colors, empty: bool) -> ui.Style {
 }
 
 priv fn chip(mut v: ui.View<Msg>, key: str, label: str, on: bool, c: bloodnote.theme.Colors, move msg: Msg) {
+    chip_in(mut v, key, label, ui.Font.sized(11.0, 1), on, c, move msg)
+}
+
+priv fn chip_in(mut v: ui.View<Msg>, key: str, label: str, font: ui.Font, on: bool, c: bloodnote.theme.Colors, move msg: Msg) {
     let st = v.style(ui.Style {
-        font: ui.Font.sized(11.0, 1), radius: 5.0, pad: ui.Insets.xy(8.0, 3.5), color: .Some(if on { c.card } else { c.text })
+        font, radius: 5.0, pad: ui.Insets.xy(8.0, 3.5), color: .Some(if on { c.card } else { c.text })
         bg: .Some(if on { c.keyword } else { ui.Color.over_srgb(c.card, c.text, 0.11) }), hover_bg: .Some(if on { c.keyword } else { ui.Color.over_srgb(c.card, c.text, 0.18) })
     })
     v.button_box(key, label, .Hug, .Fixed { pt: 22.0 }, st, move msg)
@@ -580,7 +591,7 @@ priv fn hit_row(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, id: i6
         radius: 7.0, bg: .Some(bg), hover_bg: .Some(if on || held { bg } else { ui.Color.over_srgb(c.card, c.text, 0.07) }), animate:
         s.search.drag is .Some(_)
     })
-    let room = std.num.max((s.w - 24.0 - (if s.search.selecting { 114.0 } else { 88.0 })) / (12.0 * 0.602), 8.0).to_u64()
+    let room = std.num.max((s.w - 24.0 - (if s.search.selecting { 114.0 } else { 88.0 })) / (12.0 * s.shape.advance), 8.0).to_u64()
     v.row_ix(id.to_u64(), ui.Box { h: .Fixed { pt: 43.0 }, align: .Center, gap: 7.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
         if s.search.selecting { icon(mut v, s.zoom, "tick", if s.search.picked.contains(id) { "checkmark.square.fill" } else { "square" }, 12.0, c.keyword) }
         v.col("text", ui.Box { gap: 2.0 }) { mut v =>
@@ -616,7 +627,7 @@ priv fn card(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, id: i64, 
         border_w: 1.0, border: .Some(if on { c.keyword } else { ui.Color.over_srgb(c.card, c.text, 0.13) }), pad: ui.Insets.all(8.0)
     })
     v.col_ix(id.to_u64(), ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 118.0 }, gap: 1.0, style: st }) { mut v =>
-        let room = std.num.max((w - 18.0) / (7.6 * 0.602), 7.0).to_u64() - 1
+        let room = std.num.max((w - 18.0) / (7.6 * s.shape.advance), 7.0).to_u64() - 1
         let lines = s.notes[i].doc.text.split("\n")
         let plain = bloodnote.analysis.mode_of(s.notes[i].doc.text, s.options) is .Plain
         for k in 0..std.num.min(lines.len(), 8) {
@@ -661,7 +672,7 @@ priv fn void_panel(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
         }
         return
     }
-    let room = std.num.max((s.w - 24.0 - 88.0) / (12.0 * 0.602), 8.0).to_u64()
+    let room = std.num.max((s.w - 24.0 - 88.0) / (12.0 * s.shape.advance), 8.0).to_u64()
     v.scroll("list", ui.Box { h: .Fill, gap: 3.0 }) { mut v =>
         for n in s.void {
             let st = v.style(ui.Style { radius: 7.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.07)) })

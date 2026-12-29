@@ -125,6 +125,14 @@ priv fn appearance(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     }
     heading(mut v, "Text", c)
     choice(mut v, "size", "Size", bloodnote.prefs.SIZES, p.size, c) { i => .Size(i) }
+    line(mut v, "font", "Font", c) { mut v =>
+        v.row("set", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
+            for i in 0..bloodnote.typeface.NAMES.len() {
+                let own = ui.Font { size_pt: 11.0, face: SAMPLE + i.to_u8(), explicit_face: true }
+                chip_in(mut v, bloodnote.typeface.NAMES[i], bloodnote.typeface.NAMES[i], own, i == p.font, c, .Set(.Font(i)))
+            }
+        }
+    }
     toggle(mut v, "double", "Double text size", p.double, c, .Double)
     heading(mut v, "Paper", c)
     choice(mut v, "paper", "Type", bloodnote.prefs.PAPERS, bloodnote.prefs.paper_index(p.paper), c) { i => .Paper(i) }

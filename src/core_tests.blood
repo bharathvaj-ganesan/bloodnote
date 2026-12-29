@@ -161,3 +161,107 @@ test "numbers in sum and avg notes keep the text's colour" {
         assert a.footers[0].role is .Result
     }
 }
+
+/// JetBrains Mono, SF Mono, the system's font and Menlo, as macOS 26 has them.
+priv const SHAPES: [bloodnote.layout.Shape; 4] = [
+    bloodnote.layout.Shape { ascent: 1.02, descent: 0.3, rise: 0.73, drop: 0.18, x_height: 0.55, advance: 0.6 }
+    bloodnote.layout.Shape { ascent: 0.967, descent: 0.211, rise: 0.74, drop: 0.2, x_height: 0.529, advance: 0.618 }
+    bloodnote.layout.Shape { ascent: 0.967, descent: 0.211, rise: 0.74, drop: 0.2, x_height: 0.526, advance: 0.613, even: false }
+    bloodnote.layout.Shape { ascent: 0.928, descent: 0.236, rise: 0.76, drop: 0.21, x_height: 0.547, advance: 0.602 }
+]
+
+priv fn plain(h: f32) -> bloodnote.layout.Row { bloodnote.layout.Row { first: 0, last: 0, lo: 0, hi: 0, x: 0.0, y: 0.0, h } }
+
+test "box, strike and caret stand by the letters in every font and size" {
+    for shape in SHAPES {
+        for size in [12.0f32, 13.0, 15.0, 17.0, 19.0, 30.0] {
+            let m = bloodnote.layout.Metrics.of(shape, size, 280.0, false)
+            for h in [m.row, m.list_row] {
+                let r = plain(h)
+                let base = m.base(r)
+                // Letters fit into their row with as much room above as below, to half a point.
+                let above = base - shape.rise * size
+                let below = h - base - shape.drop * size
+                assert above > 0.0 && below > 0.0 && std.f32.abs(above - below) <= 0.51
+                assert std.f32.abs(m.middle(r) + shape.x_height * size * 0.5 - base) < 0.001
+                let (top, tall) = m.caret(r)
+                assert top <= above && top + tall >= base + shape.drop * size
+                assert top > -1.0 && top + tall < h + 1.0
+                let (side, out) = m.checkbox(38.0)
+                assert side < tall && out - side > size * 0.1 && out <= 38.0
+                // What the view draws lies on whole Retina pixels.
+                for x in [base, top, tall, side, out, m.row, m.list_row, m.list_gap] { assert bloodnote.layout.crisp(x) == x }
+            }
+        }
+    }
+}
+
+test "on lined paper letters and caret stay above the line" {
+    for shape in SHAPES {
+        for size in [12.0f32, 15.0, 19.0] {
+            let m = bloodnote.layout.Metrics.of(shape, size, 280.0, true)
+            assert m.list_row == m.row && m.list_gap == 0.0
+            let r = plain(m.row)
+            let (top, tall) = m.caret(r)
+            assert top > 0.0 && top + tall <= m.row && m.base(r) + shape.drop * size < m.row - 1.0
+        }
+    }
+}
+
+test "headings are taller, and their letters stand in the middle too" {
+    let l = plan("# Big\nsmall")
+    assert l.rows[0].tall == 1.38 && l.rows[1].tall == 1.0
+    let m = bloodnote.layout.Metrics {}
+    assert m.caret(l.rows[0]).1 > m.caret(l.rows[1]).1 * 1.3
+}
+
+test "rows share the space between them, for selecting and clicking" {
+    let l = plan("list\na\nb")
+    for i in 1..l.rows.len() {
+        assert l.band(i).0 == l.band(i - 1).1
+        assert l.row_at(l.band(i).0 - 0.1) == i - 1 && l.row_at(l.band(i).0 + 0.1) == i
+    }
+    let (top, end) = l.band(1)
+    assert l.rows[1].y - top == end - l.rows[1].y - l.rows[1].h
+}
+
+priv fn uneven(s: str, w: bloodnote.layout.Widths) -> bloodnote.layout.Layout {
+    let a = bloodnote.analysis.analyze(s, .None, bloodnote_engine.Options.default())
+    let shape = bloodnote.layout.Shape { even: false }
+    bloodnote.layout.build(s, a, bloodnote.layout.Metrics { shape, advance: 10.0, width: 100.0 }, w)
+}
+
+test "a font of uneven letters asks for their widths, then wraps by them" {
+    let s = "illi illi illi MMMM"
+    let w = bloodnote.layout.Widths {}
+    let l = uneven(s, w)
+    assert rows(l) == "illi illi |illi MMMM"
+    let singles: u64 = 0
+    for (_, ch) in l.wants { if !bloodnote.layout.is_pair(ch) { singles += 1 } }
+    assert singles == 4
+    for pairs in [false, true] {
+        for (key, ch) in l.wants {
+            if bloodnote.layout.is_pair(ch) != pairs { continue }
+            let wide: f32 = 0.0
+            for i in 0..ch.len() { wide += if ch.byte(i) == 'M' { 20.0 } else { 4.0 } }
+            // An i and an l stand one point closer.
+            w.learn(key, ch, if ch == "il" { wide - 1.0 } else { wide })
+        }
+    }
+    let l = uneven(s, w)
+    assert l.wants.is_empty() && rows(l) == "illi illi illi |MMMM"
+    assert l.x_of(0, 1) == 3.0 && l.x_of(0, 4) == 15.0 && l.x_of(1, 17) == 40.0
+}
+
+test "bold, italic and headings have widths of their own" {
+    for key in 0..16u64 {
+        let (size, flags) = bloodnote.layout.look_of(key)
+        assert bloodnote.layout.Look { size, flags: flags | bloodnote.layout.STRIKE }.width_key() == key
+    }
+    let keys: Vec<u64> = []
+    for (key, ch) in uneven("# a\na **a** *a*", bloodnote.layout.Widths {}).wants { if ch == "a" { keys.push(key) } }
+    assert keys.len() == 4
+    // An even font asks only for what is outside ASCII.
+    let l = plan("a 日 🍕")
+    assert l.wants.len() == 2 && std.f32.abs(l.cells[2].w - 16.7) < 0.001
+}

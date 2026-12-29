@@ -1,6 +1,7 @@
 # Film shot: three items checked by clicks.
 theme Bloodnote Dark
 window 326 373
+text S
 notes
 list: Before sunrise
 Order 10 pizzas

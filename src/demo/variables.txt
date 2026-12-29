@@ -1,6 +1,7 @@
 # Film shot: one key changes three answers.
 theme Bloodnote Light
 window 326 373
+text S
 notes
 math: Party
 guests: 4

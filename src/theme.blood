@@ -108,6 +108,23 @@ pub fn all(dirs: [str]) -> Vec<Theme> needs { std.sys.Fs } {
     out
 }
 
+priv fn brightness(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+
+/// WCAG's contrast ratio, 1 to 21.
+pub fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let (x, y) = (brightness(a), brightness(b))
+    (std.num.max(x, y) + 0.05) / (std.num.min(x, y) + 0.05)
+}
+
+/// `ink`, moved towards `text` only as far as a contrast of `least` on `card` asks for.
+pub fn readable(ink: ui.Color, card: ui.Color, text: ui.Color, least: f32) -> ui.Color {
+    for i in 0..20u64 {
+        let c = ui.Color.over_srgb(ink, text, i.to_f32() / 20.0)
+        if contrast(c, card) >= least { return c }
+    }
+    text
+}
+
 pub fn Colors.of(c: Colors, r: bloodnote.analysis.Role) -> ui.Color {
     match r {
         .Keyword => c.keyword

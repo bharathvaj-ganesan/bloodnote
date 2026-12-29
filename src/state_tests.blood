@@ -181,15 +181,15 @@ test "the slash menu types a keyword by its number" {
 test "clicking a checkbox checks it and keeps the caret" {
     let s = app(["list\nmilk\nbread"])
     s.notes[0].doc.place(2, false)
-    on(mut s, .Down { x: 26.0, y: TOP + 26.4 + 9.0, clicks: 1, mods: ui.Mods {}, right: false })
+    on(mut s, .Down { x: 26.0, y: TOP + 30.0 + 10.0, clicks: 1, mods: ui.Mods {}, right: false })
     assert s.notes[0].doc.text == "list\nmilk /x\nbread" && s.notes[0].doc.caret == 2
-    on(mut s, .Down { x: 26.0, y: TOP + 26.4 + 9.0, clicks: 1, mods: ui.Mods {}, right: false })
+    on(mut s, .Down { x: 26.0, y: TOP + 30.0 + 10.0, clicks: 1, mods: ui.Mods {}, right: false })
     assert s.notes[0].doc.text == "list\nmilk\nbread"
 }
 
 test "clicking an answer copies it" {
     let s = app(["sum\n1 and 2"])
-    on(mut s, .Down { x: PAD_LEFT + 60.0, y: TOP + 21.0 * 3.0 + 9.0, clicks: 1, mods: ui.Mods {}, right: false })
+    on(mut s, .Down { x: PAD_LEFT + 60.0, y: TOP + 24.0 * 3.0 + 9.0, clicks: 1, mods: ui.Mods {}, right: false })
     let got = ""
     for f in s.fx { if f is .Copy(t) { got = t.clone() } }
     assert got == "3.00"
@@ -293,12 +293,61 @@ test "old notes go to The Void only when asked to" {
 }
 
 test "settings survive being written and read" {
-    let p = bloodnote.prefs.Prefs { size: 4, translucent: true, theme_dark: "Clot = 2", frame: .Some([10.0, 20.0, 300.0, 400.0]) }
+    let p = bloodnote.prefs.Prefs { size: 4, font: 2, translucent: true, theme_dark: "Clot = 2", frame: .Some([10.0, 20.0, 300.0, 400.0]) }
     p.set_words(.List, "todo, list")
     let q = bloodnote.prefs.decode(p.encode())
     assert q.encode() == p.encode()
-    assert q.words[0].words.len() == 2 && q.theme_dark == "Clot = 2"
-    assert bloodnote.prefs.decode("size=99\nnonsense\nfuture=1").size == 4
+    assert q.words[0].words.len() == 2 && q.theme_dark == "Clot = 2" && q.font == 2
+    let odd = bloodnote.prefs.decode("font=papyrus\nsize=99\nnonsense\nfuture=1")
+    assert odd.size == 4 && odd.font == 0
+}
+
+test "a size chosen before there were fonts stays as large, and the default grows" {
+    // 0.1.0 had 11, 12, 13, 15 and 17 points.
+    let now: [f32; 5] = [12.0, 12.0, 15.0, 15.0, 17.0]
+    for i in 0..5u64 {
+        let p = bloodnote.prefs.decode("size=$i\npaper=1")
+        assert p.points() == now[i] && p.font == 0
+        // Written once by this version, it isn't changed again.
+        assert bloodnote.prefs.decode(p.encode()).size == p.size
+    }
+    assert bloodnote.prefs.Prefs {}.points() == 15.0
+}
+
+test "Font and Size take effect at once, and Cmd+ and Cmd- step through the sizes" {
+    let s = app(["list\nmilk"])
+    on(mut s, .Set(.Font(3)))
+    assert s.prefs.font == 3 && s.fx.len() == 1 && s.fx[0] is .Prefs
+    let tall = s.notes[0].l.height
+    on(mut s, .Do(.Bigger))
+    assert s.prefs.points() == 17.0 && s.notes[0].l.height > tall
+    for _ in 0..9 { on(mut s, .Do(.Bigger)) }
+    assert s.prefs.points() == 19.0
+    for _ in 0..9 { on(mut s, .Do(.Smaller)) }
+    assert s.prefs.points() == 12.0 && s.notes[0].l.height < tall
+}
+
+test "a new window holds a line of 30 characters" {
+    let s = app(["123456789 123456789 1234567890"])
+    assert s.notes[0].l.rows.len() == 1
+}
+
+test "every font of Settings is there, in four faces" {
+    provide { bloodnote.native.Mac } {
+        for i in 0..bloodnote.typeface.NAMES.len() {
+            let specs = bloodnote.typeface.specs(i, "assets/fonts")
+            assert specs.len() == 4
+            for a in specs {
+                let .Some(m) = bloodnote.typeface.shape(a, 15.0) else { assert false }
+                assert m.even == (i != 2)
+                assert m.x_height > 0.5 && m.x_height < 0.6 && m.rise > 0.7 && m.rise < m.ascent && m.drop > 0.15 && m.drop <= m.descent
+            }
+        }
+        assert bloodnote.typeface.shape("No-Such-Font", 15.0) is .None && bloodnote.typeface.shape("assets/fonts/none.ttf", 15.0) is .None
+        // Tests without a font lay out as the default one does.
+        let .Some(own) = bloodnote.typeface.shape(bloodnote.typeface.specs(0, "assets/fonts")[0], 15.0) else { assert false }
+        assert std.f32.abs(own.advance - 0.6) < 0.001 && std.f32.abs(own.x_height - bloodnote.layout.Shape {}.x_height) < 0.01
+    }
 }
 
 test "a keyword of one's own turns the mode on" {

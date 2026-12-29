@@ -37,7 +37,8 @@ manifest=$(sed -nE 's/^[[:space:]]*version:[[:space:]]*"([^"]*)".*/\1/p' package
 
 icons=(assets/AppIcon.icns assets/menubarTemplate.png assets/menubarTemplate@2x.png)
 themes=(themes/*.json)
-for need in "${icons[@]}" "${themes[@]}" LICENSE THIRD-PARTY-NOTICES.md; do
+fonts=(assets/fonts/JetBrainsMonoNL-{Regular,Bold,Italic,BoldItalic}.ttf assets/fonts/OFL.txt)
+for need in "${icons[@]}" "${themes[@]}" "${fonts[@]}" LICENSE THIRD-PARTY-NOTICES.md; do
   [ -e "$need" ] || die "$need is missing"
 done
 
@@ -45,7 +46,7 @@ app=build/Bloodnote.app
 exe=$app/Contents/MacOS/bloodnote
 resources=$app/Contents/Resources
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$resources/themes"
+mkdir -p "$app/Contents/MacOS" "$resources/themes" "$resources/fonts"
 
 "$blood" build bloodnote.app.main --opt z -o "$exe"
 strip -x "$exe"
@@ -56,6 +57,7 @@ minos=$(xcrun vtool -show-build "$exe" | awk '$1 == "minos" { print $2 }')
 
 cp "${icons[@]}" LICENSE THIRD-PARTY-NOTICES.md "$resources/"
 cp "${themes[@]}" "$resources/themes/"
+cp "${fonts[@]}" "$resources/fonts/"
 
 # Reading images, notifications, the global shortcut and the clipboard need no text here.
 # Sending a note to another app does, because macOS asks before one app may control another.

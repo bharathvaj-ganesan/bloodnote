@@ -25,6 +25,7 @@ An architecture decision record (ADR) says what was decided for Bloodnote, why, 
 | [0023](0023-films-drawn-by-the-app.md) | The app draws its own films | Accepted |
 | [0024](0024-seam-to-the-engine.md) | One file between the engine and the editor | Accepted |
 | [0025](0025-the-bridge-is-state-and-effects.md) | The Mac bridge is one more message and one more effect | Accepted |
+| [0026](0026-jetbrains-mono-and-a-choice-of-fonts.md) | JetBrains Mono in notes, and a choice of four fonts | Accepted |
 | [0030](0030-pure-engine-and-analysis-shape.md) | A pure engine that analyses the whole note on every change | Accepted |
 | [0031](0031-numbers-are-doubles-rounded-when-shown.md) | Numbers are 64-bit floats, rounded only when shown | Accepted |
 | [0032](0032-calculations-inside-ordinary-words.md) | Drop the words, but give no answer when what's left is ambiguous | Accepted |

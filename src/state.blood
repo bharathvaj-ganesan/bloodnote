@@ -5,7 +5,7 @@ namespace bloodnote.app
 
 pub const PAD_LEFT: f32 = 42.0
 pub const PAD_RIGHT: f32 = 36.0
-pub const TOP: f32 = 28.6
+pub const TOP: f32 = 28.5
 pub const TOP_BAR: f32 = 27.0
 pub const BOTTOM_BAR: f32 = 36.0
 /// Room left under the last line when a note is scrolled to its end.
@@ -29,7 +29,7 @@ pub struct Note {
 }
 
 /// What a layout was made from.
-@derive(Copy, Eq)
+@derive(Eq)
 struct Fresh { rev: u64, m: bloodnote.layout.Metrics, rules: u64, caret: u64, open: u64, known: u64 }
 
 /// A swipe between notes. The page of the current note stands `x` points right of its place.
@@ -134,14 +134,14 @@ pub struct State {
     options: bloodnote_engine.Options = bloodnote_engine.Options.default()
     themes: Vec<bloodnote.theme.Theme> = [bloodnote.theme.dark(), bloodnote.theme.light()]
     system_dark: bool = true
-    w: f32 = 326.0
-    h: f32 = 373.0
+    /// Room for 30 characters of the default text.
+    w: f32 = 360.0
+    h: f32 = 412.0
     /// Everything drawn this many times larger, for filming. The note still lays out at `w` by `h`.
     zoom: f32 = 1.0
     /// A film's own time, while one is taken.
     film_now: Option<u64> = .None
-    /// Width of one ASCII character at 1 pt.
-    advance: f32 = 0.60205
+    shape: bloodnote.layout.Shape = bloodnote.layout.Shape {}
     widths: bloodnote.layout.Widths = bloodnote.layout.Widths {}
     slide: Slide = Slide {}
     panel: Panel = .None
@@ -254,7 +254,7 @@ pub enum Msg {
 
 /// One change made in Settings.
 pub enum Setting {
-    Look(bloodnote.prefs.Look), Theme { name: str, dark: bool }, Size(u64), Double, Paper(u64), Ink(u64), Translucent, Opacity(u64)
+    Look(bloodnote.prefs.Look), Theme { name: str, dark: bool }, Size(u64), Font(u64), Double, Paper(u64), Ink(u64), Translucent, Opacity(u64)
     StartNew, NewAfter(u64), DeleteAfter(u64), EmptyAfter(u64), Count, RestorePin, HideUnfocused, AskDelete, KeywordsOn
     Words { mode: bloodnote_engine.Mode, text: str }, CheckWord(str), OnCheck(u64), ListStyle(u64), Links, Shorten, Checkboxes, Bullets, Numbers, CopyBare
     PasteSpaces, PasteNumbers, PasteBullets, PasteMarkdown, PasteEmpty, Online, Record, Folder, Reload, Sweep, Mac(MacMsg)
@@ -300,14 +300,7 @@ pub fn State.colors(s: State) -> bloodnote.theme.Colors {
 }
 
 pub fn State.metrics(s: State) -> bloodnote.layout.Metrics {
-    let size = s.prefs.points()
-    let k = size / 13.0
-    // On lined paper every row stands on a line, so lists give up their own spacing.
-    let lined = s.prefs.paper is .Lines
-    bloodnote.layout.Metrics {
-        size, advance: s.advance * size, row: 20.9 * k, list_row: if lined { 20.9 * k } else { 18.0 * k }, list_gap: if lined { 0.0 } else { 8.2 * k }
-        width: std.num.max(s.w - PAD_LEFT - PAD_RIGHT, 60.0)
-    }
+    bloodnote.layout.Metrics.of(s.shape, s.prefs.points(), std.num.max(s.w - PAD_LEFT - PAD_RIGHT, 60.0), s.prefs.paper is .Lines)
 }
 
 /// Brings note `i`'s analysis and rows up to date.
@@ -322,9 +315,9 @@ pub fn State.arrange(mut s: State, i: u64) {
         rev:
         s.notes[i].doc.rev, m, rules:
         s.rules, caret, open, known:
-        s.widths.known.len()
+        s.widths.count
     }
-    if s.notes[i].fresh == .Some(key) { return }
+    if s.notes[i].fresh is .Some(f) && f == key { return }
     let at: Option<u64> = if caret == std.u64.MAX { .None } else { .Some(caret) }
     let o = s.prefs.options()
     o.rates = s.rates.clone()
@@ -1256,9 +1249,10 @@ priv fn State.down(mut s: State, x: f32, y: f32, clicks: u32, m: ui.Mods) {
     }
     let (row, tx, ty) = s.at(x, y)
     if tx < 0.0 {
+        let (_, out) = s.metrics().checkbox(PAD_LEFT - 4.0)
         for k in s.notes[i].l.marks {
             let r = s.notes[i].l.rows[k.row]
-            if ty >= r.y - 3.0 && ty < r.y + r.h + 3.0 && s.notes[i].a.markers[k.marker].kind is .Checkbox && tx > r.x - 28.0 {
+            if ty >= r.y - 3.0 && ty < r.y + r.h + 3.0 && s.notes[i].a.markers[k.marker].kind is .Checkbox && tx > r.x - out - 6.0 {
                 let no = s.notes[i].a.markers[k.marker].no
                 let d = s.notes[i].doc
                 s.take(bloodnote_engine.toggle_line(d.text, d.lo(), d.hi(), no, s.options))
@@ -1656,6 +1650,7 @@ priv fn State.set(mut s: State, move x: Setting) {
         .Look(l) => { s.prefs.look = l }
         .Theme { name, dark } => { if dark { s.prefs.theme_dark = name } else { s.prefs.theme_light = name } }
         .Size(n) => { s.prefs.size = n }
+        .Font(n) => { s.prefs.font = n }
         .Double => { s.prefs.double = !s.prefs.double }
         .Paper(n) => { s.prefs.paper = bloodnote.prefs.paper_at(n) }
         .Ink(n) => { s.prefs.ink = n }

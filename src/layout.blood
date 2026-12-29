@@ -28,6 +28,8 @@ pub struct Row {
     real: bool = true
     /// The last row of its line, where the caret may stand after `hi`.
     ends: bool = true
+    /// How much taller than usual its text is, for headings.
+    tall: f32 = 1.0
 }
 
 @derive(Copy)
@@ -39,48 +41,165 @@ pub struct Layout {
     rows: Vec<Row> = []
     marks: Vec<Mark> = []
     height: f32 = 0.0
+    /// Characters whose widths nobody has measured, each with the look it needs them for.
+    wants: Vec<(u64, str)> = []
+}
+
+/// A font's proportions, for a size of 1.
+@derive(Copy, Eq)
+pub struct Shape {
+    /// The room the font asks for above and below the line its letters stand on.
+    ascent: f32 = 1.02, descent: f32 = 0.3
+    /// What its letters use of it: the top of a `d` and the bottom of a `g`.
+    rise: f32 = 0.73, drop: f32 = 0.18, x_height: f32 = 0.55
+    /// Width of a digit.
+    advance: f32 = 0.6
+    /// Whether every ASCII character is as wide as a digit.
+    even: bool = true
 }
 
 /// Sizes in points at the current text size.
 @derive(Copy, Eq)
 pub struct Metrics {
-    size: f32 = 13.0
-    /// Width of one ASCII character at `size`.
-    advance: f32 = 7.826
-    row: f32 = 20.9
-    list_row: f32 = 18.0
-    list_gap: f32 = 8.2
-    width: f32 = 247.0
+    size: f32 = 15.0
+    shape: Shape = Shape {}
+    /// Width of one ASCII character at `size`, or of a digit when they differ.
+    advance: f32 = 9.0
+    row: f32 = 24.0
+    list_row: f32 = 21.0
+    list_gap: f32 = 9.0
+    width: f32 = 282.0
+    /// Letters stand on the lines of the paper, which are the rows' edges.
+    lined: bool = false
 }
 
-/// Widths of characters outside ASCII at 1 pt, by character. Missing ones count as one column, or
-/// two for wide scripts.
-pub struct Widths { known: Map<str, f32> = Map.new() }
+/// To half a point, which is a whole pixel on a Retina screen.
+pub fn crisp(x: f32) -> f32 { std.f32.round(x * 2.0) * 0.5 }
 
-pub fn Widths.get(w: Widths, ch: str, m: Metrics) -> f32 {
+/// Metrics of a font of these proportions at `size`. On `lined` paper lists give up their own
+/// spacing.
+pub fn Metrics.of(shape: Shape, size: f32, width: f32, lined: bool) -> Metrics {
+    let row = crisp(size * 1.6)
+    Metrics {
+        size, shape, advance: shape.advance * size, row, width, lined
+        list_row: if lined { row } else { crisp(size * 1.4) }, list_gap: if lined { 0.0 } else { crisp(size * 0.6) }
+    }
+}
+
+/// From the row's top to the line its letters stand on. Tall and deep letters together
+/// are in the row's middle, or a little above the paper's line.
+pub fn Metrics.base(m: Metrics, r: Row) -> f32 {
+    let em = m.size * r.tall
+    crisp(if m.lined { r.h - 0.33 * em } else { r.h * 0.5 + (m.shape.rise - m.shape.drop) * 0.5 * em })
+}
+
+/// From the row's top to the middle of an x: there boxes, bullets and strikes are centred.
+pub fn Metrics.middle(m: Metrics, r: Row) -> f32 { m.base(r) - m.shape.x_height * 0.5 * m.size * r.tall }
+
+/// Top and height of the row's caret, a little more than its letters on both sides.
+pub fn Metrics.caret(m: Metrics, r: Row) -> (f32, f32) {
+    let em = m.size * r.tall
+    let top = crisp(m.base(r) - (m.shape.rise + 0.09) * em)
+    (top, crisp(m.base(r) + (m.shape.drop + 0.09) * em) - top)
+}
+
+/// Top and height of the box that makes `ui` set text of `size` with its letters on `base`.
+pub fn Metrics.frame(m: Metrics, base: f32, size: f32) -> (f32, f32) {
+    (base - m.shape.ascent * size, (m.shape.ascent + m.shape.descent) * size)
+}
+
+/// Side of a checkbox, and how far left of the text it stands. `room` is what the margin has.
+pub fn Metrics.checkbox(m: Metrics, room: f32) -> (f32, f32) {
+    (crisp(m.size * 0.88), crisp(std.num.min(m.size * 1.55, room)))
+}
+
+const SCALES: [f32; 4] = [1.0, 1.08, 1.2, 1.38]
+
+/// The look a width is measured for: 1 bold, 2 italic, and a heading's size times 4. 0 to 15.
+pub fn Look.width_key(k: Look) -> u64 {
+    let n: u64 = 0
+    for i in 0..SCALES.len() { if SCALES[i] == k.size { n = i } }
+    n * 4 + (k.flags & (BOLD | ITALIC)).to_u64()
+}
+
+/// Size and flags of `width_key`.
+pub fn look_of(key: u64) -> (f32, u8) { (SCALES[key / 4], (key % 4).to_u8()) }
+
+/// Measured widths in points, by `width_key` and character. Of an even font only those outside
+/// ASCII. Until a character is measured it counts as one column, or two for wide scripts.
+pub struct Widths {
+    known: Map<str, f32> = Map.new()
+    /// 128 for each `width_key`, 0 where unknown.
+    ascii: Vec<f32> = []
+    /// By `width_key` and two ASCII characters: how much closer than their widths say the first
+    /// stands to the second. `UNKNOWN` until measured.
+    kerns: Vec<f32> = []
+    /// Goes up with every new one.
+    count: u64 = 0
+}
+
+const UNKNOWN: f32 = 9999.0
+
+priv fn pair_at(key: u64, two: str) -> u64 { (key * 128 + two.byte(0).to_u64()) * 128 + two.byte(1).to_u64() }
+
+/// Whether `ch` is not one character but two whose distance is asked for.
+pub fn is_pair(ch: str) -> bool { ch.len() == 2 && ch.byte(0) < 128 }
+
+/// `ch` is a character, or two of ASCII whose own widths are known.
+pub fn Widths.learn(mut w: Widths, key: u64, ch: str, wide: f32) {
+    if is_pair(ch) {
+        if w.kerns.is_empty() { w.kerns = Vec.filled(16 * 128 * 128, UNKNOWN) }
+        w.kerns[pair_at(key, ch)] = wide - (w.get(key, ch[0..1]) ?? 0.0) - (w.get(key, ch[1..2]) ?? 0.0)
+    } else if ch.len() == 1 {
+        if w.ascii.is_empty() { w.ascii = Vec.filled(16 * 128, 0.0) }
+        w.ascii[key * 128 + ch.byte(0).to_u64()] = wide
+    } else { w.known.insert("$key$ch", wide) }
+    w.count += 1
+}
+
+/// The width of a character, or the kerning of two.
+pub fn Widths.get(w: Widths, key: u64, ch: str) -> Option<f32> {
+    if is_pair(ch) {
+        if w.kerns.is_empty() { return .None }
+        let x = w.kerns[pair_at(key, ch)]
+        return if x == UNKNOWN { .None } else { .Some(x) }
+    }
+    if ch.len() != 1 {
+        let name = "$key$ch"
+        return if w.known.get_view(name) is .Some(x) { .Some(x + 0.0) } else { .None }
+    }
+    if w.ascii.is_empty() { return .None }
+    let x = w.ascii[key * 128 + ch.byte(0).to_u64()]
+    if x > 0.0 { .Some(x) } else { .None }
+}
+
+/// The width of `ch`, if it needs no asking.
+priv fn width_of(w: Widths, ch: str, look: Look, m: Metrics) -> Option<f32> {
+    if ch.len() == 1 && m.shape.even { .Some(m.advance * look.size) } else { w.get(look.width_key(), ch) }
+}
+
+/// Asks for the width of `ch` and guesses it for now.
+priv fn ask(mut out: Layout, move ch: str, look: Look, m: Metrics) -> f32 {
+    let wide = guess(ch, m) * look.size
+    let want = (look.width_key(), ch)
+    if !out.wants.contains(want) { out.wants.push(move want) }
+    wide
+}
+
+/// What the character after `t[i]` takes from its width, when they are drawn together.
+priv fn kern(mut out: Layout, w: Widths, t: str, i: u64, look: Look, m: Metrics) -> f32 {
+    if m.shape.even || i + 2 > t.len() || t.byte(i) >= 128 || t.byte(i + 1) >= 128 || t.byte(i) == '\t' || t.byte(i + 1) == '\t' { return 0.0 }
+    let key = look.width_key()
+    if w.get(key, t[i..i + 2]) is .Some(x) { return x }
+    let want = (key, t[i..i + 2].clone())
+    if !out.wants.contains(want) { out.wants.push(move want) }
+    0.0
+}
+
+priv fn guess(ch: str, m: Metrics) -> f32 {
     if ch.len() == 1 { return m.advance }
-    if w.known.get_view(ch) is .Some(x) { return x * m.size }
     let c = std.text.decode_char(ch, 0).c
     if ch.len() > 4 || (c >= 0x1100 && c < 0xfb00 && !(c >= 0x2000 && c < 0x2e80)) || c >= 0x1f000 { m.advance * 1.67 } else { m.advance }
-}
-
-/// Graphemes in `s` that `w` doesn't know yet.
-pub fn unknown(s: str, w: Widths) -> Vec<str> {
-    let out: Vec<str> = []
-    let i: u64 = 0
-    let bytes = std.bytes.of_str(s)
-    while i < s.len() {
-        if s.byte(i) < 128 && (i + 1 >= s.len() || s.byte(i + 1) < 128) {
-            i += 1
-            continue
-        }
-        let j = ui.next_utf8_cluster(bytes, i, s.len())
-        if j <= i { break }
-        let ch = s[i..j].clone()
-        if ch.len() > 1 && !w.known.contains(ch) && !out.contains(ch) { out.push(move ch) }
-        i = j
-    }
-    out
 }
 
 priv fn heading_size(r: bloodnote.analysis.Role) -> f32 {
@@ -190,8 +309,9 @@ priv fn run(mut out: Layout, s: str, bytes: [u8], lo: u64, hi: u64, looks: Vec<L
         let look = looks[i]
         let at = out.shown.len()
         if s.byte(i) == '\t' { out.shown.push(" ") } else { out.shown.push(s[i..j]) }
-        let w = if s.byte(i) == '\t' { m.advance * 2.0 } else if j == i + 1 { m.advance } else { widths.get(s[i..j], m) }
-        out.cells.push(Cell { lo: i, hi: j, at, len: out.shown.len() - at, x: 0.0, w: w * look.size, look })
+        let w = if s.byte(i) == '\t' { m.advance * 2.0 * look.size } else { width_of(widths, s[i..j], look, m) ?? ask(mut out, s[i..j].clone(), look, m) }
+        if j < hi && looks[j] == look { w += kern(mut out, widths, s, i, look, m) }
+        out.cells.push(Cell { lo: i, hi: j, at, len: out.shown.len() - at, x: 0.0, w, look })
         i = j
     }
 }
@@ -206,12 +326,17 @@ priv fn extra(mut out: Layout, t: str, lo: u64, hi: u64, look: Look, m: Metrics,
         if j <= i { return }
         let at = out.shown.len()
         out.shown.push(t[i..j])
-        out.cells.push(Cell { lo, hi: if i == 0 { hi } else { lo }, at, len: j - i, x: 0.0, w: widths.get(t[i..j], m) * look.size, look })
+        let w = width_of(widths, t[i..j], look, m) ?? ask(mut out, t[i..j].clone(), look, m)
+        w += kern(mut out, widths, t, i, look, m)
+        out.cells.push(Cell { lo, hi: if i == 0 { hi } else { lo }, at, len: j - i, x: 0.0, w, look })
         i = j
     }
 }
 
 priv fn is_space(out: Layout, c: u64) -> bool { out.cells[c].len == 1 && out.shown.byte(out.cells[c].at) == ' ' }
+
+/// Whether a word begins at cell `c`, behind a space.
+pub fn Layout.starts_word(l: Layout, c: u64) -> bool { c > 0 && !is_space(l, c) && is_space(l, c - 1) }
 
 /// Whether a line may break after cell `c`: after a space, or inside an address after a slash.
 priv fn breaks_after(out: Layout, c: u64) -> bool {
@@ -242,7 +367,7 @@ priv fn wrap(mut out: Layout, first: u64, lo: u64, hi: u64, x0: f32, m: Metrics,
         let row_hi = if done { hi } else { out.cells[stop].lo }
         out.rows.push(Row {
             first: start, last: stop, lo: row_lo, hi: row_hi, x: x0, y: 0.0, h: h * tall
-            gap: if done { gap } else { 0.0 }, real, ends: done
+            gap: if done { gap } else { 0.0 }, real, ends: done, tall
         })
         if done { break }
         continue(stop, row_hi)
@@ -287,12 +412,19 @@ pub fn Layout.byte_at(l: Layout, row: u64, x: f32) -> (u64, bool) {
     (r.hi, !r.ends)
 }
 
+/// Top and bottom of what belongs to `row`: half of the space on each side of it is its own.
+pub fn Layout.band(l: Layout, row: u64) -> (f32, f32) {
+    let r = l.rows[row]
+    let above = if row > 0 { l.rows[row - 1].gap } else { r.gap }
+    (r.y - above * 0.5, r.y + r.h + r.gap * 0.5)
+}
+
 /// The row under `y`, counted from the note's first row.
 pub fn Layout.row_at(l: Layout, y: f32) -> u64 {
     let last: u64 = 0
     for i in 0..l.rows.len() {
         if !l.rows[i].real { continue }
-        if l.rows[i].y > y { return last }
+        if l.band(i).0 > y { return last }
         last = i
     }
     last

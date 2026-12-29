@@ -26,3 +26,17 @@ test "the built-in themes are the files in themes/, and every file there loads" 
         assert same == 2
     }
 }
+
+test "checked text can be read in every theme" {
+    provide { std.sys.Host } {
+        for t in bloodnote.theme.load_dir("themes") {
+            let c = t.colors
+            let done = bloodnote.theme.readable(c.dimmed, c.card, c.text, 4.5)
+            assert bloodnote.theme.contrast(done, c.card) >= 4.5
+            // It is still paler than the rest.
+            assert bloodnote.theme.contrast(done, c.card) < bloodnote.theme.contrast(c.text, c.card)
+        }
+    }
+    let (black, white) = (ui.Color.from_rgb(0, 1.0), ui.Color.from_rgb(0xFFFFFF, 1.0))
+    assert bloodnote.theme.contrast(black, white) > 20.99 && bloodnote.theme.contrast(white, white) == 1.0
+}

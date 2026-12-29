@@ -1,6 +1,6 @@
 # Third-party notices
 
-Bloodnote is under the [MIT License](LICENSE). The app you download also contains the work below, under its own terms. All of it comes in through Blood 0.0.25: its standard library, its `ui`, `ui.desktop`, `bsqlite`, `regex` and `syntax` packages, and the small packages those use. Apple's frameworks are part of macOS and aren't included.
+Bloodnote is under the [MIT License](LICENSE). The app you download also contains the work below, under its own terms. Except for one font, all of it comes in through Blood 0.0.25: its standard library, its `ui`, `ui.desktop`, `bsqlite`, `regex` and `syntax` packages, and the small packages those use. Apple's frameworks are part of macOS and aren't included.
 
 If Bloodnote starts to use another package, it belongs here too. `package.lock` lists them, and [Blood's own notices](https://github.com/anomalyco/blood/blob/v0.0.25/THIRD-PARTY-NOTICES.md) say what each contains.
 
@@ -12,6 +12,7 @@ If Bloodnote starts to use another package, it belongs here too. `package.lock` 
 | [Dragonbox](https://github.com/jk-jeon/dragonbox) | Writing numbers as text | Apache 2.0 with LLVM exceptions |
 | [FDLIBM](https://www.netlib.org/fdlibm/) | Logarithms and other maths | FDLIBM notice |
 | [musl](https://musl.libc.org/) | Logarithms and other maths | MIT |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) 2.304 | The text of notes | SIL Open Font License 1.1 |
 
 Not every build contains all of them, because the compiler leaves out what isn't used.
 
@@ -101,6 +102,14 @@ Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
 Developed at SunPro, a Sun Microsystems, Inc. business.
 Permission to use, copy, modify, and distribute this software
 is freely granted, provided that this notice is preserved.
+
+## JetBrains Mono
+
+Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
+
+The app contains four faces of it, cut down to the characters of European languages and common symbols by `assets/fonts/make_fonts.sh`. The font is under the [SIL Open Font License, Version 1.1](https://openfontlicense.org/open-font-license-official-text/), whose whole text is `OFL.txt` next to the fonts, in `assets/fonts/` and in the app's `Contents/Resources/fonts/`. JetBrains Mono is a trademark of JetBrains s.r.o.
+
+The other fonts in Settings (SF Mono, San Francisco and Menlo) are part of macOS and aren't included.
 
 ## Exchange rates, from the network
 
