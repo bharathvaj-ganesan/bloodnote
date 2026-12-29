@@ -1,0 +1,348 @@
+/// Timer commands and the timer itself. The caller passes the time in: `now` is milliseconds on
+/// any clock that only moves forward, and `day_seconds` the local time of day.
+namespace bloodnote_engine
+
+/// A line that does something when Return is pressed on it.
+@derive(Eq, Show)
+pub enum Command {
+    Timer { command: TimerCommand, title: str }
+    /// Capture what is copied; `delimiter` goes between two items.
+    Paste { delimiter: str }
+}
+
+@derive(Copy, Eq, Show)
+pub enum TimerCommand {
+    Stopwatch
+    Countdown { ms: u64 }
+    /// Count down to a time of day, in seconds after midnight.
+    Until { day_seconds: u64 }
+    Pomodoro { work_ms: u64, rest_ms: u64 }
+    PauseOrResume
+    Restart
+    Stop
+}
+
+/// The longest timer: just under a hundred hours.
+priv const MAX_TIMER_MS: u64 = 359_999_000
+
+/// The end of the command word `line` starts with, 0 when it starts with none.
+priv fn command_word_end(line: str, o: Options) -> u64 {
+    let b: [u8] = line
+    let best: u64 = 0
+    for set in o.keywords {
+        if !(set.mode is .Timer | .Paste) { continue }
+        for word in set.words {
+            if word.len() > best && has_at(b, 0, b.len(), word) { best = word.len() }
+        }
+    }
+    best
+}
+
+/// The command on a line (without its line break), if the whole line is one.
+pub fn read_command(line: str, o: Options) -> Option<Command> {
+    let b: [u8] = line
+    let n = trim_end(b, 0, b.len())
+    let word_end = command_word_end(line, o)
+    if word_end == 0 { return .None }
+    let word: view str = line[0..word_end]
+    let is_timer = false
+    for set in o.keywords {
+        if set.mode is .Timer && set.words.contains(word) { is_timer = true }
+    }
+    if !is_timer {
+        if word_end == n { return .Some(.Paste("\n")) }
+        if b[word_end] == '(' && b[n - 1] == ')' && n - word_end >= 2 {
+            let inside = line[word_end + 1..n - 1].clone()
+            if inside.is_empty() { return .Some(.Paste("\n")) }
+            return .Some(.Paste(inside.replace("\\n", "\n").replace("\\t", "\t")))
+        }
+        return .None
+    }
+    if word_end < n && !is_space(b[word_end]) && b[word_end] != ':' { return .None }
+    // The title starts at the first colon no digit follows, so `5:30` stays a time.
+    let colon = word_end
+    while colon < n && !(b[colon] == ':' && (colon + 1 == n || !is_digit(b[colon + 1]))) { colon += 1 }
+    let title = if colon < n { line[colon + 1..n].trim() } else { "" }
+    let args: Vec<str> = []
+    let i = word_end
+    while i < colon {
+        i = skip_space(b, i, colon)
+        let from = i
+        while i < colon && !is_space(b[i]) { i += 1 }
+        if i > from {
+            if args.len() == 2 { return .None }
+            let part = line[from..i].clone()
+            args.push(std.text.ascii_lower_str(part))
+        }
+    }
+    let .Some(command) = timer_command(args) else { return .None }
+    .Some(.Timer { command, title })
+}
+
+priv fn timer_command(args: Vec<str>) -> Option<TimerCommand> {
+    if args.is_empty() { return .Some(.Stopwatch) }
+    let first: view str = args[0]
+    if args.len() == 2 {
+        if args[1] == "am" || args[1] == "pm" { return clock_time("$first${args[1]}") }
+        let .Some(work_ms) = duration(first) else { return .None }
+        let .Some(rest_ms) = duration(args[1]) else { return .None }
+        if work_ms == 0 || rest_ms == 0 { return .None }
+        return .Some(.Pomodoro { work_ms, rest_ms })
+    }
+    if first == "p" { return .Some(.PauseOrResume) }
+    if first == "r" { return .Some(.Restart) }
+    if first == "s" { return .Some(.Stop) }
+    if first == "pomo" { return .Some(.Pomodoro { work_ms: 1_500_000, rest_ms: 300_000 }) }
+    if clock_time(first) is .Some(t) { return .Some(t) }
+    let .Some(ms) = duration(first) else { return .None }
+    .Some(if ms == 0 { .Stop } else { .Countdown(ms) })
+}
+
+/// Two or three groups of digits with colons between them, `.None` for anything else.
+priv fn colon_groups(b: [u8], from: u64, to: u64) -> Option<(u64, u64, u64, u64)> {
+    let groups: [u64; 3] = [0, 0, 0]
+    let count: u64 = 0
+    let i = from
+    while true {
+        let start = i
+        let v: u64 = 0
+        while i < to && is_digit(b[i]) && i < start + 3 {
+            v = v * 10 + (b[i] - '0').to_u64()
+            i += 1
+        }
+        if i == start || count == 3 || (count > 0 && (i - start != 2 || v > 59)) { return .None }
+        groups[count] = v
+        count += 1
+        if i == to { break }
+        if b[i] != ':' { return .None }
+        i += 1
+    }
+    .Some((count, groups[0], groups[1], groups[2]))
+}
+
+/// `9am`, `9:30pm`, or a 24-hour time from 13:00 on: an earlier `3:30` is a length of time.
+priv fn clock_time(s: str) -> Option<TimerCommand> {
+    let b: [u8] = s
+    let n = b.len()
+    let half = n > 2 && b[n - 1] == 'm' && (b[n - 2] == 'a' || b[n - 2] == 'p')
+    let .Some((count, h, m, _)) = colon_groups(b, 0, if half { n - 2 } else { n }) else { return .None }
+    if half {
+        if count > 2 || h < 1 || h > 12 { return .None }
+        let hour = h % 12 + (if b[n - 2] == 'p' { 12u64 } else { 0u64 })
+        return .Some(.Until(hour * 3600 + m * 60))
+    }
+    if count == 2 && h >= 13 && h <= 23 { .Some(.Until(h * 3600 + m * 60)) } else { .None }
+}
+
+/// Minutes (`3.5`), `m:ss` or `h:mm:ss`, in milliseconds.
+priv fn duration(s: str) -> Option<u64> {
+    let b: [u8] = s
+    if b.len() == 0 || b.len() > 9 { return .None }
+    let ms: u64 = 0
+    if std.bytes.find_byte(b, 0, b.len(), ':') < b.len() {
+        let .Some((count, x, y, z)) = colon_groups(b, 0, b.len()) else { return .None }
+        ms = if count == 2 { (x * 60 + y) * 1000 } else { (x * 3600 + y * 60 + z) * 1000 }
+    } else {
+        for c in b {
+            if !is_digit(c) && c != '.' && c != ',' { return .None }
+        }
+        let text = s.replace(",", ".")
+        if text.starts_with(".") { text = "0$text" }
+        if text.ends_with(".") { return .None }
+        let minutes = std.num.parse_f64(text) catch { std.Malformed { .. } => return .None }
+        if minutes > 6000.0 { return .None }
+        ms = (minutes * 60_000.0).round().to_u64()
+    }
+    if ms > MAX_TIMER_MS { .None } else { .Some(ms) }
+}
+
+@derive(Copy, Eq, Show)
+pub enum TimerPhase { Run, Work, Rest }
+
+@derive(Copy, Eq, Show)
+pub enum TimerEvent {
+    /// A countdown reached zero.
+    Finished
+    WorkEnded
+    RestEnded
+}
+
+/// A running, paused or finished timer. Keep one, pass the time to [[Timer.advance]] about once a
+/// second, and draw [[Timer.view]].
+@derive(Eq, Show)
+pub struct Timer {
+    /// Stopwatch, Countdown, Until or Pomodoro.
+    pub command: TimerCommand
+    pub title: str
+    pub running: bool
+    pub finished: bool
+    /// Milliseconds counted before `since`.
+    pub banked: u64
+    /// When it last started to run.
+    pub since: u64
+    /// When it was first started.
+    pub began: u64
+    /// The whole length of a countdown, 0 for the others.
+    pub total: u64
+    /// How far the last `advance` saw it, to report each event once.
+    pub seen: u64
+}
+
+/// What to draw for a timer.
+@derive(Eq, Show)
+pub struct TimerView {
+    /// `4:09`-style time in one line: `04:09`, or `1:04:09` from an hour on.
+    pub text: str
+    /// The same in short rows for the margin: `04`, `09`.
+    pub rows: Vec<str>
+    /// How much of the dotted bar is filled, 0 to 1.
+    pub progress: f64
+    /// A stopwatch fills its bar from the bottom, towards `scale`.
+    pub upwards: bool
+    /// What a full stopwatch bar stands for: `10s`, `1m`, `1h`.
+    pub scale: str
+    pub phase: TimerPhase
+    /// Finished work rounds of a pomodoro.
+    pub rounds: u64
+    pub running: bool
+    pub finished: bool
+}
+
+/// A new timer for `command`, or `.None` for a command that acts on a timer already there.
+pub fn Timer.start(command: TimerCommand, title: str, now: u64, day_seconds: u64) -> Option<Timer> {
+    let total: u64 = 0
+    match command {
+        .Stopwatch | .Pomodoro { .. } => {},
+        .Countdown(ms) => { total = std.num.clamp(ms, 1, MAX_TIMER_MS) },
+        .Until(target) => {
+            let left = (target % 86400 + 86400 - day_seconds % 86400) % 86400
+            total = (if left == 0 { 86400u64 } else { left }) * 1000
+        },
+        .PauseOrResume | .Restart | .Stop => return .None,
+    }
+    .Some(Timer {
+        command, title: title.clone(), running: true, finished: false, banked: 0, since: now, began: now, total, seen: 0,
+    })
+}
+
+/// Milliseconds the timer has run by `now`.
+pub fn Timer.elapsed(t: Timer, now: u64) -> u64 {
+    if t.running && now > t.since { t.banked.saturating_add(now - t.since) } else { t.banked }
+}
+
+pub fn Timer.pause_or_resume(mut t: Timer, now: u64) {
+    if t.finished { return }
+    if t.running {
+        t.banked = t.elapsed(now)
+        t.running = false
+    } else {
+        // The clock doesn't wait: a countdown to a time of day still ends at that time.
+        if t.command is .Until(_) && now > t.began { t.banked = now - t.began }
+        t.since = now
+        t.running = true
+    }
+}
+
+/// Starts over. A countdown to a time of day only starts to run again.
+pub fn Timer.restart(mut t: Timer, now: u64) {
+    if t.command is .Until(_) {
+        if !t.running && !t.finished { t.pause_or_resume(now) }
+        return
+    }
+    t.banked = 0
+    t.seen = 0
+    t.since = now
+    t.began = now
+    t.running = true
+    t.finished = false
+}
+
+/// How many phases a pomodoro has completed, and how far it is into the one it's in.
+priv fn pomodoro_at(work: u64, rest: u64, elapsed: u64) -> (u64, u64) {
+    let w = std.num.max(work, 1)
+    let cycle = w.saturating_add(std.num.max(rest, 1))
+    let into = elapsed % cycle
+    if into < w { (elapsed / cycle * 2, into) } else { (elapsed / cycle * 2 + 1, into - w) }
+}
+
+/// Moves the timer on to `now` and reports what happened since the last call; of several events
+/// only the last.
+pub fn Timer.advance(mut t: Timer, now: u64) -> Option<TimerEvent> {
+    let before = t.seen
+    let elapsed = t.elapsed(now)
+    t.seen = elapsed
+    match t.command {
+        .Countdown(_) | .Until(_) => {
+            if t.running && elapsed >= t.total {
+                t.banked = t.total
+                t.running = false
+                t.finished = true
+                return .Some(.Finished)
+            }
+            .None
+        },
+        .Pomodoro { work_ms, rest_ms } => {
+            let (was, _) = pomodoro_at(work_ms, rest_ms, before)
+            let (is, _) = pomodoro_at(work_ms, rest_ms, elapsed)
+            if is <= was { .None } else if is % 2 == 1 { .Some(.WorkEnded) } else { .Some(.RestEnded) }
+        },
+        _ => .None,
+    }
+}
+
+priv fn push_two(mut s: str, n: u64) { 
+    if n < 10 { s.push("0") }
+    s.push_u64(n)
+}
+
+priv fn time_rows(seconds: u64) -> Vec<str> {
+    let rows: Vec<str> = []
+    if seconds >= 3600 { rows.push("${seconds / 3600}") }
+    for part in [seconds / 60 % 60, seconds % 60] {
+        let s = ""
+        push_two(mut s, part)
+        rows.push(move s)
+    }
+    rows
+}
+
+pub fn Timer.view(t: Timer, now: u64) -> TimerView {
+    let elapsed = t.elapsed(now)
+    let v = TimerView {
+        text: "", rows: [], progress: 0.0, upwards: false, scale: "", phase: .Run, rounds: 0,
+        running: t.running, finished: t.finished,
+    }
+    let seconds: u64 = 0
+    match t.command {
+        .Countdown(_) | .Until(_) => {
+            let left = t.total.saturating_sub(elapsed)
+            seconds = (left + 999) / 1000
+            v.progress = std.num.min(elapsed, t.total).to_f64() / std.num.max(t.total, 1).to_f64()
+        },
+        .Pomodoro { work_ms, rest_ms } => {
+            let (done, into) = pomodoro_at(work_ms, rest_ms, elapsed)
+            let length = std.num.max(if done % 2 == 0 { work_ms } else { rest_ms }, 1)
+            seconds = (length.saturating_sub(into) + 999) / 1000
+            v.progress = into.to_f64() / length.to_f64()
+            v.phase = if done % 2 == 0 { .Work } else { .Rest }
+            v.rounds = (done + 1) / 2
+        },
+        _ => {
+            seconds = elapsed / 1000
+            v.upwards = true
+            let full: u64 = 10
+            v.scale = "10s"
+            for (length, name) in [
+                (60u64, "1m"), (600u64, "10m"), (3600u64, "1h"), (36_000u64, "10h"), (360_000u64, "100h"),
+            ] {
+                if elapsed < full * 1000 { break }
+                full = length
+                v.scale = name.clone()
+            }
+            v.progress = std.num.min(elapsed.to_f64() / (full * 1000).to_f64(), 1.0)
+        },
+    }
+    v.rows = time_rows(seconds)
+    v.text = std.text.join(v.rows, ":")
+    v
+}

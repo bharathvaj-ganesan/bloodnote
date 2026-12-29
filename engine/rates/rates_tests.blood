@@ -1,0 +1,27 @@
+namespace bloodnote_engine.rates
+
+priv const REPLY: str = "{\"date\":\"2026-12-28\",\"usd\":{\"1inch\":20.25,\"btc\":0.00001,\"eur\":0.85,\"jpy\":149.284,\"bad\":\"x\",\"zero\":0,\"usd\":1}}"
+
+test "reads the service's reply" {
+    let r = parse(REPLY)?
+    assert r.base == "USD" && r.date == "2026-12-28"
+    assert r.rate("eur") == .Some(0.85)
+    assert r.rate("BTC") == .Some(0.00001)
+    assert r.rate("bad") == .None && r.rate("ZERO") == .None
+    assert r.convert(10.0, "USD", "JPY") == .Some(1492.84)
+    let .Some(back) = r.convert(149.284, "jpy", "eur") else { fail NotFound {} }
+    assert back > 0.8499 && back < 0.8501
+}
+
+test "refuses what isn't a rates table" {
+    for text in ["", "nope", "[]", "{}", "{\"date\":\"x\"}", "{\"usd\":{}}", "{\"usd\":{\"eur\":-1}}", "<html>404</html>"] {
+        assert (try parse(text)).is_err()
+    }
+}
+
+test "custom rates count from the person's currency" {
+    let r = parse(REPLY)?
+    assert r.add_custom("NTD:30.23, junk, abc:x", "USD") == 1
+    assert r.convert(2.0, "USD", "ntd") == .Some(60.46)
+    assert Rates.none().is_empty()
+}

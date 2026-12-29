@@ -1,0 +1,100 @@
+/// Exchange rates: the table a conversion reads, and the reader for the service that fills it.
+///
+/// The service is https://github.com/fawazahmed0/exchange-api: free, without a key or a rate limit,
+/// updated once a day, with the world's currencies and the main cryptocurrencies in one reply. Its
+/// data is under CC0 1.0, so an app may fetch, keep and show it, commercially too, without credit.
+/// The engine never fetches: the app asks for [[address]], tries [[fallback_address]] when that
+/// fails, keeps the reply for a day and hands its bytes to [[parse]].
+namespace bloodnote_engine.rates
+
+/// Units of each currency for one unit of `base`.
+pub struct Rates {
+    /// Upper case, such as `USD`; empty when there are no rates.
+    pub base: str
+    /// The day the service gave them for, such as `2026-01-31`.
+    pub date: str
+    priv table: Map<str, f64>
+}
+
+/// The reply isn't a rates table.
+@derive(Eq, Show)
+pub struct Unreadable { pub why: str }
+
+/// Where to get the rates; `Rates` converts between any two currencies whatever the base.
+pub fn address() -> str { "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.min.json" }
+
+/// The same file on the service's second host.
+pub fn fallback_address() -> str { "https://latest.currency-api.pages.dev/v1/currencies/usd.min.json" }
+
+pub fn Rates.none() -> Rates { Rates { base: "", date: "", table: Map.new() } }
+
+/// An empty table to [[Rates.set]] rates in.
+pub fn Rates.new(base: str, date: str) -> Rates {
+    let r = Rates { base: std.text.ascii_upper_str(base), date: date.clone(), table: Map.new() }
+    r.set(base, 1.0)
+    r
+}
+
+pub fn Rates.is_empty(r: Rates) -> bool { r.table.len() == 0 }
+
+pub fn Rates.len(r: Rates) -> u64 { r.table.len() }
+
+/// Sets how many `code` one unit of the base buys. A rate that isn't a positive number is ignored.
+pub fn Rates.set(mut r: Rates, code: str, per_base: f64) {
+    if per_base > 0.0 && per_base.is_finite() { r.table.insert(std.text.ascii_upper_str(code), per_base) }
+}
+
+/// Units of `code` (any case) for one unit of the base.
+pub fn Rates.rate(r: Rates, code: str) -> Option<f64> {
+    if r.table.len() == 0 { return .None }
+    r.table.lookup(std.text.ascii_upper_str(code))
+}
+
+/// `amount` of `from` in `to`, or `.None` when either has no rate.
+pub fn Rates.convert(r: Rates, amount: f64, from: str, to: str) -> Option<f64> {
+    let .Some(a) = r.rate(from) else { return .None }
+    let .Some(b) = r.rate(to) else { return .None }
+    .Some(amount / a * b)
+}
+
+/// Adds a person's own rates, written `NTD:30.23, XYZ:1.5`: how many of each one unit of `currency`
+/// buys. Returns how many were understood. They need a rate for `currency`.
+pub fn Rates.add_custom(mut r: Rates, text: str, currency: str) -> u64 {
+    let .Some(home) = r.rate(currency) else { return 0 }
+    let count: u64 = 0
+    for part in text.replace("\n", ",").split(",") {
+        let pair = part.split(":")
+        if pair.len() == 2 {
+            let code = pair[0].trim()
+            let value = std.num.parse_f64(pair[1].trim()) ?? 0.0
+            if code.len() >= 2 && code.len() <= 8 && value > 0.0 && value.is_finite() {
+                r.set(code, value * home)
+                count += 1
+            }
+        }
+    }
+    count
+}
+
+/// Reads the service's reply, `{"date":"2026-01-31","usd":{"eur":0.9, ..}}`. Entries that aren't
+/// positive numbers are left out.
+pub fn parse(reply: [u8]) -> Rates fails { Unreadable } {
+    let root = std.json.Value.parse_bytes(reply) catch { std.json.Bad { .. } => fail Unreadable { why: "not JSON" } }
+    let .Object { keys, values } = root else { fail Unreadable { why: "not an object" } }
+    let date = ""
+    for i in 0..keys.len() {
+        if keys.get(i) == "date" && values.get(i).as_str_view() is .Some(d) { date = d.to_owned() }
+    }
+    for i in 0..keys.len() {
+        if values.get(i).is_object() {
+            let r = Rates.new(keys.get(i), date)
+            if values.get(i) is .Object { keys: codes, values: numbers } {
+                for j in 0..codes.len() {
+                    if numbers.get(j).as_f64() is .Some(n) { r.set(codes.get(j), n) }
+                }
+            }
+            if r.len() > 1 { return r }
+        }
+    }
+    fail Unreadable { why: "no rates in it" }
+}

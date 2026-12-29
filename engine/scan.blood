@@ -1,0 +1,62 @@
+/// Small byte scanners the other files share. Everything the engine looks for is ASCII, so a place
+/// where one of these stops is always a character boundary.
+namespace bloodnote_engine
+
+@inline
+priv fn is_space(c: u8) -> bool { c == ' ' || c == '\t' || c == '\r' }
+
+@inline
+priv fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+@inline
+priv fn is_letter(c: u8) -> bool { (c | 32) >= 'a' && (c | 32) <= 'z' }
+
+/// A byte of a word: a letter, a digit, or part of any character outside ASCII.
+@inline
+priv fn is_word(c: u8) -> bool { is_letter(c) || is_digit(c) || c >= 128 }
+
+@inline
+priv fn is_continuation(c: u8) -> bool { (c & 0xC0) == 0x80 }
+
+priv fn skip_space(b: [u8], from: u64, to: u64) -> u64 {
+    let i = from
+    while i < to && is_space(b[i]) { i += 1 }
+    i
+}
+
+/// The end of `b[from..to]` without its trailing spaces.
+priv fn trim_end(b: [u8], from: u64, to: u64) -> u64 {
+    let e = to
+    while e > from && is_space(b[e - 1]) { e -= 1 }
+    e
+}
+
+/// Whether `word` stands at `at` and ends by `to`.
+priv fn has_at(b: [u8], at: u64, to: u64, word: str) -> bool {
+    let w: [u8] = word
+    if at > to || w.len() > to - at { return false }
+    for i in 0..w.len() {
+        if b[at + i] != w[i] { return false }
+    }
+    true
+}
+
+/// Whether `b[from..to]` is `word`, whatever the case of its ASCII letters.
+priv fn same_word(b: [u8], from: u64, to: u64, word: str) -> bool {
+    let w: [u8] = word
+    if to < from || w.len() != to - from { return false }
+    for i in 0..w.len() {
+        if std.text.ascii_lower(b[from + i]) != std.text.ascii_lower(w[i]) { return false }
+    }
+    true
+}
+
+priv fn starts_comment(b: [u8], from: u64, to: u64) -> bool {
+    let at = skip_space(b, from, to)
+    has_at(b, at, to, "//")
+}
+
+/// `at` moved back to a character boundary inside `text`.
+priv fn boundary(text: str, at: u64) -> u64 {
+    if at >= text.len() { text.len() } else { text.floor_char_boundary(at) }
+}
