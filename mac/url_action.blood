@@ -8,6 +8,9 @@ namespace bloodnote_mac
 /// Longest URL that is read, in bytes. The shim stops at the same length.
 pub const MAX_URL_BYTES: u64 = 1048576
 
+/// Longest text that a link may bring into a note, in bytes. `parse_url` refuses more.
+pub const MAX_CONTENT_BYTES: u64 = 100000
+
 /// One request from another app. Text is already percent-decoded.
 @derive(Eq, Show)
 pub enum Action {
@@ -46,7 +49,7 @@ pub enum Confirm {
 pub enum UrlError {
     /// Not a `bloodnote://` URL.
     NotOurs,
-    /// Longer than `MAX_URL_BYTES`.
+    /// Longer than `MAX_URL_BYTES`, or with more text than `MAX_CONTENT_BYTES`.
     TooLong,
     /// No such action.
     UnknownAction { name: str },
@@ -87,10 +90,10 @@ pub fn parse_url(url: str) -> Action fails { UrlError } {
     }
     let name: view str = place[slash + 1..]
     if name == "createNote" {
-        return .CreateNote { content: param(query, "content")? ?? "" }
+        return .CreateNote { content: short(param(query, "content")? ?? "")? }
     }
-    if name == "appendToCurrent" { return .AppendToCurrent { content: required(query, "content")? } }
-    if name == "overwriteCurrent" { return .OverwriteCurrent { content: required(query, "content")? } }
+    if name == "appendToCurrent" { return .AppendToCurrent { content: short(required(query, "content")?)? } }
+    if name == "overwriteCurrent" { return .OverwriteCurrent { content: short(required(query, "content")?)? } }
     if name == "promoteAndOpen" {
         let note_id = required(query, "noteId")?
         if !is_note_id(note_id) { fail .Invalid { name: "noteId" } }
@@ -143,6 +146,11 @@ priv fn required(query: str, name: str) -> str fails { UrlError } {
     param(query, name)? ?? fail .Missing { name: name.clone() }
 }
 
+priv fn short(move content: str) -> str fails { UrlError } {
+    if content.len() > MAX_CONTENT_BYTES { fail .TooLong }
+    content
+}
+
 /// Control characters other than tab and line ends.
 priv fn has_control(s: str) -> bool {
     for c in s.chars() {
@@ -160,11 +168,24 @@ priv fn is_note_id(s: str) -> bool {
     true
 }
 
-/// A callback goes to another app on this Mac. A web address would send notes to a server, and our
-/// own scheme could answer itself forever.
-priv fn is_callback(url: str) -> bool {
-    if url.len() > 2048 || url.contains("#") { return false }
-    let scheme = scheme_of(url) ?? return false
-    if std.text.eq_ignore_ascii_case(scheme, "http") || std.text.eq_ignore_ascii_case(scheme, "https") { return false }
-    may_open(scheme) && is_plain_url(url)
+/// The apps that may get found notes, by their URL scheme. Schemes are only added here: most others
+/// (`https`, `ftp`, `smb`, `ssh`, `mailto`, ...) can carry the notes off this Mac.
+priv const CALLBACK_APPS: [(str, str); 5] = [
+    ("raycast", "Raycast"), ("alfred", "Alfred"), ("shortcuts", "Shortcuts"), ("obsidian", "Obsidian"), ("bear", "Bear"),
+]
+
+/// The name of the app that a callback goes to, for the question to the person. None when notes may
+/// not go there.
+pub fn callback_app(url: str) -> Option<str> {
+    if url.len() > 2048 || url.contains("#") || !is_plain_url(url) { return .None }
+    let scheme = scheme_of(url) ?? return .None
+    // These apps call back too, and would hand on what they got to any address.
+    let plain = ""
+    std.url.decode_segment(url, mut plain) catch { std.Malformed { .. } => return .None }
+    let lower = std.text.ascii_lower_str(plain)
+    for next in ["x-success", "x-error", "x-cancel"] { if lower.contains(next) { return .None } }
+    for (known, name) in CALLBACK_APPS { if std.text.eq_ignore_ascii_case(scheme, known) { return .Some(name.clone()) } }
+    .None
 }
+
+priv fn is_callback(url: str) -> bool { callback_app(url).is_some() }

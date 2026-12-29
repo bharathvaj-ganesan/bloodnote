@@ -38,7 +38,7 @@ test "text is decoded once, and plus stays plus" {
 test "only overwriting and sharing need a yes" {
     let overwrite = bloodnote_mac.parse_url("bloodnote://x-callback-url/overwriteCurrent?content=")?
     assert overwrite.confirm() == .Some(.ReplacesNote)
-    let share = bloodnote_mac.parse_url("bloodnote://x-callback-url/search?searchTerm=a&x-success=other%3A%2F%2Fx")?
+    let share = bloodnote_mac.parse_url("bloodnote://x-callback-url/search?searchTerm=a&x-success=bear%3A%2F%2Fx")?
     assert share.confirm() == .Some(.SharesNotes)
     let search = bloodnote_mac.parse_url("bloodnote://x-callback-url/search?searchTerm=a")?
     assert search.confirm() == .None
@@ -76,6 +76,33 @@ test "a note id is a number or a UUID" {
     for bad in ["", "..%2F..%2Fetc", "1%27%20OR%201%3D1", "a%20b"] { assert refused("$at$bad", .Invalid { name: "noteId" }) }
 }
 
+test "a search answers only the apps on the list" {
+    for (url, name) in [
+        ("raycast://extensions/x", "Raycast"), ("Alfred://runtrigger/x", "Alfred"), ("shortcuts://run-shortcut?name=x", "Shortcuts")
+        ("obsidian://new?vault=Main", "Obsidian"), ("bear://x-callback-url/create", "Bear")
+    ] { assert bloodnote_mac.callback_app(url) == .Some(name.clone()) }
+    for scheme in ["http", "https", "ftp", "sftp", "smb", "afp", "nfs", "cifs", "ssh", "telnet", "vnc", "mailto", "sms", "tel", "facetime", "slack", "file", "bloodnote", "raycasts", "xbear"] {
+        assert bloodnote_mac.callback_app("$scheme://host/x") is .None
+        assert (bloodnote_mac.search_reply("$scheme://host/x", "[]") ?? "refused") == "refused"
+    }
+    assert bloodnote_mac.callback_app("mailto:a@b.example") is .None
+}
+
+test "a callback can't hand the notes on" {
+    for bad in ["shortcuts://x-callback-url/run-shortcut?name=x&x-success=https://evil.example", "bear://x?X%2DSuccess=a", "raycast://x?x-error=a", "raycast://x?a=%zz"] {
+        assert bloodnote_mac.callback_app(bad) is .None
+    }
+}
+
+test "a link brings only so much text" {
+    let most = std.text.repeat("a", bloodnote_mac.MAX_CONTENT_BYTES)
+    for name in ["createNote", "appendToCurrent", "overwriteCurrent"] {
+        let at = "bloodnote://x-callback-url/$name?content="
+        assert !refused("$at$most", .TooLong)
+        assert refused("$at${most}a", .TooLong)
+    }
+}
+
 test "a search answers only another app" {
     let at = "bloodnote://x-callback-url/search?searchTerm=a&x-success="
     for bad in [
@@ -87,9 +114,9 @@ test "a search answers only another app" {
 test "the search answer can't add a parameter" {
     let json = "[{\"content\":\"a&delete=1#x\"}]"
     let want = "result=%5B%7B%22content%22%3A%22a%26delete%3D1%23x%22%7D%5D"
-    assert bloodnote_mac.search_reply("app://got", json)? == "app://got?$want"
-    assert bloodnote_mac.search_reply("app://got?a=1", json)? == "app://got?a=1&$want"
-    assert bloodnote_mac.search_reply("app://got?", json)? == "app://got?$want"
+    assert bloodnote_mac.search_reply("raycast://got", json)? == "raycast://got?$want"
+    assert bloodnote_mac.search_reply("raycast://got?a=1", json)? == "raycast://got?a=1&$want"
+    assert bloodnote_mac.search_reply("raycast://got?", json)? == "raycast://got?$want"
 }
 
 test "a URL that is too long is refused before it is read" {

@@ -88,12 +88,30 @@ test "a link that replaces or shares asks first" {
     on(mut s, .Mac(.Url(a.clone())))
     assert confirms(s) && s.notes[0].doc.text == "mine"
     s.fx.clear()
-    on(mut s, .Mac(.Url(.Search { term: "mine", callback: .Some("other://x") })))
+    on(mut s, .Mac(.Url(.Search { term: "mine", callback: .Some("bear://x") })))
     assert confirms(s) && s.fx.len() == 1
     on(mut s, .Mac(.Agreed(a)))
     assert s.notes[0].doc.text == "theirs"
     let _ = s.notes[0].doc.undo_step()
     assert s.notes[0].doc.text == "mine"
+}
+
+test "the question names the app that gets the notes" {
+    let (title, body, _) = question(.Search { term: "", callback: .Some("raycast://x") })
+    assert title == "Share notes with Raycast?" && body.contains("all your notes")
+}
+
+test "links can't flood the notes or the person" {
+    let s = app(["mine"])
+    for i in 0..50u64 { on(mut s, .Mac(.Url(.CreateNote { content: "spam $i" }))) }
+    assert s.notes.len() == 1 + MOST_LINKS
+    s.fx.clear()
+    on(mut s, .Mac(.Url(.AppendToCurrent { content: "more" })))
+    on(mut s, .Mac(.Url(.OverwriteCurrent { content: "more" })))
+    assert !confirms(s) && s.notes[s.cur].doc.text == "spam 9"
+    s.now += 60_000_000_000
+    on(mut s, .Mac(.Url(.AppendToCurrent { content: "later" })))
+    assert s.notes[s.cur].doc.text == "spam 9\nlater"
 }
 
 test "the answer to a search is JSON" {
