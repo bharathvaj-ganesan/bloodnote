@@ -81,15 +81,8 @@ priv fn Store.front(mut s: Store) -> i64 needs { std.sys.Fs } fails { Failed } {
     } catch { e => fail Failed { why: "$e" } }
 }
 
-/// Adds a note in front of all others and returns its id.
-pub fn Store.add(mut s: Store, body: str, now: i64) -> i64 needs { std.sys.Fs } fails { Failed } {
-    let front = s.front()?
-    s.run("INSERT INTO notes (body, created, modified, place) VALUES (?1, ?2, ?3, ?4)", [bsqlite.OwnedVal.text(body), .Int(now), .Int(now), .Int(front)])?
-    s.db.last_insert_rowid()
-}
-
-/// Adds a note under an id the app chose. Ids only ever grow.
-pub fn Store.add_as(mut s: Store, id: i64, body: str, now: i64) needs { std.sys.Fs } fails { Failed } {
+/// Adds a note in front of all others, under an id the app chose. Ids only ever grow.
+pub fn Store.add(mut s: Store, id: i64, body: str, now: i64) needs { std.sys.Fs } fails { Failed } {
     let front = s.front()?
     s.run("INSERT INTO notes (id, body, created, modified, place) VALUES (?1, ?2, ?3, ?4, ?5)", [.Int(id), bsqlite.OwnedVal.text(body), .Int(now), .Int(now), .Int(front)])?
 }

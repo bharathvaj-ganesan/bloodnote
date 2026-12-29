@@ -33,7 +33,11 @@ priv fn draw_note(s: State, mut v: ui.View<Msg>) {
             paint_page(mut v, s, c, s.cur, x)
             if x > 0.0 && s.cur > 0 { paint_page(mut v, s, c, s.cur - 1, x - s.w) }
             if x < 0.0 && s.cur + 1 < s.notes.len() { paint_page(mut v, s, c, s.cur + 1, x + s.w) }
-            v.col("over", ui.Box { h: .Fill }) { mut v => paint_over(mut v, s, c, x) }
+            v.col("over", ui.Box { h: .Fill }) { mut v =>
+                paint_over(mut v, s, c, s.cur, x)
+                if x > 0.0 && s.cur > 0 { paint_over(mut v, s, c, s.cur - 1, x - s.w) }
+                if x < 0.0 && s.cur + 1 < s.notes.len() { paint_over(mut v, s, c, s.cur + 1, x + s.w) }
+            }
             v.decorative()
             if s.notes[s.cur].a.gutter.paste { paste_icon(mut v, s, c, x) }
         }
@@ -222,8 +226,8 @@ priv fn paste_icon(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, dx:
 }
 
 /// What lies over the text: strikes, check marks and the caret.
-priv fn paint_over(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, dx: f32) {
-    let n = s.notes[s.cur]
+priv fn paint_over(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, page: u64, dx: f32) {
+    let n = s.notes[page]
     let m = s.metrics()
     let k = m.size / 13.0
     let drop = drop_of(s, n.a)
@@ -254,6 +258,7 @@ priv fn paint_over(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, dx:
         let font = ui.Font { size_pt: 9.0 * k, face: 2, explicit_face: true, align: .Center }
         let _ = v.paint_text("✓", ui.PaintText { at: box_at(left + w.x - 22.2 * k, y - 7.0 * k, 12.0 * k, 14.0 * k), color: c.accent.with_alpha(0.8), font })
     }
+    if page != s.cur { return }
     let caret = s.entered && s.focused && s.blink_on && !n.doc.has_selection() && s.slide.x == 0.0 && !n.l.rows.is_empty()
     if caret || (!s.marked.is_empty() && !n.l.rows.is_empty()) {
         let row = n.l.row_of(n.doc.caret, n.doc.up)
@@ -399,7 +404,7 @@ priv fn slash_menu(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     let y = if below + tall > s.h - 6.0 { std.num.max(TOP + w.y - n.scroll - tall - 2.0, 6.0) } else { below }
     place(mut v, "slash", PAD_LEFT - 6.0, y) { mut v =>
         let st = v.style(ui.Style {
-            bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.06)), radius: 7.0, border_w: 1.0, border: .Some(c.text.with_alpha(0.12)), pad: ui.Insets.all(5.0)
+            bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.06)), radius: 7.0, border_w: 1.0, border: .Some(ui.Color.over_srgb(c.card, c.text, 0.14)), pad: ui.Insets.all(5.0)
             shadow_blur: 14.0, shadow_dy: 4.0, shadow_alpha: 0.25
         })
         v.col("menu", ui.Box { w: .Fixed { pt: std.num.min(s.w - PAD_LEFT - 12.0, 250.0) }, style: st }) { mut v =>
@@ -418,14 +423,15 @@ priv fn slash_menu(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     }
 }
 
-priv fn small_field(c: bloodnote.theme.Colors) -> ui.Style {
-    ui.Style { font: mono(12.0), color: .Some(c.text), caret_ink: .Some(c.caret), bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.07)), radius: 6.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 0.0 }
+/// `empty` fields show their hint, which must not look typed.
+priv fn small_field(c: bloodnote.theme.Colors, empty: bool) -> ui.Style {
+    ui.Style { font: mono(12.0), color: .Some(if empty { c.dimmed } else { c.text }), caret_ink: .Some(c.caret), bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.07)), radius: 6.0, pad: ui.Insets.xy(8.0, 4.0), border_w: 0.0 }
 }
 
 priv fn chip(mut v: ui.View<Msg>, key: str, label: str, on: bool, c: bloodnote.theme.Colors, move msg: Msg) {
     let st = v.style(ui.Style {
         font: ui.Font.sized(11.0, 1), radius: 5.0, pad: ui.Insets.xy(8.0, 3.5), color: .Some(if on { c.card } else { c.text })
-        bg: .Some(if on { c.keyword } else { c.text.with_alpha(0.08) }), hover_bg: .Some(if on { c.keyword } else { c.text.with_alpha(0.15) })
+        bg: .Some(if on { c.keyword } else { ui.Color.over_srgb(c.card, c.text, 0.11) }), hover_bg: .Some(if on { c.keyword } else { ui.Color.over_srgb(c.card, c.text, 0.18) })
     })
     v.button_box(key, label, .Hug, .Fixed { pt: 22.0 }, st, move msg)
 }
@@ -434,10 +440,11 @@ priv fn find_bar(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     v.col("find", ui.Box { h: .Fill, justify: .End }) { mut v =>
         let st = v.style(ui.Style { bg: .Some(ui.Color.over_srgb(c.card, c.accent, 0.10)), pad: ui.Insets.xy(10.0, 8.0) })
         v.col("line", ui.Box { gap: 6.0, style: st }) { mut v =>
-            let look = v.style(small_field(c))
+            let look = v.style(small_field(c, s.find.query.is_empty()))
             v.field("query", "Find", s.find.query, ui.FieldSpec { h: .Fixed { pt: 25.0 }, style: look }) { move q => .FindText(q) }
             keys_of(mut v)
-            v.field("with", "Replace with", s.find.with, ui.FieldSpec { h: .Fixed { pt: 25.0 }, style: look }) { move q => .WithText(q) }
+            let other = v.style(small_field(c, s.find.with.is_empty()))
+            v.field("with", "Replace with", s.find.with, ui.FieldSpec { h: .Fixed { pt: 25.0 }, style: other }) { move q => .WithText(q) }
             keys_of(mut v)
             v.row("how", ui.Box { gap: 5.0, align: .Center }) { mut v =>
                 chip(mut v, "case", "Aa", !s.find.any_case, c, .FindCase)
@@ -497,7 +504,7 @@ priv fn panel(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
         if s.panel is .Void {
             void_panel(mut v, s, c)
         } else {
-            let look = v.style(small_field(c))
+            let look = v.style(small_field(c, s.search.query.is_empty()))
             v.field("query", "Search notes", s.search.query, ui.FieldSpec { h: .Fixed { pt: 28.0 }, style: look }) { move q => .Query(q) }
             for k in [ui.KeyIn.Up, ui.KeyIn.Down, ui.KeyIn.Enter, ui.KeyIn.Escape] { v.on_key(k, ui.Mods {}, .HitKey(k, ui.Mods {})) }
             v.on_key(.Enter, ui.Mods { shift: true }, .HitKey(.Enter, ui.Mods { shift: true }))
@@ -548,7 +555,7 @@ priv fn hit_row(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, id: i6
         radius: 7.0, bg: .Some(bg), hover_bg: .Some(if on || held { bg } else { c.text.with_alpha(0.06) }), animate:
         s.search.drag is .Some(_)
     })
-    let room = std.num.max((s.w - 24.0 - 78.0) / (12.0 * 0.602), 8.0).to_u64()
+    let room = std.num.max((s.w - 24.0 - 88.0) / (12.0 * 0.602), 8.0).to_u64()
     v.row_ix(id.to_u64(), ui.Box { h: .Fixed { pt: 43.0 }, align: .Center, gap: 7.0, pad: ui.Insets.xy(8.0, 0.0), style: st }) { mut v =>
         if s.search.selecting { icon(mut v, "tick", if s.search.picked.contains(id) { "checkmark.square.fill" } else { "square" }, 12.0, c.keyword) }
         v.col("text", ui.Box { gap: 2.0 }) { mut v =>
@@ -581,7 +588,7 @@ priv fn card(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors, id: i64, 
     let held = s.search.drag is .Some(d) && d.live && d.id == id
     let st = v.style(ui.Style {
         radius: 7.0, bg: .Some(if held { ui.Color.over_srgb(c.card, c.accent, 0.35) } else { ui.Color.over_srgb(c.card, c.text, 0.05) }), clip_children: true
-        border_w: 1.0, border: .Some(if on { c.keyword } else { c.text.with_alpha(0.10) }), pad: ui.Insets.all(8.0)
+        border_w: 1.0, border: .Some(if on { c.keyword } else { ui.Color.over_srgb(c.card, c.text, 0.13) }), pad: ui.Insets.all(8.0)
     })
     v.col_ix(id.to_u64(), ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 118.0 }, gap: 1.0, style: st }) { mut v =>
         let room = std.num.max((w - 16.0) / (7.6 * 0.602), 6.0).to_u64()
@@ -629,7 +636,7 @@ priv fn void_panel(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
         }
         return
     }
-    let room = std.num.max((s.w - 24.0 - 78.0) / (12.0 * 0.602), 8.0).to_u64()
+    let room = std.num.max((s.w - 24.0 - 88.0) / (12.0 * 0.602), 8.0).to_u64()
     v.scroll("list", ui.Box { h: .Fill, gap: 3.0 }) { mut v =>
         for n in s.void {
             let st = v.style(ui.Style { radius: 7.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(c.text.with_alpha(0.06)) })

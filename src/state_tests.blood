@@ -1,0 +1,364 @@
+/// The app without a window: messages in, `State` and `Fx` out.
+namespace bloodnote.app
+
+priv const CMD: ui.Mods = ui.Mods { cmd: true }
+
+/// Notes `bodies`, front note last, as after a start.
+fn app(bodies: [str]) -> State {
+    let s = State { now: 1_000_000_000, wall: 1_800_000_000 }
+    for b in bodies {
+        s.notes.push(Note { id: s.next_id, doc: bloodnote.editor.Doc.new(b.clone()), modified: s.wall })
+        s.next_id += 1
+    }
+    s.start()
+    s.focused = true
+    s.fx.clear()
+    s
+}
+
+fn press(mut s: State, key: ui.KeyIn, mods: ui.Mods) { on(mut s, .Key { key, mods }) }
+fn write(mut s: State, t: str) {
+    for ch in t.split("") { if !ch.is_empty() { on(mut s, .Text(ch.clone())) } }
+}
+
+/// A swipe of `dx` points in ten moves, 8 ms apart, and the fingers up.
+fn swipe(mut s: State, dx: f32) {
+    on(mut s, .Scroll { bits: 257, dx: 0.0, dy: 0.0 })
+    for _ in 0..10 {
+        s.now += 8_000_000
+        on(mut s, .Scroll { bits: 258, dx: dx / 10.0, dy: 0.0 })
+    }
+    s.now += 8_000_000
+    on(mut s, .Scroll { bits: 260, dx: 0.0, dy: 0.0 })
+}
+
+/// Runs the settling page to its end and returns how many 8 ms frames it took.
+fn rest_of(mut s: State) -> u64 {
+    let n: u64 = 0
+    let was = std.f32.abs(s.slide.x)
+    while s.slide.moving {
+        s.now += 8_000_000
+        on(mut s, .Frame)
+        assert std.f32.abs(s.slide.x) <= was + 0.01
+        was = std.f32.abs(s.slide.x)
+        n += 1
+        assert n < 200
+    }
+    n
+}
+
+priv fn bodies(s: State) -> str {
+    let out: Vec<str> = []
+    for n in s.notes { out.push(n.doc.text.clone()) }
+    std.text.join(out, "|")
+}
+
+test "a swipe follows the fingers, then lands on the older note" {
+    let s = app(["old", "new"])
+    on(mut s, .Scroll { bits: 257, dx: 0.0, dy: 0.0 })
+    s.now += 8_000_000
+    on(mut s, .Scroll { bits: 258, dx: 40.0, dy: 2.0 })
+    assert s.slide.x == 40.0 && s.cur == 1
+    s.now += 8_000_000
+    on(mut s, .Scroll { bits: 260, dx: 0.0, dy: 0.0 })
+    assert s.cur == 0
+    assert s.slide.x < 0.0 && s.slide.moving
+    let frames = rest_of(mut s)
+    assert frames > 10 && frames < 60
+    assert s.slide.x == 0.0 && !s.entered
+}
+
+test "a short slow pull goes back" {
+    let s = app(["old", "new"])
+    on(mut s, .Scroll { bits: 257, dx: 0.0, dy: 0.0 })
+    for _ in 0..10 {
+        s.now += 30_000_000
+        on(mut s, .Scroll { bits: 258, dx: 3.0, dy: 0.0 })
+    }
+    s.now += 200_000_000
+    on(mut s, .Scroll { bits: 260, dx: 0.0, dy: 0.0 })
+    let _ = rest_of(mut s)
+    assert s.cur == 1
+}
+
+test "past the newest note is a new one, and an empty note goes away" {
+    let s = app(["old", "new"])
+    swipe(mut s, -200.0)
+    let _ = rest_of(mut s)
+    assert bodies(s) == "old|new|" && s.cur == 2 && s.entered
+    // An empty front note has nothing past it.
+    swipe(mut s, -200.0)
+    let _ = rest_of(mut s)
+    assert s.notes.len() == 3
+    swipe(mut s, 200.0)
+    let _ = rest_of(mut s)
+    assert bodies(s) == "old|new" && s.cur == 1
+    assert s.toast == "Empty note deleted"
+}
+
+test "the oldest note has nothing before it" {
+    let s = app(["only"])
+    swipe(mut s, 300.0)
+    let _ = rest_of(mut s)
+    assert s.cur == 0 && s.notes.len() == 1
+}
+
+test "up and down scrolling never turns the page" {
+    let s = app(["old", "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nn\no\np\nq\nr\ns\nt"])
+    on(mut s, .Scroll { bits: 257, dx: 0.0, dy: 0.0 })
+    on(mut s, .Scroll { bits: 258, dx: 2.0, dy: -60.0 })
+    on(mut s, .Scroll { bits: 258, dx: 90.0, dy: -10.0 })
+    on(mut s, .Scroll { bits: 260, dx: 0.0, dy: 0.0 })
+    assert s.slide.x == 0.0 && s.cur == 1 && s.notes[1].scroll > 60.0
+    on(mut s, .Scroll { bits: 258, dx: 0.0, dy: -9999.0 })
+    assert s.notes[1].scroll <= s.furthest(1)
+}
+
+test "arrow keys enter a note after a swipe" {
+    let s = app(["one\ntwo", "new"])
+    press(mut s, .Char { ch: '[' }, CMD)
+    assert s.cur == 0 && !s.entered
+    press(mut s, .Down, ui.Mods {})
+    assert s.entered && s.notes[0].doc.caret == 0
+    press(mut s, .Char { ch: ']' }, CMD)
+    press(mut s, .Char { ch: '[' }, CMD)
+    press(mut s, .Up, ui.Mods {})
+    assert s.entered && s.notes[0].doc.caret == 7
+}
+
+test "front, promote and new" {
+    let s = app(["a", "b", "c"])
+    press(mut s, .Char { ch: '[' }, CMD)
+    press(mut s, .Char { ch: '[' }, CMD)
+    assert s.cur == 0
+    press(mut s, .Char { ch: '1' }, ui.Mods { cmd: true, shift: true })
+    assert bodies(s) == "b|c|a" && s.notes[s.cur].doc.text == "a"
+    press(mut s, .Char { ch: '[' }, CMD)
+    press(mut s, .Char { ch: '1' }, CMD)
+    assert s.notes[s.cur].doc.text == "a"
+    press(mut s, .Char { ch: 'n' }, CMD)
+    assert s.notes.len() == 4 && s.notes[s.cur].is_empty() && s.entered
+    press(mut s, .Char { ch: 'n' }, CMD)
+    assert s.notes.len() == 4
+}
+
+test "delete asks, then goes to The Void and comes back in front" {
+    let s = app(["a", "b"])
+    press(mut s, .Char { ch: 'd' }, CMD)
+    assert s.notes.len() == 2
+    let asked = false
+    for f in s.fx { if f is .Confirm(_) { asked = true } }
+    assert asked
+    let id = s.notes[1].id
+    on(mut s, .Confirmed { what: .Delete(id), quiet: true })
+    assert bodies(s) == "a" && !s.prefs.ask_delete
+    on(mut s, .VoidLoaded([bloodnote.store.Saved { id, body: "b", created: 1, modified: 1, caret: 0, deleted: 5 }]))
+    on(mut s, .Restore(id))
+    assert bodies(s) == "a|b" && s.void.is_empty()
+}
+
+test "the only note can be deleted; an empty one takes its place" {
+    let s = app(["a"])
+    on(mut s, .Confirmed { what: .Delete(1), quiet: false })
+    assert s.notes.len() == 1 && s.notes[0].is_empty()
+}
+
+test "the slash menu types a keyword by its number" {
+    let s = app([""])
+    on(mut s, .Text("/"))
+    assert s.slash_open()
+    on(mut s, .Text("1"))
+    assert s.notes[0].doc.text == "list" && !s.slash_open()
+    press(mut s, .Enter, ui.Mods {})
+    on(mut s, .Text("/"))
+    assert s.slash_open()
+    press(mut s, .Escape, ui.Mods {})
+    assert !s.slash_open()
+    on(mut s, .Text("5"))
+    assert s.notes[0].doc.text == "list\n/5"
+}
+
+test "clicking a checkbox checks it and keeps the caret" {
+    let s = app(["list\nmilk\nbread"])
+    s.notes[0].doc.place(2, false)
+    on(mut s, .Down { x: 26.0, y: TOP + 26.4 + 9.0, clicks: 1, mods: ui.Mods {}, right: false })
+    assert s.notes[0].doc.text == "list\nmilk /x\nbread" && s.notes[0].doc.caret == 2
+    on(mut s, .Down { x: 26.0, y: TOP + 26.4 + 9.0, clicks: 1, mods: ui.Mods {}, right: false })
+    assert s.notes[0].doc.text == "list\nmilk\nbread"
+}
+
+test "clicking an answer copies it" {
+    let s = app(["sum\n1 and 2"])
+    on(mut s, .Down { x: PAD_LEFT + 60.0, y: TOP + 21.0 * 3.0 + 9.0, clicks: 1, mods: ui.Mods {}, right: false })
+    let got = ""
+    for f in s.fx { if f is .Copy(t) { got = t.clone() } }
+    assert got == "3.00"
+}
+
+test "a link opens with Command, and Shift expands it" {
+    let u = "https://docs.google.com/presentation/d/1n2JEw7ZYnUfotien"
+    let s = app([u.clone()])
+    on(mut s, .Down { x: PAD_LEFT + 30.0, y: TOP + 10.0, clicks: 1, mods: CMD, right: false })
+    let opened = false
+    for f in s.fx { if f is .Open(t) { opened = t == u } }
+    assert opened
+    assert s.notes[0].l.rows.len() == 1
+    on(mut s, .Down { x: PAD_LEFT + 30.0, y: TOP + 10.0, clicks: 1, mods: ui.Mods { cmd: true, shift: true }, right: false })
+    assert s.notes[0].l.rows.len() > 1
+    s.fx.clear()
+    press(mut s, .Enter, CMD)
+    assert s.fx.len() == 1
+}
+
+test "search filters, opens, promotes, and makes a note from nothing" {
+    let s = app(["apples", "bread", "apple pie"])
+    press(mut s, .Char { ch: 'f' }, CMD)
+    assert s.panel is .Search && s.search.hits.len() == 3
+    on(mut s, .Query("APPLE"))
+    assert s.search.hits.len() == 2
+    on(mut s, .HitKey(.Down, ui.Mods {}))
+    on(mut s, .HitKey(.Enter, ui.Mods {}))
+    assert s.panel is .None && s.notes[s.cur].doc.text == "apples"
+    press(mut s, .Char { ch: 'f' }, CMD)
+    on(mut s, .Query("milk"))
+    on(mut s, .HitKey(.Enter, ui.Mods {}))
+    assert bodies(s) == "apples|bread|apple pie|milk"
+}
+
+fn moved(kind: ui.DragKind, dy: f32) -> ui.DragEvent { ui.DragEvent { kind, x: 0.0, y: 0.0, start_x: 0.0, start_y: 0.0, dx: 0.0, dy, rect: ui.Rect.zero() } }
+
+test "dragging a result reorders the stack" {
+    let s = app(["a", "b", "c", "d"])
+    press(mut s, .Char { ch: 'f' }, CMD)
+    let g = Grid {}
+    // Rows are d c b a; d goes below b.
+    on(mut s, .RowDrag { id: 4, ev: moved(.Start, 0.0), grid: g })
+    on(mut s, .RowDrag { id: 4, ev: moved(.Move, 95.0), grid: g })
+    on(mut s, .RowDrag { id: 4, ev: moved(.End, 95.0), grid: g })
+    assert bodies(s) == "a|d|b|c"
+    // Two ticked rows move together.
+    on(mut s, .SelectMode)
+    on(mut s, .PickHit(1))
+    on(mut s, .PickHit(4))
+    on(mut s, .RowDrag { id: 4, ev: moved(.Move, -92.0), grid: g })
+    on(mut s, .RowDrag { id: 4, ev: moved(.End, -92.0), grid: g })
+    assert bodies(s) == "b|c|a|d"
+}
+
+test "find steps through matches and replaces" {
+    let s = app(["to be or not to be, Tom"])
+    press(mut s, .Char { ch: 'f' }, ui.Mods { cmd: true, shift: true })
+    on(mut s, .FindText("to"))
+    assert s.find.hits.len() == 3
+    on(mut s, .FindHow(.Word))
+    assert s.find.hits.len() == 2
+    on(mut s, .FindHow(.Regex))
+    on(mut s, .FindText("[tT]om?"))
+    assert s.find.hits.len() == 3
+    on(mut s, .FindText("(("))
+    assert s.find.bad
+    on(mut s, .FindHow(.Contains))
+    on(mut s, .FindCase)
+    on(mut s, .FindText("to"))
+    assert s.find.hits.len() == 2
+    on(mut s, .WithText("2"))
+    on(mut s, .Replace { all: true })
+    assert s.notes[0].doc.text == "2 be or not 2 be, Tom"
+    on(mut s, .FindKey(.Escape, ui.Mods {}))
+    press(mut s, .Char { ch: 'z' }, CMD)
+    assert s.notes[0].doc.text == "to be or not to be, Tom"
+}
+
+test "coming back after the chosen time starts a new note" {
+    let s = app(["a"])
+    s.prefs.new_after = 1
+    on(mut s, .Focused(false))
+    s.wall += 100
+    on(mut s, .Focused(true))
+    assert s.notes.len() == 1
+    on(mut s, .Focused(false))
+    s.wall += 200
+    on(mut s, .Focused(true))
+    assert s.notes.len() == 2
+}
+
+test "old notes go to The Void only when asked to" {
+    let s = app(["a", "b", "c"])
+    s.notes[0].modified = 0
+    s.sweep(false)
+    assert s.notes.len() == 3
+    s.prefs.delete_after = 1
+    s.sweep(false)
+    assert bodies(s) == "b|c" && s.fx.len() == 1
+}
+
+test "settings survive being written and read" {
+    let p = bloodnote.prefs.Prefs { size: 4, translucent: true, theme_dark: "Clot = 2", frame: .Some([10.0, 20.0, 300.0, 400.0]) }
+    p.set_words(.List, "todo, list")
+    let q = bloodnote.prefs.decode(p.encode())
+    assert q.encode() == p.encode()
+    assert q.words[0].words.len() == 2 && q.theme_dark == "Clot = 2"
+    assert bloodnote.prefs.decode("size=99\nnonsense\nfuture=1").size == 4
+}
+
+test "a keyword of one's own turns the mode on" {
+    let s = app(["todo: Trip\nmilk"])
+    on(mut s, .Set(.Words { mode: .List, text: "list, todo," }))
+    assert s.notes[0].a.mode is .List && s.notes[0].a.title == "Trip"
+}
+
+test "edges and corners resize from the right side" {
+    assert resized([100.0, 100.0, 300.0, 300.0], 2, 20.0, 5.0) == [100.0, 100.0, 320.0, 300.0]
+    assert resized([100.0, 100.0, 300.0, 300.0], 9, -20.0, -10.0) == [80.0, 90.0, 320.0, 310.0]
+    assert resized([100.0, 100.0, 300.0, 300.0], 1, 500.0, 0.0) == [180.0, 100.0, 220.0, 300.0]
+}
+
+test "flags and demo files" {
+    assert read_flags(["--data-dir"]) is .Err(_)
+    assert read_flags(["--what"]) is .Err(_)
+    let .Ok(f) = read_flags(["--data-dir", "/x", "--headless"]) else { assert false }
+    assert f.headless && f.data == .Some("/x")
+    assert split_demo("a\nb\n---\nc\n") == ["a\nb", "c"]
+}
+
+test "every shortcut is used once" {
+    let seen: Vec<(u32, u32)> = []
+    for e in bloodnote.command.table() {
+        if e.mods == 0 { continue }
+        assert !seen.contains((e.key, e.mods))
+        seen.push((e.key, e.mods))
+    }
+}
+
+test "the note window draws every state without a window" {
+    let u = "https://docs.google.com/presentation/d/1n2JEw7ZYnUfotien"
+    for text in ["list\na\nb /x\n// c\n# d", "sum\n1 2", u, "[] a\n- b\n1. **c** *d* ~~e~~ __f__", "/", ""] {
+        let s = app(["older", text.clone()])
+        s.notes[1].doc.place(text.len(), false)
+        for p in 0..5u64 {
+            s.prefs.paper = bloodnote.prefs.paper_at(p)
+            let w = ui.Scene.open<Msg>(256, 326.0, 373.0)
+            let sh = ui.FakeShell {}
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(.Note, s, mut v) })
+            assert w.slab.v.decl.paint_texts.len() > 0 || text.is_empty()
+        }
+    }
+}
+
+test "every panel and page of Settings draws" {
+    let s = app(["a", "list\nb"])
+    for p in [Panel.Search, Panel.Void, Panel.Find] {
+        s.panel = p
+        let w = ui.Scene.open<Msg>(256, 326.0, 373.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(.Note, s, mut v) })
+        assert w.slab.v.decl.len() > 5
+    }
+    for t in 0..TABS.len() {
+        s.tab = t
+        let w = ui.Scene.open<Msg>(256, 620.0, 560.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(.Settings, s, mut v) })
+        assert w.slab.v.decl.len() > 20
+    }
+}

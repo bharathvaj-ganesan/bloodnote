@@ -20,8 +20,9 @@ test "notes survive a reopen, in order, with their caret" {
 priv fn fill(dir: str) needs { std.sys.Fs } fails { bloodnote.store.Failed } {
     let s = bloodnote.store.Store.open(dir)?
     defer bloodnote.store.Store.close(move s)
-    let a = s.add("first", 100)?
-    let b = s.add("second", 200)?
+    let (a, b): (i64, i64) = (1, 2)
+    s.add(a, "first", 100)?
+    s.add(b, "second", 200)?
     s.save(a, "first, longer — ünïcode 日本", 3, 300)?
     s.reorder([b, a])?
     s.set("theme", "Blood Light")?
@@ -34,8 +35,9 @@ test "The Void keeps a note until it is destroyed" {
         defer std.r#test.TempDir.close(move t)?
         let s = bloodnote.store.Store.open(t.path())?
         defer bloodnote.store.Store.close(move s)
-        let a = s.add("one", 1)?
-        let b = s.add("two", 2)?
+        let (a, b): (i64, i64) = (1, 2)
+        s.add(a, "one", 1)?
+        s.add(b, "two", 2)?
         s.banish(a, 50)?
         assert s.notes(false)?.len() == 1
         assert s.notes(true)?[0].body == "one"
@@ -53,8 +55,9 @@ test "saving on every key is quick enough" {
         defer std.r#test.TempDir.close(move t)?
         let s = bloodnote.store.Store.open(t.path())?
         defer bloodnote.store.Store.close(move s)
-        let a = s.add("", 1)?
-        let body = "a note of ordinary length, about a line or two. ".clone()
+        let a: i64 = 1
+        s.add(a, "", 1)?
+        let body = "a note of ordinary length, about a line or two. "
         let from = std.perf.now_ns()
         for i in 0..200 {
             body.push("x")

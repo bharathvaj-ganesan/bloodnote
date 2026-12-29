@@ -11,7 +11,7 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
         v.row("tabs", ui.Box { h: .Fixed { pt: 74.0 }, align: .End, justify: .Center, gap: 4.0, pad: ui.Insets { left: 10.0, top: 30.0, right: 10.0, bottom: 8.0 } }) { mut v =>
             for i in 0..TABS.len() { chip(mut v, TABS[i], TABS[i], s.tab == i, c, .Tab(i)) }
         }
-        v.rect("rule", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(c.text.with_alpha(0.08)) }) })
+        v.rect("rule", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(ui.Color.over_srgb(c.card, c.text, 0.12)) }) })
         v.scroll("body", ui.Box { h: .Fill, gap: 2.0, pad: ui.Insets.xy(26.0, 14.0) }) { mut v =>
             match s.tab {
                 0 => general(mut v, s, c)
@@ -21,6 +21,13 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
                 4 => keywords(mut v, s, c)
                 _ => shortcuts(mut v, s, c)
             }
+        }
+    }
+    v.on_input() { move e =>
+        match move e.kind {
+            .Key { key, .. } => if s.recording { .Send(.Recorded { key, mods: e.mods }) } else { .Pass }
+            .Text { .. } => if s.recording { .Take } else { .Pass }
+            _ => .Pass
         }
     }
     v.key(.Char { ch: 'w' }, ui.Mods { cmd: true }, .CloseSettings)
@@ -45,7 +52,7 @@ priv fn toggle(mut v: ui.View<Msg>, key: str, label: str, on: bool, c: bloodnote
     v.row(key, ui.Box { h: .Fixed { pt: 32.0 }, align: .Center, gap: 12.0, style: st }) { mut v =>
         v.text("label", label, v.style(words(12.5, c.text)))
         v.space()
-        let track = v.style(ui.Style { corners: .Capsule, bg: .Some(if on { c.accent } else { c.text.with_alpha(0.18) }), transition: .Curve(motion.SNAP.enter) })
+        let track = v.style(ui.Style { corners: .Capsule, bg: .Some(if on { c.accent } else { ui.Color.over_srgb(c.card, c.text, 0.22) }), transition: .Curve(motion.SNAP.enter) })
         v.row("track", ui.Box { w: .Fixed { pt: 34.0 }, h: .Fixed { pt: 19.0 }, justify: if on { .End } else { .Start }, align: .Center, pad: ui.Insets.all(2.0), style: track }) { mut v =>
             v.rect("knob", ui.Box { w: .Fixed { pt: 15.0 }, h: .Fixed { pt: 15.0 }, style: v.style(ui.Style { corners: .Circle, bg: .Some(ui.Color.srgb(255, 255, 255, 0.95)), animate: true }) })
         }
@@ -160,11 +167,11 @@ priv fn keywords(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
         v.row_at("word", i, ui.Box { h: .Fixed { pt: 34.0 }, align: .Center, gap: 12.0 }) { mut v =>
             v.text("what", bloodnote.analysis.describe(mode), v.style(words(12.5, c.text)))
             v.space()
-            v.field("words", bloodnote.analysis.describe(mode), std.text.join(p.words[i].words, ", "), ui.FieldSpec { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 26.0 }, style: v.style(small_field(c)) }) { move t => .Set(.Words { mode, text: t }) }
+            v.field("words", bloodnote.analysis.describe(mode), if i < s.drafts.len() { s.drafts[i].clone() } else { std.text.join(p.words[i].words, ", ") }, ui.FieldSpec { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 26.0 }, style: v.style(small_field(c, p.words[i].words.is_empty())) }) { move t => .Set(.Words { mode, text: t }) }
         }
     }
     line(mut v, "check", "Check off a list line by typing", c) { mut v =>
-        v.field("trigger", "Check trigger", p.check, ui.FieldSpec { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 26.0 }, style: v.style(small_field(c)) }) { move t => .Set(.CheckWord(t)) }
+        v.field("trigger", "Check trigger", p.check, ui.FieldSpec { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 26.0 }, style: v.style(small_field(c, p.check.is_empty())) }) { move t => .Set(.CheckWord(t)) }
     }
     note(mut v, "Separate words with commas. The first is the one the / menu types.", c)
 }

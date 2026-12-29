@@ -87,7 +87,7 @@ pub struct Grip { edge: u8, x: f64, y: f64, frame: [f64; 4] }
 
 @derive(Copy, Eq) pub enum Cursor { Arrow, Text, Hand, Wide, Tall, Falling, Rising }
 
-pub enum Ask { Delete(i64), DeleteMany, EmptyVoid, Destroy(i64), Sweep }
+@derive(Copy) pub enum Ask { Delete(i64), DeleteMany, EmptyVoid, Destroy(i64), Sweep }
 
 /// Something for `main` to do outside.
 pub enum Fx {
@@ -140,7 +140,10 @@ pub struct State {
     void: Vec<bloodnote.store.Saved> = []
     settings: bool = false
     tab: u64 = 0
+    /// Waiting for the keys of a new global shortcut.
     recording: bool = false
+    /// Keyword fields as typed: a comma at the end is not a word yet.
+    drafts: Vec<str> = []
     toast: str = ""
     toast_until: u64 = 0
     /// Bars show while the pointer moves over the note, and until this time after it stops.
@@ -212,6 +215,7 @@ pub enum Msg {
     CloseSettings
     Tab(u64)
     Set(Setting)
+    Recorded { key: ui.KeyIn, mods: ui.Mods }
     CopyNote
 }
 
@@ -370,14 +374,14 @@ priv fn State.index_of(s: State, id: i64) -> Option<u64> {
     .None
 }
 
-/// Takes note `i` out of the stack. The current note stays current, or its older neighbour is.
+/// Takes note `i` out of the stack. If it was the current one, its older neighbour is shown.
 priv fn State.drop_note(mut s: State, i: u64) {
     take_out(mut s.notes, i)
     if s.notes.is_empty() {
         s.add_note("")
         return
     }
-    if s.cur > i || s.cur >= s.notes.len() { s.cur -= 1 }
+    if s.cur > i || (s.cur == i && i > 0) { s.cur -= 1 }
 }
 
 /// Leaves the current note: an empty one goes away. Returns whether it did.
@@ -436,6 +440,8 @@ priv fn State.release(mut s: State) {
     s.slide.down = false
     if (x > far && v > -200.0) || (x > 6.0 && v > 260.0) { if s.cur > 0 { s.visit(s.cur - 1) } }
     else if (x < 0.0 - far && v < 200.0) || (x < -6.0 && v < -260.0) { s.visit(s.cur + 1) }
+    // A page on its way back never first goes further out.
+    if s.slide.v * s.slide.x > 0.0 { s.slide.v = 0.0 }
     s.slide.at = s.now
     s.slide.moving = true
     s.slide.axis = 0
@@ -766,7 +772,10 @@ pub fn State.command(mut s: State, c: bloodnote.command.Command) {
             s.promote([s.notes[i].id])
             s.say("Moved to front")
         }
-        .Settings => { s.settings = true }
+        .Settings => {
+            s.settings = true
+            s.drafts = [std.text.join(k.words, ", ") for k in s.prefs.words]
+        }
         .Minimize => { s.fx.push(.Minimize) }
         .OpenLink => {
             let d = s.notes[i].doc
@@ -1282,6 +1291,16 @@ pub fn on(mut s: State, move msg: Msg) {
             s.tab = t
             s.recording = false
         }
+        .Recorded { key, mods } => {
+            if key is .Escape { s.recording = false } else if bloodnote.command.carbon(key) is .Some((code, name)) && (mods.cmd || mods.opt || mods.ctrl) {
+                s.recording = false
+                s.prefs.hot_key = code
+                s.prefs.hot_name = name
+                s.prefs.hot_mods = (if mods.cmd { 1 } else { 0 }) + (if mods.shift { 2 } else { 0 }) + (if mods.opt { 4 } else { 0 }) + (if mods.ctrl { 8 } else { 0 })
+                s.fx.push(.Hotkey)
+                s.fx.push(.Prefs)
+            }
+        }
         .Set(x) => { s.set(move x) }
         .CopyNote => { s.copy_out() }
     }
@@ -1404,7 +1423,10 @@ priv fn State.set(mut s: State, move x: Setting) {
         .HideUnfocused => { s.prefs.hide_unfocused = !s.prefs.hide_unfocused }
         .AskDelete => { s.prefs.ask_delete = !s.prefs.ask_delete }
         .KeywordsOn => { s.prefs.keywords_on = !s.prefs.keywords_on }
-        .Words { mode, text } => { s.prefs.set_words(mode, text) }
+        .Words { mode, text } => {
+            s.prefs.set_words(mode, text)
+            for i in 0..std.num.min(s.drafts.len(), s.prefs.words.len()) { if s.prefs.words[i].mode == mode { s.drafts[i] = text.clone() } }
+        }
         .CheckWord(w) => { s.prefs.check = w }
         .Links => { s.prefs.links = !s.prefs.links }
         .Shorten => { s.prefs.shorten = !s.prefs.shorten }
@@ -1419,6 +1441,7 @@ priv fn State.set(mut s: State, move x: Setting) {
         .PasteEmpty => { s.prefs.paste.empty = !s.prefs.paste.empty }
         .Record => {
             s.recording = !s.recording
+            if s.recording { s.want_focus = .Some(ui.key("settings")) }
             return
         }
         .Folder => {

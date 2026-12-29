@@ -115,7 +115,7 @@ priv fn run(flags: Flags) -> u8 needs { std.sys.Host, ui.WindowHost, bloodnote.n
             std.sys.Stdio.eprintln("bloodnote: ${e.why}")
             return 1
         } }
-        for i in 0..s.notes.len() { let _ = try mem.add_as(s.notes[i].id, s.notes[i].doc.text, s.wall) }
+        for i in 0..s.notes.len() { let _ = try mem.add(s.notes[i].id, s.notes[i].doc.text, s.wall) }
         return turn(move s, move mem, dir, flags, move script)
     }
     let store = try { bloodnote.store.Store.open(dir)? } catch { e => {
@@ -124,8 +124,19 @@ priv fn run(flags: Flags) -> u8 needs { std.sys.Host, ui.WindowHost, bloodnote.n
     } }
     s.themes = bloodnote.theme.all(theme_dirs(dir))
     if store.setting("prefs") is .Some(p) { s.prefs = bloodnote.prefs.decode(p) }
-    let saved = try { store.notes(false)? } catch { _ => [] }
-    let void = try { store.notes(true)? } catch { _ => [] }
+    let saved: Vec<bloodnote.store.Saved> = []
+    let void: Vec<bloodnote.store.Saved> = []
+    let bad: Option<str> = .None
+    try {
+        saved = store.notes(false)?
+        void = store.notes(true)?
+    } catch { e => { bad = .Some(e.why.clone()) } }
+    if bad is .Some(why) {
+        // Going on would show an empty stack and write over what is there.
+        std.sys.Stdio.eprintln("bloodnote: can't read the notes in $dir: $why")
+        bloodnote.store.Store.close(move store)
+        return 1
+    }
     for n in saved {
         s.next_id = std.num.max(s.next_id, n.id + 1)
         s.notes.push(Note.of(n))
@@ -308,7 +319,7 @@ priv fn save(mut s: State, mut store: bloodnote.store.Store) needs { std.sys.Hos
 }
 
 /// What the window looks like from outside, as last set.
-struct Look { cursor: Cursor = .Arrow, glass: bool = false, dark: bool = true, taking: bool = true, pinned: bool = false }
+@derive(Copy) struct Look { cursor: Cursor = .Arrow, glass: bool = false, dark: bool = true, taking: bool = true, pinned: bool = false }
 
 priv fn outside(mut l: Look, s: State, host: u64, live: bool) needs { ui.WindowHost, bloodnote.native.Mac } {
     if !live { return }
@@ -399,7 +410,7 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
             let bad = ""
             try {
                 match move x {
-                    .Add { id, body } => { store.add_as(id, body, s.wall)? }
+                    .Add { id, body } => { store.add(id, body, s.wall)? }
                     .SaveCaret { id, caret } => { store.save_caret(id, caret)? }
                     .Banish { id } => { store.banish(id, s.wall)? }
                     .Restore { id } => { store.banish(id, 0)? }

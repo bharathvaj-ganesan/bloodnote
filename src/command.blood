@@ -83,3 +83,21 @@ pub fn chord(key: u32, mods: u32) -> str {
     else if key >= 'a' && key <= 'z' { s.push_byte((key - 32).to_u8()) } else if key < 128 { s.push_byte(key.to_u8()) }
     s
 }
+
+/// The hardware key code macOS wants for a global shortcut, and the key's name.
+pub fn carbon(key: ui.KeyIn) -> Option<(u64, str)> {
+    let ch: u32 = match key {
+        .Char { ch } => ch
+        .Space => return .Some((49, "Space"))
+        _ => return .None
+    }
+    // US layout, by key code.
+    let codes: [(u32, u64); 47] = [
+        ('a', 0), ('s', 1), ('d', 2), ('f', 3), ('h', 4), ('g', 5), ('z', 6), ('x', 7), ('c', 8), ('v', 9), ('b', 11), ('q', 12), ('w', 13), ('e', 14)
+        ('r', 15), ('y', 16), ('t', 17), ('1', 18), ('2', 19), ('3', 20), ('4', 21), ('6', 22), ('5', 23), ('=', 24), ('9', 25), ('7', 26), ('-', 27)
+        ('8', 28), ('0', 29), (']', 30), ('o', 31), ('u', 32), ('[', 33), ('i', 34), ('p', 35), ('l', 37), ('j', 38), (39, 39), ('k', 40), (';', 41)
+        (92, 42), (',', 43), ('/', 44), ('n', 45), ('m', 46), ('.', 47), ('`', 50)
+    ]
+    for (c, code) in codes { if c == ch { return .Some((code, chord(ch, 0))) } }
+    .None
+}
