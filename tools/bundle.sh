@@ -35,7 +35,9 @@ manifest=$(sed -nE 's/^[[:space:]]*version:[[:space:]]*"([^"]*)".*/\1/p' package
 [ -z "$manifest" ] || [ "$manifest" = "$version" ] ||
   die "tools/VERSION says $version, but package.blood says $manifest"
 
-for need in assets/AppIcon.icns themes LICENSE THIRD-PARTY-NOTICES.md; do
+icons=(assets/AppIcon.icns assets/menubarTemplate.png assets/menubarTemplate@2x.png)
+themes=(themes/*.json)
+for need in "${icons[@]}" "${themes[@]}" LICENSE THIRD-PARTY-NOTICES.md; do
   [ -e "$need" ] || die "$need is missing"
 done
 
@@ -43,7 +45,7 @@ app=build/Bloodnote.app
 exe=$app/Contents/MacOS/bloodnote
 resources=$app/Contents/Resources
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$resources"
+mkdir -p "$app/Contents/MacOS" "$resources/themes"
 
 "$blood" build bloodnote.app.main --opt z -o "$exe"
 strip -x "$exe"
@@ -52,10 +54,8 @@ strip -x "$exe"
 minos=$(xcrun vtool -show-build "$exe" | awk '$1 == "minos" { print $2 }')
 [ "$minos" = "$MIN_MACOS" ] || die "$exe asks for macOS $minos instead of $MIN_MACOS"
 
-cp assets/AppIcon.icns "$resources/AppIcon.icns"
-cp -R themes "$resources/themes"
-cp LICENSE THIRD-PARTY-NOTICES.md "$resources/"
-find "$app" -name .DS_Store -delete
+cp "${icons[@]}" LICENSE THIRD-PARTY-NOTICES.md "$resources/"
+cp "${themes[@]}" "$resources/themes/"
 
 # Reading images, notifications, the global shortcut and the clipboard need no text here.
 # Sending a note to another app does, because macOS asks before one app may control another.

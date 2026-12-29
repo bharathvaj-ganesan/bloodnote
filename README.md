@@ -105,9 +105,11 @@ To remove everything, delete the app and that folder.
 
 ## Themes
 
-Bloodnote comes with a dark and a light blood theme. A theme is a JSON file with a name and colours, and the ones in [`themes/`](themes) are the examples to start from.
+![All 14 themes side by side](assets/themes.png)
 
-1. Copy one, and change its name and colours.
+Bloodnote comes with 14 themes, seven dark and seven light. Bloodnote Dark and Bloodnote Light are the defaults. A theme is a JSON file with a name and colours, and [`themes/README.md`](themes/README.md) explains each field. To make your own:
+
+1. Copy the file in [`themes/`](themes) that is closest to what you want, and change its name and colours. `python3 assets/check_themes.py my-theme.json` tells you if a field is missing or a colour is hard to read.
 2. In Settings, Appearance, open your theme folder and put the file there.
 3. Reload the themes in the same place, then choose yours.
 

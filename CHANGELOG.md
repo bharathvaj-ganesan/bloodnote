@@ -11,5 +11,5 @@ The first version of Bloodnote, for Macs with Apple silicon and macOS 15 or late
 - Images become text on your Mac, pasted text loses its formatting, and long links are shown short.
 - Search in all notes, find and replace in one, and bring deleted notes back.
 - Notes can go to plain text, Markdown, PDF, Apple Notes, Obsidian or Bear, and `bloodnote://` addresses work from other apps.
-- A dark and a light blood theme, and your own themes as JSON files.
+- 14 themes, seven dark and seven light, and your own as JSON files.
 - Notes stay on your Mac. Only exchange rates come from the network.

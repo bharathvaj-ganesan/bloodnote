@@ -101,3 +101,11 @@ Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
 Developed at SunPro, a Sun Microsystems, Inc. business.
 Permission to use, copy, modify, and distribute this software
 is freely granted, provided that this notice is preserved.
+
+## Bricolage Grotesque, in the wordmark
+
+The Bloodnote wordmark in `assets/` is drawn from the letters of [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) Bold, with one letter changed. It is a picture made of outlines. The font itself is not in the repository, and the app contains neither the font nor the wordmark.
+
+Copyright 2022 The Bricolage Grotesque Project Authors (https://github.com/ateliertriay/bricolage)
+
+The font is under the [SIL Open Font License, Version 1.1](https://openfontlicense.org/open-font-license-official-text/).
