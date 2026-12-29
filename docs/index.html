@@ -17,7 +17,7 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Bloodnote, the Mac scratchpad that does the math">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="media/icon.svg" type="image/svg+xml">
+<link rel="icon" href="media/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="media/icon-180.png">
 <link rel="preload" href="fonts/funnel-display.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="site.css">
@@ -27,7 +27,7 @@
 <a class="skip" href="#features">Skip to the features</a>
 <header class="top">
 <div class="wrap">
-<a class="mark" href="./"><img src="media/icon.svg" alt="" width="34" height="34">Bloodnote</a>
+<a class="mark" href="./"><img src="media/favicon.svg" alt="" width="34" height="34"><img src="media/wordmark-dark.svg" alt="Bloodnote" width="117" height="21"></a>
 <button class="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="bars" d="M4 7h16M4 12h16M4 17h16"/><path class="x" d="m6 6 12 12M18 6 6 18"/></svg></button>
 <nav aria-label="Main"><ul class="links" id="menu">
 <li><a href="#features">Features</a></li>
@@ -43,7 +43,7 @@
 <main id="top">
 <div class="hero">
 <div class="wrap body">
-<h1><span class="name">Bloodnote</span><span class="sr">, a scratchpad for Mac</span></h1>
+<h1><img class="name" src="media/wordmark-dark.svg" alt="Bloodnote" width="926" height="167"><span class="sr">, a scratchpad for Mac</span></h1>
 <div class="split">
 <div>
 <p class="say">The Mac scratchpad that does the math.</p>
@@ -123,7 +123,7 @@ Rain jackets</div><div class="toast" aria-hidden="true"></div></div></div><div c
 <div class="head"><h2>Numbers in plain words</h2></div>
 <div class="feats">
 <article class="f" id="math">
-<div class="stage"><div class="note" data-theme="light"><div class="ed" aria-label="Math note">math: Saturday market
+<div class="stage"><div class="note" data-theme="bloodnote-light"><div class="ed" aria-label="Math note">math: Saturday market
 
 $4.25 for figs + $21 for cheese =
 
@@ -134,7 +134,7 @@ $4.25 for figs + $21 for cheese =
 <p>Start with <code>math</code>, then write the sum as you would say it. End the line with <code>=</code> for the answer.</p>
 </article>
 <article class="f w" id="variables">
-<div class="stage"><div class="note" data-theme="light"><div class="ed" aria-label="Note with variables">math: Shelf job
+<div class="stage"><div class="note" data-theme="bloodnote-light"><div class="ed" aria-label="Note with variables">math: Shelf job
 
 hours: 6.5
 rate: 40
@@ -147,7 +147,7 @@ labor + wood + 20% =</div><div class="toast" aria-hidden="true"></div></div></di
 <p>Write <code>rate: 40</code> and use <code>rate</code> on any line below. Change the 40 and every answer that depends on it changes.</p>
 </article>
 <article class="f w" id="totals">
-<div class="stage col"><fieldset class="seg"><legend class="sr">Keyword on line one</legend><label><input type="radio" name="total" value="sum" checked><span>sum</span></label><label><input type="radio" name="total" value="avg"><span>avg</span></label><label><input type="radio" name="total" value="count"><span>count</span></label></fieldset><div class="note" data-theme="light"><div class="ed" aria-label="Note with totals">sum
+<div class="stage col"><fieldset class="seg"><legend class="sr">Keyword on line one</legend><label><input type="radio" name="total" value="sum" checked><span>sum</span></label><label><input type="radio" name="total" value="avg"><span>avg</span></label><label><input type="radio" name="total" value="count"><span>count</span></label></fieldset><div class="note" data-theme="bloodnote-light"><div class="ed" aria-label="Note with totals">sum
 Lemons 2.40
 Bus there and back 5.60
 Lunch 11
@@ -156,7 +156,7 @@ Lunch 11
 <p>The first word decides. <code>sum</code> adds every number in the note, <code>avg</code> averages them, and <code>count</code> counts items, lines, words and characters.</p>
 </article>
 <article class="f" id="units">
-<div class="stage"><div class="note" data-theme="light"><div class="ed" aria-label="Note with conversions">math
+<div class="stage"><div class="note" data-theme="bloodnote-light"><div class="ed" aria-label="Note with conversions">math
 
 10 miles to km =
 32 oz to lbs =
@@ -205,15 +205,42 @@ Top floor, shared yard</div><div class="clip" aria-hidden="true"></div><div clas
 </section>
 </div>
 
-<section class="looks" id="themes" data-theme="dark">
+<section class="looks" id="themes" data-theme="bloodnote-dark">
 <div class="wrap">
-<div>
-<h2>Themes and paper</h2>
-<p class="lead">Set one theme for light mode and one for dark mode, then choose the paper under your text.</p>
-<fieldset><legend>Theme</legend><div class="pick">
-<label><input type="radio" name="theme" value="dark" checked><span>Dark</span></label>
-<label><input type="radio" name="theme" value="light"><span>Light</span></label>
+<div class="head"><h2>14 themes, five papers</h2>
+<p class="lead">Set one theme for light mode and one for dark mode, then choose the paper under your text.</p></div>
+<div class="wear">
+<div class="shelf">
+<fieldset><legend>Dark</legend><div>
+<label data-theme="bloodnote-dark"><input type="radio" name="theme" value="bloodnote-dark" checked><span>Bloodnote Dark</span></label>
+<label data-theme="bat-hour"><input type="radio" name="theme" value="bat-hour"><span>Bat Hour</span></label>
+<label data-theme="horseshoe"><input type="radio" name="theme" value="horseshoe"><span>Horseshoe</span></label>
+<label data-theme="iron"><input type="radio" name="theme" value="iron"><span>Iron</span></label>
+<label data-theme="leech"><input type="radio" name="theme" value="leech"><span>Leech</span></label>
+<label data-theme="oxblood"><input type="radio" name="theme" value="oxblood"><span>Oxblood</span></label>
+<label data-theme="venous"><input type="radio" name="theme" value="venous"><span>Venous</span></label>
 </div></fieldset>
+<fieldset><legend>Light</legend><div>
+<label data-theme="bloodnote-light"><input type="radio" name="theme" value="bloodnote-light"><span>Bloodnote Light</span></label>
+<label data-theme="blue-blood"><input type="radio" name="theme" value="blue-blood"><span>Blue Blood</span></label>
+<label data-theme="blush"><input type="radio" name="theme" value="blush"><span>Blush</span></label>
+<label data-theme="gauze"><input type="radio" name="theme" value="gauze"><span>Gauze</span></label>
+<label data-theme="plasma"><input type="radio" name="theme" value="plasma"><span>Plasma</span></label>
+<label data-theme="scrubs"><input type="radio" name="theme" value="scrubs"><span>Scrubs</span></label>
+<label data-theme="slide"><input type="radio" name="theme" value="slide"><span>Slide</span></label>
+</div></fieldset>
+</div>
+<div class="side">
+<div class="note paper-lines"><div class="ed" aria-label="Note showing the theme and paper">math: Blood oranges
+
+crates: 14
+kilos per crate: 9.5
+fruit: crates x kilos per crate =
+
+fruit to sell - 12% =
+// leave two crates for Ida
+
+https://en.wikipedia.org/wiki/Blood_orange</div><div class="toast" aria-hidden="true"></div></div>
 <fieldset><legend>Paper</legend><div class="pick">
 <label><input type="radio" name="paper" value="blank"><span>Blank</span></label>
 <label><input type="radio" name="paper" value="lines" checked><span>Lines</span></label>
@@ -222,18 +249,7 @@ Top floor, shared yard</div><div class="clip" aria-hidden="true"></div><div clas
 <label><input type="radio" name="paper" value="large"><span>Large grid</span></label>
 </div></fieldset>
 </div>
-<div class="note paper-lines"><div class="ed" aria-label="Note showing the theme and paper">math: Blood oranges
-
-crates: 14
-kilos per crate: 9.5
-price: 2.80
-
-fruit: crates x kilos per crate =
-fruit x price =
-
-// leave two crates for Ida
-
-133 kg to lbs =</div><div class="toast" aria-hidden="true"></div></div>
+</div>
 </div>
 </section>
 
@@ -242,10 +258,10 @@ fruit x price =
 <div class="head"><h2>Dock, menu bar or dropdown</h2></div>
 <div class="three">
 <div class="m1"><div class="mac" aria-hidden="true"><div class="bar"><span>9:41</span></div><div class="note">Dentist moved to
-Thursday 14:20</div><div class="dock"><i></i><i></i><img src="media/icon.svg" alt="" loading="lazy"><i></i></div></div><h3>Dock</h3><p>A normal app with a normal window, in the Dock next to the others.</p></div>
-<div class="m2"><div class="mac" aria-hidden="true"><div class="bar"><img src="media/icon.svg" alt="" loading="lazy"><span>9:41</span></div><div class="note">Dentist moved to
+Thursday 14:20</div><div class="dock"><i></i><i></i><img src="media/favicon.svg" alt="" loading="lazy"><i></i></div></div><h3>Dock</h3><p>A normal app with a normal window, in the Dock next to the others.</p></div>
+<div class="m2"><div class="mac" aria-hidden="true"><div class="bar"><img src="media/menubar.svg" alt="" loading="lazy"><span>9:41</span></div><div class="note">Dentist moved to
 Thursday 14:20</div></div><h3>Menu bar</h3><p>Out of the Dock. The window floats where you left it, over fullscreen apps too.</p></div>
-<div class="m3"><div class="mac" aria-hidden="true"><div class="bar"><img src="media/icon.svg" alt="" loading="lazy"><span>9:41</span></div><div class="note">Dentist moved to
+<div class="m3"><div class="mac" aria-hidden="true"><div class="bar"><img src="media/menubar.svg" alt="" loading="lazy"><span>9:41</span></div><div class="note">Dentist moved to
 Thursday 14:20</div></div><h3>Dropdown</h3><p>The note hangs from its icon in the menu bar and closes when you click away.</p></div>
 </div>
 <p class="after">Command+P pins the note above other windows. The keywords, shortcuts and timer commands are all in the <a href="manual.html">user manual</a>.</p>
@@ -290,7 +306,7 @@ Thursday 14:20</div></div><h3>Dropdown</h3><p>The note hangs from its icon in th
 </main>
 <footer class="end">
 <div class="wrap">
-<a class="mark" href="./"><img src="media/icon.svg" alt="" width="34" height="34" loading="lazy">Bloodnote</a>
+<a class="mark" href="./"><img src="media/favicon.svg" alt="" width="34" height="34"><img src="media/wordmark-dark.svg" alt="Bloodnote" width="117" height="21"></a>
 <ul>
 <li><a href="manual.html">Manual</a></li>
 <li><a href="https://github.com/bharathvaj-ganesan/bloodnote">Source</a></li>

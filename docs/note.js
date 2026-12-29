@@ -153,13 +153,13 @@
       return html + esc(raw.slice(at));
     }
     if (line.nums) return esc(raw).replace(NUMS, '<span class="n">$&</span>');
-    const names = Object.keys(note.vars);
-    if (!names.length) return esc(raw);
+    if (line.result === null && !line.name) return esc(raw);
+    // A line that is worked out: names in one color, operators and the colon after a name in another.
+    const names = Object.keys(note.vars).sort((a, b) => b.length - a.length);
+    const parts = new RegExp(`${names.length ? `(${varRe(names).source})|` : "(^\\b$)|"}([+*/^=:×÷-]|(?<=\\s)x(?=\\s))`, "gi");
     let html = "", at = 0;
-    for (const m of raw.matchAll(varRe(names.sort((a, b) => b.length - a.length)))) {
-      // A name is a variable where it is given, or on a line that is worked out.
-      if (!(line.result !== null || (line.name && m.index <= raw.indexOf(line.name)) || line.name)) continue;
-      html += `${esc(raw.slice(at, m.index))}<span class="v">${esc(m[0])}</span>`;
+    for (const m of raw.matchAll(parts)) {
+      html += `${esc(raw.slice(at, m.index))}<span class="${m[1] ? "v" : "o"}">${esc(m[0])}</span>`;
       at = m.index + m[0].length;
     }
     return html + esc(raw.slice(at));
