@@ -179,6 +179,23 @@ header nav { margin-left: auto; }
 .keycap { position: absolute; left: 50%; bottom: 20px; transform: translate(-50%, 8px); background: #efe3da; color: #2a1213; border-radius: 10px; padding: 8px 14px; font: 600 17px/1.2 var(--mono); opacity: 0; transition: opacity .15s, transform .15s; pointer-events: none; z-index: 3; box-shadow: 0 6px 18px rgb(10 0 2 / .5); }
 .keycap.on { opacity: 1; transform: translate(-50%, 0); }
 
+/* Pictures: the note, and the same picture opened large. */
+.f.x { grid-column: 1 / -1; }
+.f.x .stage { height: 492px; }
+.f p b { font-weight: 600; color: var(--ink); }
+.f.x .pair { width: 100%; max-width: 1040px; gap: 24px; }
+.f.x .ed { flex: none; min-height: 0; padding-bottom: 8px; }
+.pic { display: block; width: auto; height: auto; max-width: calc(100% - 68px); max-height: 200px; align-self: flex-start; margin: 0 28px 0 40px; border-radius: 6px; transition: opacity .2s; }
+.pic.on { outline: 2px solid var(--n-accent); outline-offset: 2px; }
+.got { padding: 8px 28px 0 40px; }
+.big { min-height: 0; align-self: center; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px rgb(255 255 255 / .14), 0 24px 48px -16px rgb(10 0 2 / .8); transition: transform .2s, opacity .16s; }
+.big img { display: block; width: 100%; height: auto; }
+.nopic .pic, .js .notext .got { visibility: hidden; }
+.nobig .big { opacity: 0; transform: scale(.92); }
+.ask { min-height: 48px; padding: 0 22px; border: 0; border-radius: 14px; background: #efe3da; color: #2a1213; font-weight: 600; font-size: 16px; }
+.ask:hover { background: #fff; }
+.ask:active, .ask.hit { transform: scale(.97); }
+
 /* Totals */
 .seg { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: rgb(20 4 6 / .16); }
 .seg label { position: relative; }
@@ -389,6 +406,11 @@ tbody th kbd { font-size: 14px; color: var(--ink); border-color: #8f6e6b; }
   .f { scroll-margin-top: 76px; }
   .pair { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 12px; }
   .stage.tall { height: 500px; }
+  .f.x .stage { height: 412px; }
+  .f.x .pair { grid-template-rows: minmax(0, 1fr); }
+  .big { display: none; }
+  .pic { max-width: calc(100% - 54px); max-height: 176px; margin: 0 18px 0 36px; }
+  .got { padding: 8px 18px 0 36px; }
   .doc { padding: 14px 16px; font-size: 14px; }
   .doc h4 { font-size: 18px; margin-bottom: 6px; } .doc li { margin-bottom: 4px; }
   .desk .doc { inset: 22px 30px 0 18px; padding: 20px; }

@@ -1,6 +1,6 @@
 # Bloodnote
 
-A scratchpad for your Mac. Press Option-A, type, and press it again to go back to what you were doing. Notes can do sums, convert units and currencies, keep checklists, run timers and read the text in pictures. Written in [Blood](https://blood-lang.org).
+A scratchpad for your Mac. Press Option-A, type, and press it again to go back to what you were doing. Notes can do sums, convert units and currencies, keep checklists and pictures, and run timers. Written in [Blood](https://blood-lang.org).
 
 [![Watch the film](docs/media/film.jpg)](docs/media/film.mp4)
 
@@ -46,6 +46,8 @@ A title can follow a colon, as in `list: Groceries`. Type `/` at the start of a 
 
 Type `timer 5` and Return for a countdown of five minutes. `timer` alone is a stopwatch, and `timer pomo` is a pomodoro.
 
+You can write on behind an answer. Tab, the arrow keys or a click take the caret past it, and what you type there doesn't change the calculation. Clicking the answer itself copies it.
+
 It also does this:
 
 - Lines that start with `[]`, `-` or `1.` become checkboxes, bullets and numbered items in any note.
@@ -53,12 +55,22 @@ It also does this:
 - Headings, bold, italic, underline and strikethrough use simple Markdown marks.
 - You can search all notes, and find and replace in one.
 - Deleted notes wait in The Void, where you can bring them back until it is emptied.
+- Notes are set in JetBrains Mono. In Settings, Appearance you can choose SF Mono, the Mac's own proportional font or Menlo instead, and one of five text sizes.
+
+### Pictures
+
+Paste a picture or drop one on a note, and it stays there on a line of its own. PNG, JPEG, HEIC, TIFF, WebP and still GIF work, but animated GIFs don't.
+
+- Click a picture to select it. Space or a double-click opens it large in Quick Look, and Backspace deletes it.
+- Right-click it to open, copy, cut or delete it, or to get the text in it. "Get Text from Picture" is in the Edit menu too, and puts the text below the picture. Your Mac does the reading.
+- If you would rather have only the text, choose "Turn it into text" in Settings, Editor. Command-Shift-V does the other one of the two for a single paste.
+- Bloodnote writes every picture anew, without the place, the camera and other private facts in the original. A picture over 4096 pixels wide or high is made smaller.
+- Markdown exports put the pictures in a folder beside the file, and PDF exports show them. Plain text, Apple Notes, Obsidian and Bear get the word `[Picture]` instead.
 
 ### With the rest of your Mac
 
 - **Dock and menu bar:** Bloodnote starts in both. In Settings, General you can choose one, neither, or a note that drops down from the menu bar icon. Click the icon to show or hide the note, or right-click it for a menu.
 - **Export:** the File menu saves a note as plain text, Markdown or PDF, or sends it to Apple Notes, Obsidian or Bear. Answers and totals are included. **Sending to those three apps hasn't been tried with the real apps yet.**
-- **Text from images:** drop a JPG, PNG or still GIF on a note, or paste a picture. Your Mac reads the text in it, and the picture isn't sent anywhere.
 - **AutoPaste:** type `paste` and Return, and whatever you copy next is added to the note. `paste(, )` puts a comma between the copies instead of a new line. Esc stops it. Copies that a password manager marks as secret are skipped, but a password from an app that doesn't mark it lands in the note.
 - **Open at login:** a switch in Settings, General.
 
@@ -103,7 +115,9 @@ A link can bring at most 100,000 bytes of text. Ten links a minute can add text 
 | Command-Shift-H | Changes the heading level |
 | Command-/ | Comments a line out |
 | Option-Up and Option-Down | Moves a line |
-| Command-Shift-V | Pastes without changing the text |
+| Command-Shift-V | Pastes without changing the text. Gets the text from a picture. |
+| Space, with a picture selected | Opens the picture large |
+| Tab, in front of an answer | Goes past the answer |
 | Command-click, or Command-Return | Opens a link |
 | Command-plus and Command-minus | Makes the text bigger or smaller |
 | Command-P | Keeps the window above others |
@@ -113,7 +127,7 @@ You can change Option-A in Settings.
 
 ## Your notes and the network
 
-Your notes are in one SQLite file on your Mac, in `~/Library/Application Support/Bloodnote`. Bloodnote doesn't make backups, so copy that folder if you need one. They aren't encrypted by Bloodnote.
+Your notes and their pictures are in one SQLite file on your Mac, in `~/Library/Application Support/Bloodnote`. Bloodnote doesn't make backups, so copy that folder if you need one. They aren't encrypted by Bloodnote.
 
 The only thing Bloodnote itself asks the network for is exchange rates, for currencies in `math` notes. They come from the free [exchange-api](https://github.com/fawazahmed0/exchange-api). The request doesn't contain anything from your notes. There is no account, no sync, no tracking and no update check. When you open a link, your browser does what it always does. When you send a note to another app, that app may sync it or send it on.
 
@@ -121,15 +135,15 @@ To remove everything, delete the app and that folder.
 
 ## Size and memory
 
-Measured on 30 December 2026 with a build of 0.1.0 from shortly before its release, on a MacBook Pro with an M4 Pro and macOS 26.7.5.
+Measured on 30 December 2026 with a build of 0.1.1 from shortly before its release, on a MacBook Pro with an M4 Pro and macOS 26.7.5.
 
-| | Bloodnote 0.1.0 |
+| | Bloodnote 0.1.1 |
 |---|---|
-| Download | 3.5 MB |
-| Installed | 6.1 MB |
-| Memory when idle | 37 MB |
+| Download | 3.7 MB |
+| Installed | 6.5 MB |
+| Memory when idle | 43 MB |
 
-Memory is the "Footprint" that macOS reports, with one empty note open and a minute after starting. It peaked at 212 MB while starting.
+Memory is the "Footprint" that macOS reports, with one empty note on screen and a minute after starting. It peaked at 215 MB while starting.
 
 ## Themes
 
@@ -146,6 +160,8 @@ Bloodnote comes with 14 themes, seven dark and seven light. Bloodnote Dark and B
 - It runs only on Macs with Apple silicon.
 - Notes don't sync between Macs, and there is no iPhone or iPad app.
 - Sending notes to Apple Notes, Obsidian and Bear hasn't been tried with the real apps.
+- An animated GIF can't be put in a note.
+- The notes file doesn't get smaller when you delete pictures. Bloodnote uses the space again for new ones.
 - It has no slotted notes, split screen, automatic backups or extensions.
 - Apple hasn't checked the app.
 - Blood itself is at an early stage and still changing.
@@ -168,7 +184,7 @@ An app you build yourself opens without the steps above.
 
 ## License
 
-[MIT](LICENSE). The app also contains other people's work, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The full license texts are in [`licenses/`](licenses).
+[MIT](LICENSE). The app also contains other people's work, listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). The full license texts are in [`licenses/`](licenses), and inside the app.
 
 Bloodnote is independent. It is not affiliated with Antinote, or with the makers of Blood.
 

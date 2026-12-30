@@ -2,11 +2,13 @@
 
 This file lists what changes in each version of Bloodnote. The version numbers match those on [GitHub Releases](https://github.com/bharathvaj-ganesan/bloodnote/releases).
 
-## 0.1.1 (not released yet)
+## 0.1.1 (2026-12-30)
+
+Notes can hold pictures now, and they are easier to read.
 
 - Paste or drop a picture and it stays in the note. Click it to select it, press Space to open it large, right-click it for more. PNG, JPEG, HEIC, TIFF, WebP and still GIF work.
 - The text in a picture is one command away: "Get Text from Picture". If you would rather have the text at once, as in 0.1.0, choose that in Settings, Editor. Command-Shift-V does the other one of the two.
-- Bloodnote removes the place, the camera and other private facts from pictures, and keeps them in your notes file on your Mac. Markdown and PDF exports include them.
+- Bloodnote removes the place, the camera and other private facts from pictures, and keeps the pictures in your notes file on your Mac. Markdown and PDF exports include them. Plain text, Apple Notes, Obsidian and Bear get the word `[Picture]` instead.
 - Notes are easier to read: the text is larger and set in JetBrains Mono with quieter checkboxes, and Settings has a choice of four fonts.
 - Tab, the arrow keys and a click take the caret past a calculated value, and you can write on behind it without changing the calculation.
 - The pointer is a hand over everything you can click, in Settings and on the note.
