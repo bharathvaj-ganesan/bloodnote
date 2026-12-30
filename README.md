@@ -1,5 +1,7 @@
 # Bloodnote
 
+[![BloodPkg](https://bloodpkg.org/badge/bharathvaj-ganesan/bloodnote.svg)](https://bloodpkg.org/pkg/bharathvaj-ganesan/bloodnote/)
+
 A scratchpad for your Mac. Press Option-A, type, and press it again to go back to what you were doing. Notes can do sums, convert units and currencies, keep checklists and pictures, and run timers. Written in [Blood](https://blood-lang.org).
 
 ```sh
