@@ -70,7 +70,7 @@ pub fn analyze(text: str, caret: u64, o: Options) -> Analysis {
                     && read_command(text[from..to], o) is .Some(.Timer { .. }) {
                     push_span(mut spans, from, trim_end(b, from, to), .Keyword)
                 }
-                if calculates {
+                if calculates && !read_marked(text, from, to, at, mut memory, o, mut numbers, mut spans, mut virtuals) {
                     let end = trim_end(b, from, to)
                     let asks = end > from && b[end - 1] == '='
                     if head.mode is .Math || asks {
@@ -201,6 +201,38 @@ priv fn push_result(r: Reading, line: u64, at: u64, needs_space: bool, mut virtu
             virtuals.push(Virtual { place: .AfterLine, line, at, text: shown, role: .Dimmed, copy: "" })
         },
     }
+}
+
+/// Where the value stands in a line that goes on behind it: at a tab right after a `=`, or after the
+/// spaces behind one. Looks from `from` on, for a line whose text starts at `start`.
+priv fn next_mark(b: [u8], start: u64, from: u64, to: u64) -> Option<u64> {
+    let after_equals = false
+    for i in start..to {
+        if b[i] == '\t' && after_equals && i >= from { return .Some(i) }
+        if !is_space(b[i]) { after_equals = b[i] == '=' }
+    }
+    .None
+}
+
+/// More tabs after signs than this aren't looked at, so that any line ends in reasonable time.
+priv const MAX_MARKS: u64 = 8
+
+/// Reads a line whose value has text behind it, `a + b =\t for two`: only what stands before the
+/// mark is worked out. False when the line has no mark with a calculation before it.
+priv fn read_marked(text: str, from: u64, to: u64, line: u64, mut m: Memory, o: Options, mut numbers: Numbers, mut spans: Vec<Span>, mut virtuals: Vec<Virtual>) -> bool {
+    let b: [u8] = text
+    let at = from
+    for _ in 0..MAX_MARKS {
+        let .Some(mark) = next_mark(b, from, at, to) else { return false }
+        let reading = read_line(text, from, mark, line, mut m, o, mut spans)
+        if reading.counts {
+            push_result(reading, line, mark, !is_space(b[mark - 1]), mut virtuals)
+            if reading.outcome is .Answer { value, .. } { numbers.add(value.x) }
+            return true
+        }
+        at = mark + 1
+    }
+    false
 }
 
 priv fn push_end(mut virtuals: Vec<Virtual>, line: u64, at: u64, label: str, value: str) {

@@ -745,6 +745,8 @@ priv struct Reading {
     priv asks: bool
     /// The line names the value: the name's end and the colon.
     priv name: Option<(u64, u64)>
+    /// There is something to work out, even if it can't be.
+    priv counts: bool
 }
 
 /// Reads and works out one line, updating the variables and answers. Names go into `spans`.
@@ -761,16 +763,18 @@ priv fn read_line(text: str, from: u64, to: u64, line: u64, mut m: Memory, o: Op
         if b[i] == '=' { expression = i + 1 }
     }
     expression = skip_space(b, expression, end)
-    let reading = Reading { outcome: .Nothing, asks, name: .None }
+    let reading = Reading { outcome: .Nothing, asks, name: .None, counts: false }
     let tokens = tokenize(b, expression, end, m, o, true, mut spans)
     if expression == end { return reading }
     let is_total = same_word(b, expression, end, "total") && tokens.is_empty() && asks
+    reading.counts = is_total || !tokens.is_empty()
     if is_total {
         spans.push(Span { start: expression, end, role: .Variable })
         reading.outcome = outcome(.Some(Value { x: m.total }), o)
     } else {
         let handled = false
         reading.outcome = convert(text, expression, end, mut m, o, mut handled)
+        if handled { reading.counts = true }
         if reading.outcome is .Nothing && !handled {
             if asks && is_bare_amount(b, expression, end, o) && o.second_currency != o.currency {
                 let (_, x) = read_number(b, skip_space(b, expression + o.currency_symbol.len(), end), end, o.decimal_comma, true)

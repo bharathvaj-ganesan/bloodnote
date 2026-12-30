@@ -3,7 +3,7 @@
 namespace bloodnote.editor
 
 /// One undoable replacement, with the selection from before it.
-struct Step { at: u64, removed: str, inserted: str, anchor: u64, caret: u64, typed: bool }
+struct Step { at: u64, removed: str, inserted: str, anchor: u64, caret: u64, past: bool, typed: bool }
 
 pub struct Doc {
     text: str
@@ -11,6 +11,9 @@ pub struct Doc {
     caret: u64 = 0
     /// The caret stands at the end of the upper row where a line wraps.
     up: bool = false
+    /// The caret stands behind the value shown at its byte, not before it. Means nothing elsewhere,
+    /// so it is set wherever a value that turns up should have the caret behind it.
+    past: bool = false
     /// Column that Up and Down keep while they pass shorter rows.
     goal: Option<f32> = .None
     undo: Vec<Step> = []
@@ -29,10 +32,19 @@ pub fn Doc.hi(d: Doc) -> u64 { std.num.max(d.anchor, d.caret) }
 pub fn Doc.has_selection(d: Doc) -> bool { d.anchor != d.caret }
 pub fn Doc.selected(d: Doc) -> str { d.text[d.lo()..d.hi()].clone() }
 
+pub fn Doc.spot(d: Doc) -> bloodnote.layout.Spot { bloodnote.layout.Spot { at: d.caret, up: d.up, past: d.past } }
+
+pub fn Doc.place_at(mut d: Doc, s: bloodnote.layout.Spot, extend: bool) {
+    d.place(s.at, extend)
+    d.up = s.up
+    d.past = s.past
+}
+
 pub fn Doc.place(mut d: Doc, at: u64, extend: bool) {
     d.caret = std.num.min(at, d.text.len())
     if !extend { d.anchor = d.caret }
     d.up = false
+    d.past = false
     d.goal = .None
     d.typing = false
 }
@@ -55,7 +67,7 @@ pub fn Doc.replace(mut d: Doc, lo: u64, hi: u64, with: str, typed: bool) {
         }
     }
     if !joined {
-        d.undo.push(Step { at: lo, removed: d.text[lo..hi].clone(), inserted: with.clone(), anchor: d.anchor, caret: d.caret, typed })
+        d.undo.push(Step { at: lo, removed: d.text[lo..hi].clone(), inserted: with.clone(), anchor: d.anchor, caret: d.caret, past: d.past, typed })
         if d.undo.len() > HISTORY { d.undo.drop_front(1) }
     }
     d.redo.clear()
@@ -65,8 +77,47 @@ pub fn Doc.replace(mut d: Doc, lo: u64, hi: u64, with: str, typed: bool) {
     d.typing = typed
 }
 
-/// Types `s` over the selection.
-pub fn Doc.insert(mut d: Doc, s: str, typed: bool) { d.replace(d.lo(), d.hi(), s, typed) }
+/// Replaces `lo..hi` as the person sees it: a shown value with its `=` left standing keeps its
+/// place, and what comes to stand behind it is put behind the tab that marks that place, where the
+/// calculation doesn't see it. `l` is the layout of the text as it is.
+pub fn Doc.put(mut d: Doc, l: bloodnote.layout.Layout, lo: u64, hi: u64, with: str, typed: bool) {
+    let past = d.has_selection() || l.value_after(d.spot()).is_none()
+    let (from, mark) = (lo, "")
+    for v in l.values {
+        let sign = bloodnote.text.trim_right(d.text, bloodnote.text.line_start(d.text, v.at), v.at)
+        if v.marked {
+            if lo >= sign && lo <= v.at && hi > v.at { from = v.at + 1 }
+            // Nothing is left behind the value, so its place needs no mark.
+            if with.is_empty() && from == v.at + 1 && hi > from && hi == bloodnote.text.line_end(d.text, from) { from = v.at }
+        } else if (lo >= sign && lo <= v.at && hi > v.at) || (lo == hi && lo == v.at && d.past) {
+            from = v.at
+            let rest = d.text[hi..bloodnote.text.line_end(d.text, hi)]
+            if if with.is_empty() { !bloodnote.text.is_blank(rest) } else { !with.starts_with("\n") } { mark = "\t" }
+        }
+    }
+    if from == hi && with.is_empty() {
+        // Only the value itself was taken away, and that isn't part of the note.
+        d.place(lo, false)
+        return
+    }
+    // The first letter behind a value is a new step to undo.
+    if !mark.is_empty() { d.typing = false }
+    d.replace(from, hi, "$mark$with", typed)
+    d.past = past
+}
+
+/// Takes the caret over the value right behind it, or right before it. False when there is none.
+pub fn Doc.step_value(mut d: Doc, l: bloodnote.layout.Layout, right: bool) -> bool {
+    if d.has_selection() { return false }
+    if right {
+        let .Some(v) = l.value_after(d.spot()) else { return false }
+        d.place_at(v.behind(), false)
+    } else {
+        let .Some(v) = l.value_before(d.spot()) else { return false }
+        d.place(v.at, false)
+    }
+    true
+}
 
 /// Takes over an edit the engine worked out, as one undo step around what really changed.
 pub fn Doc.take(mut d: Doc, e: bloodnote_engine.Edited) {
@@ -98,10 +149,11 @@ pub fn Doc.undo_step(mut d: Doc) -> bool {
     let u = try { d.undo.pop()? } catch { NotFound { .. } => return false }
     d.text = bloodnote.text.splice(d.text, u.at, u.at + u.inserted.len(), u.removed)
     d.rev += 1
-    let (a, c) = (u.anchor, u.caret)
+    let (a, c, past) = (u.anchor, u.caret, u.past)
     d.redo.push(move u)
     d.place(a, false)
     d.place(c, true)
+    d.past = past
     true
 }
 
@@ -112,6 +164,7 @@ pub fn Doc.redo_step(mut d: Doc) -> bool {
     let at = u.at + u.inserted.len()
     d.undo.push(move u)
     d.place(at, false)
+    d.past = true
     true
 }
 
@@ -151,26 +204,39 @@ pub fn Doc.go(mut d: Doc, l: bloodnote.layout.Layout, how: Move, extend: bool, p
     if l.rows.is_empty() { return }
     let bytes = std.bytes.of_str(d.text)
     let n = d.text.len()
+    if !extend && how is .Left | .WordLeft && d.step_value(l, false) { return }
+    if !extend && how is .Right | .WordRight && d.step_value(l, true) { return }
     match how {
         .Left => {
-            if d.has_selection() && !extend { d.place(d.lo(), false) } else { d.place(stop(l, d.caret, false) ?? 0, extend) }
+            if d.has_selection() && !extend { d.place(d.lo(), false) } else {
+                d.place(stop(l, d.caret, false) ?? 0, extend)
+                d.past = true
+            }
         }
         .Right => {
-            if d.has_selection() && !extend { d.place(d.hi(), false) } else { d.place(stop(l, d.caret, true) ?? n, extend) }
+            if d.has_selection() && !extend {
+                d.place(d.hi(), false)
+                d.past = true
+            } else { d.place(stop(l, d.caret, true) ?? n, extend) }
         }
-        .WordLeft => { d.place(settle(l, ui.edit_step(bytes, 0, n, d.caret, false, .Word), false), extend) }
+        .WordLeft => {
+            d.place(settle(l, ui.edit_step(bytes, 0, n, d.caret, false, .Word), false), extend)
+            d.past = true
+        }
         .WordRight => { d.place(settle(l, ui.edit_step(bytes, 0, n, d.caret, true, .Word), true), extend) }
-        .RowStart => { d.place(l.rows[l.row_of(d.caret, d.up)].lo, extend) }
+        .RowStart => { d.place(l.rows[l.caret(d.spot()).0].lo, extend) }
         .RowEnd => {
-            let r = l.rows[l.row_of(d.caret, d.up)]
-            d.place(r.hi, extend)
-            d.up = !r.ends
+            let r = l.rows[l.caret(d.spot()).0]
+            d.place_at(bloodnote.layout.Spot { at: r.hi, up: !r.ends, past: r.ends }, extend)
         }
         .Top => { d.place(settle(l, 0, true), extend) }
-        .Bottom => { d.place(n, extend) }
+        .Bottom => {
+            d.place(n, extend)
+            d.past = true
+        }
         .Up | .Down | .PageUp | .PageDown => {
-            let row = l.row_of(d.caret, d.up)
-            let x = d.goal ?? l.x_of(row, d.caret)
+            let (row, here) = l.caret(d.spot())
+            let x = d.goal ?? here
             let count = if how is .PageUp | .PageDown { std.num.max(page, 1) } else { 1 }
             let back = how is .Up | .PageUp
             let to = row
@@ -179,11 +245,8 @@ pub fn Doc.go(mut d: Doc, l: bloodnote.layout.Layout, how: Move, extend: bool, p
             }
             if to == row {
                 d.place(if back { settle(l, 0, true) } else { n }, extend)
-            } else {
-                let (at, up) = l.byte_at(to, x)
-                d.place(at, extend)
-                d.up = up
-            }
+                d.past = !back
+            } else { d.place_at(l.spot_at(to, x), extend) }
             d.goal = .Some(x)
         }
     }
@@ -201,7 +264,7 @@ pub fn Doc.reach(d: Doc, l: bloodnote.layout.Layout, a: bloodnote.analysis.Analy
         let n = d.text.len()
         let to = match unit {
             .Line => {
-                let r = l.rows[l.row_of(at, d.up)]
+                let r = l.rows[l.caret(d.spot()).0]
                 if right { if r.hi > at { r.hi } else { stop(l, at, true) ?? at } } else if r.lo < at { r.lo } else { stop(l, at, false) ?? at }
             }
             .Word => settle(l, ui.edit_step(bytes, 0, n, at, right, .Word), right)

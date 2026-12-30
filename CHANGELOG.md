@@ -4,6 +4,8 @@ This file lists what changes in each version of Bloodnote. The version numbers m
 
 ## 0.1.1 (not released yet)
 
+- Tab, the arrow keys and a click take the caret past a calculated value, and you can write on behind it without changing the calculation.
+- The pointer is a hand over everything you can click, in Settings and on the note.
 - The app carries the full license texts of the work it contains, and the repository has them all in `licenses/`.
 
 ## 0.1.0 (2026-12-30)

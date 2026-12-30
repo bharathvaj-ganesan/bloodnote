@@ -124,7 +124,8 @@ priv fn State.captured(mut s: State, text: str) {
 priv fn State.put(mut s: State, id: i64, text: str) {
     match s.index_of(id) {
         .Some(i) => {
-            s.notes[i].doc.insert(text, false)
+            s.arrange(i)
+            s.notes[i].write(text, false)
             if i == s.cur {
                 s.entered = true
                 s.follow()

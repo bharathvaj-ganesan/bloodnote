@@ -53,8 +53,7 @@ test "caret and click agree on every stop" {
     let seen: u64 = 0
     while d.caret < s.len() {
         let row = l.row_of(d.caret, d.up)
-        let (at, _) = l.byte_at(row, l.x_of(row, d.caret) + 0.1)
-        assert at == d.caret
+        assert l.spot_at(row, l.x_of(row, d.caret) + 0.1).at == d.caret
         let was = d.caret
         d.go(l, .Right, false, 1)
         assert d.caret > was
@@ -99,7 +98,7 @@ test "row end before a wrap keeps the caret on its row" {
 
 test "typing undoes by words and redo brings it back" {
     let d = bloodnote.editor.Doc.new("")
-    for c in ["h", "i", " ", "y", "o", "u"] { d.insert(c, true) }
+    for c in ["h", "i", " ", "y", "o", "u"] { d.replace(d.caret, d.caret, c, true) }
     assert d.text == "hi you"
     assert d.undo_step()
     assert d.text == "hi"
@@ -108,7 +107,7 @@ test "typing undoes by words and redo brings it back" {
     assert !d.undo_step()
     assert d.redo_step() && d.redo_step()
     assert d.text == "hi you"
-    d.insert("!", true)
+    d.replace(d.caret, d.caret, "!", true)
     assert !d.redo_step()
 }
 
