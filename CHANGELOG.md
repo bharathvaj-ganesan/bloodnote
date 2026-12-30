@@ -2,6 +2,10 @@
 
 This file lists what changes in each version of Bloodnote. The version numbers match those on [GitHub Releases](https://github.com/bharathvaj-ganesan/bloodnote/releases).
 
+## 0.1.2 (not released yet)
+
+- You can install and update Bloodnote with one line in Terminal: `curl -fsSL https://bharathvaj-ganesan.github.io/bloodnote/install.sh | sh`. The [script](https://github.com/bharathvaj-ganesan/bloodnote/blob/main/docs/install.sh) is short, so read it first.
+
 ## 0.1.1 (2026-12-30)
 
 Notes can hold pictures now, and they are easier to read.

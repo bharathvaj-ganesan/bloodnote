@@ -76,11 +76,15 @@ done
 # shellcheck disable=SC2016 # the backticks are Markdown
 {
   cat "$work/changes.md"
-  printf '\n### Download\n\nFor Macs with Apple silicon, macOS 15 or later. Unpack `%s` and move Bloodnote to Applications.\n' "$name"
+  printf '\n### Install\n\nFor Macs with Apple silicon, macOS 15 or later. Paste this into Terminal, now or to update later:\n'
+  printf '\n```sh\ncurl -fsSL https://bharathvaj-ganesan.github.io/bloodnote/install.sh | sh\n```\n'
+  printf '\n[Read the script](https://github.com/%s/blob/main/docs/install.sh) first.' "$repo"
+  printf ' If your work or school manages your Mac, ask there before you install.\n'
+  printf '\n### Or download the zip\n\nUnpack `%s` and move Bloodnote to Applications.\n' "$name"
   if xcrun stapler validate -q "$app" > /dev/null 2>&1; then
     printf '\nThe app is signed and checked by Apple.\n'
   else
-    printf '\nApple has not checked this app, so your Mac blocks it the first time. Open it once, close the message, then go to System Settings, Privacy & Security, and choose Open Anyway.\n'
+    printf '\nApple has not checked this app, so your Mac blocks a copy from the zip the first time. Open it once, close the message, then go to System Settings, Privacy & Security, and choose Open Anyway.\n'
   fi
   printf '\nSHA-256: `%s`\n' "$sha"
 } | sed '/./,$!d' > build/notes.md

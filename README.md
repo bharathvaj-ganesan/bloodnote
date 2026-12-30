@@ -2,15 +2,36 @@
 
 A scratchpad for your Mac. Press Option-A, type, and press it again to go back to what you were doing. Notes can do sums, convert units and currencies, keep checklists and pictures, and run timers. Written in [Blood](https://blood-lang.org).
 
+```sh
+curl -fsSL https://bharathvaj-ganesan.github.io/bloodnote/install.sh | sh
+```
+
+<p align="center">
+  Paste it into your terminal. Free and open source, for Macs with Apple silicon.
+</p>
+
 [![Watch the film](docs/media/film.jpg)](docs/media/film.mp4)
 
 [Watch the film](docs/media/film.mp4) or visit [the website](https://bharathvaj-ganesan.github.io/bloodnote/).
 
 ## Download
 
-Get `bloodnote-mac-arm64.zip` from [Releases](https://github.com/bharathvaj-ganesan/bloodnote/releases). You need a Mac with Apple silicon and macOS 15 or later.
+You need a Mac with Apple silicon and macOS 15 or later. Bloodnote isn't signed with an Apple developer certificate, and Apple hasn't checked it. If your work or school manages your Mac, its rules come first, so ask there before you install it.
 
-Apple hasn't checked this app, so your Mac blocks it the first time:
+### With one line in Terminal
+
+The line at the top downloads the latest release from GitHub and puts Bloodnote into Applications, or into the Applications folder in your home folder if you can't write to the first. It needs no password and changes no settings. [Read the script](docs/install.sh) before you run it, as you should with any script from the internet.
+
+An app that arrives this way isn't marked as downloaded from the internet, so macOS doesn't ask you before it opens the first time. The script compares the download with the checksum published in the same release. That catches a damaged download. It wouldn't catch a release that someone changed after breaking into the GitHub account.
+
+- **Update:** run the same line again. If Bloodnote is open, quit it and open it again afterwards.
+- **Get a certain version:** put it at the end, as in `| sh -s 0.1.1`.
+- **Use another folder:** put it before `sh`, as in `| BLOODNOTE_FOLDER="$HOME/Tools" sh`. With `BLOODNOTE_OPEN=0` there, the app doesn't open at the end.
+- **Remove:** delete the app. Your notes stay in `~/Library/Application Support/Bloodnote` until you delete that folder too.
+
+### With the zip
+
+Get `bloodnote-mac-arm64.zip` from [Releases](https://github.com/bharathvaj-ganesan/bloodnote/releases). Your Mac blocks the app the first time:
 
 1. Unpack the zip and move Bloodnote to Applications.
 2. Open it. Your Mac says it can't verify the app. Close that message without moving the app to the Trash.
@@ -23,7 +44,7 @@ You do this once for each version you download. If you'd rather not, you can [bu
 
 To check a download, put the `.sha256` file from the same release beside it and run `shasum -a 256 -c bloodnote-mac-arm64.zip.sha256`.
 
-To update, replace the app. Your notes stay where they are.
+To update this way, replace the app. Your notes stay where they are.
 
 ![A math note in Bloodnote, drawn by the app itself](docs/media/app.png)
 
@@ -179,6 +200,8 @@ tools/bundle.sh    # makes build/Bloodnote.app
 ```
 
 An app you build yourself opens without the steps above.
+
+`tools/test-install.sh` tests the install script against made-up releases on your Mac, and leaves your own Bloodnote alone.
 
 `tools/release.sh` makes the zip, its checksum and the release notes, and shows what it would publish. The version is in `tools/VERSION`. If you have an Apple Developer ID, the top of `tools/bundle.sh` says how to sign with it.
 

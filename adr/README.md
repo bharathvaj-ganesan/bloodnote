@@ -19,6 +19,7 @@ An architecture decision record (ADR) says what was decided for Bloodnote, why, 
 | [0011](0011-static-website-in-docs.md) | A static website in `docs/` | Accepted; the details are project defaults |
 | [0012](0012-launch-film-with-hyperframes.md) | Make the launch film with HyperFrames | Accepted; the footage rule is a project default |
 | [0013](0013-pictures-rendered-by-the-app.md) | The app renders its own pictures and footage | Accepted (project default, open to change) |
+| [0014](0014-one-line-install.md) | Install with one line in Terminal | Accepted; the details are project defaults |
 | [0020](0020-own-editor-view.md) | The app draws and edits text itself | Accepted |
 | [0021](0021-state-and-effects.md) | One state, changed by messages, with outside work queued | Accepted |
 | [0022](0022-panel-window-and-small-shim.md) | A borderless panel, and a small AppKit shim | Accepted |

@@ -66,6 +66,17 @@ code { font-family: var(--mono); font-size: .92em; }
 .btn-line:hover { background: var(--cream); color: #8c0a1b; border-color: var(--cream); }
 .btns { display: flex; flex-wrap: wrap; gap: 12px; }
 
+/* The install line. It never wraps, so on a narrow screen it scrolls inside its box. */
+.line { display: flex; align-items: center; max-width: 100%; padding: 6px; border-radius: 14px; background: #160b0c; color: #efe3da; }
+.line code { flex: 1; min-width: 0; padding: 10px 20px 10px 10px; overflow-x: auto; white-space: nowrap; font-size: 13.5px; line-height: 24px; border-radius: 8px; scrollbar-width: none; -webkit-mask-image: linear-gradient(to left, transparent, #000 20px); mask-image: linear-gradient(to left, transparent, #000 20px); }
+.line code::-webkit-scrollbar { display: none; }
+.line button { flex: none; min-width: 84px; min-height: 44px; padding: 0 14px; border: 0; border-radius: 9px; background: var(--cream); color: #8c0a1b; font-weight: 600; font-size: 16px; }
+.line button:hover { background: #fff; color: #2a1213; }
+.line :focus-visible { outline-offset: -3px; }
+.line button:focus-visible { outline: 3px solid #ff8a5c; outline-offset: 2px; }
+.manual .line { margin: 20px 0 24px; background: var(--panel); }
+.or { margin: 24px 0 10px; font-weight: 500; }
+
 /* Header */
 .top { position: relative; z-index: 5; background: var(--red); color: #fff4ee; }
 .top .wrap { display: flex; align-items: center; height: 76px; gap: 32px; }
@@ -83,10 +94,11 @@ header nav { margin-left: auto; }
 .hero h1 { font-weight: 700; }
 .name { display: block; width: calc(100% * 926 / 902); height: auto; margin-left: -1.8%; }
 .hero .body { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); align-content: space-between; gap: 44px; padding-top: 2vh; padding-bottom: 56px; }
-.hero .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 560px); gap: 72px; align-items: end; }
+.hero .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 504px); gap: 52px; align-items: end; }
 .say { font: 600 clamp(28px, 3vw, 44px)/1.08 var(--display); letter-spacing: -.012em; text-wrap: balance; }
 .hero .sub { margin: 18px 0 30px; font-size: 19px; max-width: 29em; }
 .facts { margin-top: 20px; font-size: 16px; line-height: 1.5; }
+.facts a { color: inherit; }
 .hero .note { min-height: 392px; --fs: 18px; --lh: 29px; }
 
 /* The note card */
@@ -289,8 +301,11 @@ legend { padding: 0; margin-bottom: 10px; font-weight: 600; }
 
 /* Download */
 .get { background: var(--red); color: #fff4ee; }
-.get .wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; padding-top: 112px; padding-bottom: 112px; }
+.get .wrap { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 56px; padding-top: 112px; padding-bottom: 112px; }
 .get a:not(.btn) { color: #fff4ee; }
+.term > .facts { max-width: 44em; }
+.get h3 + p { margin: 12px 0 24px; max-width: 32em; }
+.get .steps { margin-top: 32px; }
 .get h2 + p { margin: 20px 0 32px; font-size: 20px; max-width: 26em; }
 .get .btns + p { margin-top: 20px; }
 .steps { padding: 0; list-style: none; counter-reset: s; }
