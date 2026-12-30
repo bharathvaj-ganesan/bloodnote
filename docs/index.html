@@ -50,7 +50,9 @@
 <p class="say">The Mac scratchpad that does the math.</p>
 <p class="sub">Press Option+A and type. Sums, conversions, checklists and timers work inside the note, then Option+A puts it away.</p>
 <div class="btns"><a class="btn btn-main" href="https://github.com/bharathvaj-ganesan/bloodnote/releases/latest/download/bloodnote-mac-arm64.zip">Download for Mac</a><a class="btn btn-line" href="https://github.com/bharathvaj-ganesan/bloodnote">View on GitHub</a></div>
-<p class="facts">Free and open source, MIT.<br>Apple silicon, macOS 15 or later.</p>
+<p class="or">Or paste this line into Terminal:</p>
+<div class="line"><code tabindex="0" role="group" aria-label="Install command">curl -fsSL https://bharathvaj-ganesan.github.io/bloodnote/install.sh | sh</code><button type="button" hidden>Copy</button></div>
+<p class="facts">Apple hasn’t checked this app. <a href="https://github.com/bharathvaj-ganesan/bloodnote/blob/main/docs/install.sh">Read the script</a> before you run it.<br>Free and open source, MIT. Apple silicon, macOS 15 or later.</p>
 </div>
 <div id="hero-note"><div class="note"><div class="ed" aria-label="Math note. Change a number and the results follow.">math: Friday dinner
 
@@ -293,16 +295,20 @@ https://en.wikipedia.org/wiki/Blood_orange</div><div class="toast" aria-hidden="
 
 <section class="get" id="download">
 <div class="wrap">
-<div><h2>Download and first open</h2>
-<p>Apple hasn’t checked this app, so macOS stops it the first time. You allow it once, in System Settings.</p>
+<div class="term"><h2>Install Bloodnote</h2>
+<p>Paste this line into Terminal. It downloads the latest release and puts Bloodnote into Applications, without a password. Paste it again to update.</p>
+<div class="line"><code tabindex="0" role="group" aria-label="Install command">curl -fsSL https://bharathvaj-ganesan.github.io/bloodnote/install.sh | sh</code><button type="button" hidden>Copy</button></div>
+<p class="facts">Bloodnote has no Apple developer certificate, and Apple hasn’t checked it. Installed this way it isn’t marked as downloaded from the internet, so macOS doesn’t ask before the first open. The script finds a damaged download, but not one that was tampered with at its source. <a href="https://github.com/bharathvaj-ganesan/bloodnote/blob/main/docs/install.sh">Read the script</a> before you run it. On a Mac managed by your work or school, ask there first.</p></div>
+<div><h3>Or download the zip</h3>
+<p>macOS stops an app from the zip the first time. You allow it in System Settings, once for each version.</p>
 <div class="btns"><a class="btn btn-main" href="https://github.com/bharathvaj-ganesan/bloodnote/releases/latest/download/bloodnote-mac-arm64.zip">Download for Mac</a><a class="btn btn-line" href="https://github.com/bharathvaj-ganesan/bloodnote">View on GitHub</a></div>
-<p class="facts">Free and open source, MIT.<br>Apple silicon, macOS 15 or later.</p></div>
 <ol class="steps">
 <li>Unzip the download and move <b>Bloodnote</b> to your Applications folder.</li>
 <li>Open it. macOS says it can’t check the app. Click <b>Done</b>.</li>
 <li>Go to <b>System Settings, Privacy &amp; Security</b>, scroll down to Security and click <b>Open Anyway</b>.</li>
 <li>Confirm with your password or Touch ID. After that it opens like any other app.</li>
 </ol>
+<p class="facts">Free and open source, MIT.<br>Apple silicon, macOS 15 or later.</p></div>
 </div>
 </section>
 

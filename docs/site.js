@@ -32,6 +32,24 @@
     };
   }
 
+  /* The install line */
+  for (const line of $$(".line")) {
+    const code = $("code", line), copy = $("button", line);
+    let t;
+    copy.hidden = false;
+    copy.addEventListener("click", async () => {
+      let done = true;
+      try { await navigator.clipboard.writeText(code.textContent); }
+      // Without the clipboard, select the line so that Command-C copies it.
+      catch { done = false; getSelection().selectAllChildren(code); }
+      copy.textContent = done ? "Copied" : "Press ⌘C";
+      say.textContent = "";
+      setTimeout(() => { say.textContent = done ? "Copied" : "The line is selected. Press Command-C to copy it."; }, 50);
+      clearTimeout(t);
+      t = setTimeout(() => { copy.textContent = "Copy"; }, 2500);
+    });
+  }
+
   /* ---------- the player ---------- */
 
   const STOP = Symbol("stop");
