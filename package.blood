@@ -1,6 +1,6 @@
 Package {
     name: "bloodnote"
-    version: "0.1.0"
+    version: "0.1.1"
     entry: "bloodnote.app.main"
     ffi: .Some { value: Ffi {
         symbols: ["bn_*"]

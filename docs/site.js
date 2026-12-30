@@ -169,6 +169,36 @@
     }, () => { cap.classList.remove("on"); doc.classList.remove("sel"); n.reset(); });
   }
 
+  // Pictures: pasted, opened large, and the words in it put below.
+  {
+    const n = noteIn("pictures"), stage = $("#pictures .stage"), pic = $("#pictures .pic"), ask = $("#pictures .ask"), cap = $("#pictures .keycap");
+    if (n) {
+      const show = (what, on) => stage.classList.toggle(`no${what}`, !on);
+      const text = (on) => { show("text", on); ask.setAttribute("aria-pressed", on); };
+      ask.addEventListener("click", () => {
+        const on = ask.getAttribute("aria-pressed") !== "true";
+        text(on);
+        if (say) say.textContent = on ? $("#pictures .got").innerText : "Text removed";
+      });
+      add("pictures", async (r) => {
+        n.set(n.first); show("pic", false); show("big", false); text(false);
+        await r.wait(900);
+        await r.key(cap, "⌘V");
+        show("pic", true);
+        await r.wait(1200);
+        pic.classList.add("on");
+        await r.wait(500);
+        await r.key(cap, "Space");
+        show("big", true);
+        await r.wait(1900);
+        ask.classList.add("hit"); await r.wait(180); ask.classList.remove("hit");
+        text(true);
+        await r.wait(2400);
+        pic.classList.remove("on");
+      }, () => { n.reset(); cap.classList.remove("on"); pic.classList.remove("on"); ask.classList.remove("hit"); show("pic", true); show("big", true); text(false); });
+    }
+  }
+
   // Checklist
   {
     const n = noteIn("lists");

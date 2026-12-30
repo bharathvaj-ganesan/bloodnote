@@ -65,7 +65,7 @@ bill / people =</div><div class="toast" aria-hidden="true"></div></div></div>
 </div>
 
 <div id="features">
-<nav class="strip" aria-label="Features"><div class="wrap"><ul><li><a href="#swipe">Swipe</a></li><li><a href="#lists">Lists</a></li><li><a href="#links">Links</a></li><li><a href="#paste">Paste</a></li><li><a href="#math">Math</a></li><li><a href="#variables">Variables</a></li><li><a href="#totals">Totals</a></li><li><a href="#units">Units</a></li><li><a href="#hotkey">Hotkey</a></li><li><a href="#timer">Timer</a></li><li><a href="#search">Search</a></li></ul>
+<nav class="strip" aria-label="Features"><div class="wrap"><ul><li><a href="#swipe">Swipe</a></li><li><a href="#lists">Lists</a></li><li><a href="#links">Links</a></li><li><a href="#paste">Paste</a></li><li><a href="#pictures">Pictures</a></li><li><a href="#math">Math</a></li><li><a href="#variables">Variables</a></li><li><a href="#totals">Totals</a></li><li><a href="#units">Units</a></li><li><a href="#hotkey">Hotkey</a></li><li><a href="#timer">Timer</a></li><li><a href="#search">Search</a></li></ul>
 <button class="pause" type="button" aria-label="Pause the demonstrations" aria-pressed="false"><svg viewBox="0 0 18 18" aria-hidden="true"><path class="stop" d="M3 2h4v14H3zM11 2h4v14h-4z"/><path class="go" d="M4 1.5v15l12-7.5z"/></svg></button></div></nav>
 
 <section class="group">
@@ -114,6 +114,11 @@ Stove, two gas cans
 Rain jackets</div><div class="toast" aria-hidden="true"></div></div></div><div class="keycap" aria-hidden="true">⌘V</div></div>
 <h3>Paste plain text</h3>
 <p>Fonts, bullets, numbering and indents come off on the way in. Command+Shift+V pastes the text as it was.</p>
+</article>
+<article class="f x" id="pictures">
+<div class="stage col notext"><button class="ask" type="button" aria-pressed="false">Get Text from Picture</button><div class="pair"><div class="note"><div class="ed" aria-label="Note with a picture">Paint for the hall:</div><img class="pic" src="media/paint.svg" alt="A tin of blue paint on a shelf" width="480" height="320" loading="lazy"><div class="got">HALL BLUE<br>No. 214, 2.5 litres</div><div class="toast" aria-hidden="true"></div></div><div class="big" aria-hidden="true"><img src="media/paint.svg" alt="" width="480" height="320" loading="lazy"></div></div><div class="keycap" aria-hidden="true">⌘V</div></div>
+<h3>Keep pictures</h3>
+<p>Paste or drop a picture and it stays in the note. Select it and press Space to see it large. Right-click it for <b>Get Text from Picture</b>, which puts the words below it.</p>
 </article>
 </div>
 </div>
@@ -202,7 +207,7 @@ Back before the school run</div><div class="tl" aria-hidden="true"><b></b><i></i
 <section class="looks" id="themes" data-theme="bloodnote-dark">
 <div class="wrap">
 <div class="head"><h2>14 themes, five papers</h2>
-<p class="lead">Set one theme for light mode and one for dark mode, then choose the paper under your text. A theme is a small JSON file, so you can write your own.</p></div>
+<p class="lead">Set one theme for light mode and one for dark mode, then choose the paper and one of four fonts. A theme is a small JSON file, so you can write your own.</p></div>
 <div class="wear">
 <div class="shelf">
 <fieldset><legend>Dark</legend><div>
@@ -253,9 +258,9 @@ https://en.wikipedia.org/wiki/Blood_orange</div><div class="toast" aria-hidden="
 <div>
 <ul>
 <li><b>Dock or menu bar.</b> Keep Bloodnote in both, one or neither, or let the note drop down from its menu bar icon.</li>
-<li><b>Text from images.</b> Drop or paste a picture and get the words in it. Your Mac does the reading.</li>
+<li><b>Private pictures.</b> Bloodnote removes the place and the camera from a picture you add. Your Mac reads the text in it, and it isn’t sent anywhere.</li>
 <li><b>AutoPaste.</b> Type <code>paste</code> and Return, and what you copy next lands in the note until you press Esc.</li>
-<li><b>Export.</b> Save a note as plain text, Markdown or PDF, or send it to Apple Notes, Obsidian or Bear. Sending hasn’t been tried with those apps yet.</li>
+<li><b>Export.</b> Save a note as plain text, Markdown or PDF, or send it to Apple Notes, Obsidian or Bear. Markdown and PDF include its pictures. Sending hasn’t been tried with those apps yet.</li>
 <li><b>Links.</b> Other apps can make and find notes with <code>bloodnote://</code> links. It asks before one replaces or shares a note.</li>
 <li><b>Open at login.</b> One switch in Settings, so Option+A is always there.</li>
 </ul>
@@ -267,14 +272,14 @@ https://en.wikipedia.org/wiki/Blood_orange</div><div class="toast" aria-hidden="
 <div class="wrap">
 <h2>Coming later</h2>
 <div>
-<p>These are not in 0.1.0:</p>
+<p>Bloodnote doesn’t have these yet:</p>
 <ul>
 <li>Slotted notes and split screen</li>
 <li>Automatic backups</li>
 <li>Extensions</li>
 <li>Sync between Macs</li>
 </ul>
-<p>What is in it, with every keyword and shortcut, is in the <a href="manual.html">user manual</a>.</p>
+<p>What it does have, with every keyword and shortcut, is in the <a href="manual.html">user manual</a>.</p>
 </div>
 </div>
 </section>
@@ -306,7 +311,7 @@ https://en.wikipedia.org/wiki/Blood_orange</div><div class="toast" aria-hidden="
 <h2>Questions</h2>
 <div>
 <details open><summary>What does it cost?</summary><p>Nothing. Bloodnote is open source under the MIT license, so you can also read, change and build it yourself.</p></details>
-<details><summary>Where are my notes?</summary><p>On your Mac, in a SQLite database in <code>~/Library/Application Support/Bloodnote</code>. There is no account and no sync. A deleted note goes to The Void first, and you can recover it from the File menu.</p></details>
+<details><summary>Where are my notes?</summary><p>On your Mac, pictures included, in a SQLite database in <code>~/Library/Application Support/Bloodnote</code>. There is no account and no sync. A deleted note goes to The Void first, and you can recover it from the File menu.</p></details>
 <details><summary>Does it use the network?</summary><p>Only to fetch exchange rates. Your notes stay on your Mac unless you send one to another app yourself.</p></details>
 <details><summary>Is there a version for Windows or Linux?</summary><p>No. It needs a Mac with Apple silicon and macOS 15 or later, so Intel Macs are out as well.</p></details>
 <details><summary>Is this Antinote?</summary><p>No. <a href="https://antinote.io/">Antinote</a> is a paid Mac app by another developer, and Bloodnote is modeled on how it works. Bloodnote is independent, not affiliated with it, and uses none of its code or artwork. If you like the idea, look at the original too.</p></details>
