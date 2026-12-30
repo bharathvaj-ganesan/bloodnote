@@ -1,6 +1,7 @@
 # Film shot: three swipes back through the notes.
 theme Bloodnote Dark
 window 326 176
+text S
 notes
 Party at midnight.
 Invite everyone.

@@ -4,7 +4,7 @@ Bloodnote is under the [MIT License](LICENSE). It also uses the work below, unde
 
 ## In the app
 
-All of this comes in through Blood 0.0.25: its standard library, its `ui`, `ui.app`, `ui.desktop`, `ui.tokens`, `motion`, `bsqlite`, `regex` and `syntax` packages, and the small packages those use. Apple's frameworks are part of macOS and aren't included.
+Except for the font, all of this comes in through Blood 0.0.25: its standard library, its `ui`, `ui.app`, `ui.desktop`, `ui.tokens`, `motion`, `bsqlite`, `regex` and `syntax` packages, and the small packages those use. Apple's frameworks, and the other fonts in Settings, are part of macOS and aren't included.
 
 If Bloodnote starts to use another package, it belongs here too. `package.lock` lists them, and [Blood's own notices](licenses/Blood-THIRD-PARTY-NOTICES.md) say what each contains.
 
@@ -16,6 +16,7 @@ If Bloodnote starts to use another package, it belongs here too. `package.lock` 
 | [Dragonbox](https://github.com/jk-jeon/dragonbox) | Writing numbers as text | Copyright 2020-2025 Junekey Jeon | [Apache 2.0 with LLVM exceptions](licenses/Dragonbox-LICENSE-Apache2-LLVM.txt) |
 | [FDLIBM](https://www.netlib.org/fdlibm/) | Logarithms and other maths | Copyright (C) 1993, 2004 by Sun Microsystems, Inc. All rights reserved. | [FDLIBM notice](licenses/FDLIBM-LICENSE.txt) |
 | [musl](https://musl.libc.org/) | Logarithms and other maths | Copyright © 2005-2020 Rich Felker, et al. | [MIT](licenses/musl-COPYRIGHT.txt) |
+| [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) 2.304 | The text of notes, in four faces cut down to European letters and common symbols by `assets/fonts/make_fonts.sh`. A trademark of JetBrains s.r.o. | Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) | [SIL Open Font License 1.1](licenses/JetBrains-Mono-OFL.txt) |
 
 Not every build contains all of them, because the compiler leaves out what isn't used.
 

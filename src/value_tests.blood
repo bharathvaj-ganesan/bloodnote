@@ -191,7 +191,7 @@ test "every kind of value can be passed" {
 
 test "a value that wraps to the next row has the caret on its own row behind it" {
     let s = at("math\nmilk, eggs and bread 5+5 =|\nx")
-    s.w = 300.0
+    s.w = 333.0
     s.arrange(0)
     let v = s.notes[0].l.values[0]
     assert v.end_row > 1

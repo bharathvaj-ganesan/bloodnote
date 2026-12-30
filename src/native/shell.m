@@ -251,6 +251,61 @@ uint64_t bn_resources(uint8_t *out, uint64_t cap) {
     }
 }
 
+// The PostScript name of the system's monospaced or proportional font; `face`: 1 bold, 2 italic.
+uint64_t bn_system_font(uint64_t mono, uint64_t face, uint8_t *out, uint64_t cap) {
+    @autoreleasepool {
+        NSFontWeight weight = face & 1 ? NSFontWeightBold : NSFontWeightRegular;
+        NSFont *f = mono ? [NSFont monospacedSystemFontOfSize:15 weight:weight] : [NSFont systemFontOfSize:15 weight:weight];
+        // Asked for by its traits, the proportional italic answers with a name that can't be used.
+        if (!mono && face & 2) {
+            f = [NSFont fontWithName:face & 1 ? @".AppleSystemUIFontBoldItalic" : @".AppleSystemUIFontItalic" size:15] ?: f;
+        } else if (face & 2) {
+            NSFontDescriptorSymbolicTraits traits = f.fontDescriptor.symbolicTraits | NSFontDescriptorTraitItalic;
+            f = [NSFont fontWithDescriptor:[f.fontDescriptor fontDescriptorWithSymbolicTraits:traits] size:15] ?: f;
+        }
+        NSData *d = [f.fontName dataUsingEncoding:NSUTF8StringEncoding];
+        if (!d || d.length > cap) return 0;
+        memcpy(out, d.bytes, d.length);
+        return d.length;
+    }
+}
+
+// Ascent, descent, x-height and width of a 0 at `size` points, whether all characters are as wide,
+// and how far a d reaches up and a g down. `spec` is a file when it has a slash, else a PostScript name. Returns 0 when there is no
+// such font: macOS would quietly use another one.
+uint64_t bn_font_shape(const uint8_t *spec, uint64_t n, double size, double *out, uint64_t cap) {
+    if (cap < 7) return 0;
+    @autoreleasepool {
+        NSString *name = [[NSString alloc] initWithBytes:spec length:n encoding:NSUTF8StringEncoding];
+        if (!name) return 0;
+        CTFontRef font = NULL;
+        if ([name containsString:@"/"]) {
+            NSArray *all = CFBridgingRelease(CTFontManagerCreateFontDescriptorsFromURL((__bridge CFURLRef)[NSURL fileURLWithPath:name]));
+            if (all.count) font = CTFontCreateWithFontDescriptor((__bridge CTFontDescriptorRef)all[0], size, NULL);
+        } else {
+            NSFont *f = [NSFont fontWithName:name size:size];
+            if (f) font = (CTFontRef)CFBridgingRetain(f);
+        }
+        if (!font) return 0;
+        UniChar chars[4] = { '0', 'i', 'd', 'g' };
+        CGGlyph g[4] = { 0 };
+        CTFontGetGlyphsForCharacters(font, chars, g, 4);
+        CGSize w[4];
+        CGRect box[4];
+        CTFontGetAdvancesForGlyphs(font, kCTFontOrientationHorizontal, g, w, 4);
+        CTFontGetBoundingRectsForGlyphs(font, kCTFontOrientationHorizontal, g, box, 4);
+        out[0] = CTFontGetAscent(font);
+        out[1] = CTFontGetDescent(font);
+        out[2] = CTFontGetXHeight(font);
+        out[3] = w[0].width;
+        out[4] = fabs(w[0].width - w[1].width) < 0.01 ? 1 : 0;
+        out[5] = CGRectGetMaxY(box[2]);
+        out[6] = -CGRectGetMinY(box[3]);
+        CFRelease(font);
+        return 1;
+    }
+}
+
 static NSData *g_fetched = nil;
 
 // Downloads `url` in the background: no cookies, no cache, nothing sent but the request itself.

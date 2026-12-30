@@ -192,6 +192,8 @@ priv fn layout(text: str, o: Options) -> Layout {
         }
         if start == 0 && head.key_end > 0 {
             line.kind = .Keyword
+        } else if is_picture(b, start, end) {
+            line.kind = .Picture
         } else if head.mode is .Code {
             line.kind = .Code
         } else if has_at(b, from, end, "```") {

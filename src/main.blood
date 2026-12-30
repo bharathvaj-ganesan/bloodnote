@@ -7,9 +7,10 @@
 ///   --render-demo FILE --out DIR [--fps 60] [--scale 2] [--window 326x373]
 ///                     plays FILE without a window and draws a film of it into DIR
 ///   --themes DIR      reads themes from there too
+///   --fonts DIR       has the fonts that come with the app, when it runs outside its bundle
 ///   --headless        draws without opening a window
 ///   --no-focus        opens the window without taking the keyboard from the app in front
-///   --clipboard NAME  reads images and AutoPaste from a clipboard of that name, not the person's
+///   --clipboard NAME  copies to and pastes from a clipboard of that name, not the person's
 namespace bloodnote.app
 
 pub struct Flags {
@@ -17,6 +18,7 @@ pub struct Flags {
     demo: Option<str> = .None
     script: Option<str> = .None
     themes: Option<str> = .None
+    fonts: Option<str> = .None
     out: Option<str> = .None
     render: bool = false
     headless: bool = false
@@ -45,7 +47,7 @@ pub fn read_flags(args: [str]) -> Result<Flags, str> {
         }
         // Old launchers add this.
         if a.starts_with("-psn_") { continue }
-        let known: Vec<str> = ["--data-dir", "--demo", "--script", "--themes", "--out", "--render-demo", "--fps", "--scale", "--window", "--clipboard"]
+        let known: Vec<str> = ["--data-dir", "--demo", "--script", "--themes", "--fonts", "--out", "--render-demo", "--fps", "--scale", "--window", "--clipboard"]
         if !known.contains(a) { return .Err("unknown option $a") }
         if i >= args.len() { return .Err("$a needs a value") }
         let v = args[i].clone()
@@ -55,6 +57,7 @@ pub fn read_flags(args: [str]) -> Result<Flags, str> {
             "--demo" => f.demo = .Some(v)
             "--script" => f.script = .Some(v)
             "--themes" => f.themes = .Some(v)
+            "--fonts" => f.fonts = .Some(v)
             "--out" => f.out = .Some(v)
             "--clipboard" => f.board = v
             "--render-demo" => {
@@ -203,6 +206,8 @@ priv fn run(flags: Flags, fd: i32) -> u8 needs { std.sys.Host, ui.WindowHost, Ou
         return 1
     } }
     s.themes = bloodnote.theme.all(theme_dirs(dir, flags.themes))
+    try { store.tidy_pictures()? } catch { e => std.sys.Stdio.eprintln("bloodnote: pictures not tidied: ${e.why}") }
+    learn_pictures(mut s, mut store)
     if setting(mut store, "prefs") is .Some(p) { s.prefs = bloodnote.prefs.decode(p) }
     if setting(mut store, "rates") is .Some(reply) { let _ = s.use_rates(reply, std.num.parse_i64(setting(mut store, "rates_at") ?? "") ?? 0) }
     if setting(mut store, "mac") is .Some(p) { s.mac.decode(p) }
@@ -238,12 +243,17 @@ priv fn setting(mut store: bloodnote.store.Store, name: str) -> Option<str> need
     } }
 }
 
+/// The bundle's Resources folder.
+priv fn resources() -> Option<str> needs { bloodnote.native.Mac } {
+    let path: [u8; 1024] = [0; 1024]
+    let n = bloodnote.native.Mac.resources(mut path)
+    if n == 0 { .None } else { try { .Some(std.text.from_utf8_slice(path[0..n])?) } catch { std.Malformed { .. } => .None } }
+}
+
 /// Themes that came with the app, and the person's own.
 priv fn theme_dirs(dir: str, extra: Option<str>) -> Vec<str> needs { bloodnote.native.Mac } {
     let out: Vec<str> = []
-    let path: [u8; 1024] = [0; 1024]
-    let n = bloodnote.native.Mac.resources(mut path)
-    if n > 0 { out.push(std.path.join(std.text.from_utf8_slice(path[0..n]) ?? "", "themes")) }
+    if resources() is .Some(d) { out.push(std.path.join(d, "themes")) }
     if extra is .Some(d) { out.push(d.clone()) }
     out.push(std.path.join(dir, "themes"))
     out
@@ -257,8 +267,11 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
     let jobs = Jobs { board: flags.board.clone(), quiet: flags.quiet }
     let r = if live { ui.app.Runner.open<Win, Msg>() } else { ui.app.Runner.open_headless<Win, Msg>() }
     r.set_quit_policy(.Explicit)
-    for (face, name) in [(FACE, "Menlo-Regular"), (FACE_BOLD, "Menlo-Bold"), (FACE_ITALIC, "Menlo-Italic"), (FACE_BOTH, "Menlo-BoldItalic")] { r.font(face, name) }
     s.zoom = flags.scale / 2.0
+    let fonts = flags.fonts ?? std.path.join(resources() ?? ".", "fonts")
+    for i in 0..bloodnote.typeface.NAMES.len() { r.font(SAMPLE + i.to_u8(), bloodnote.typeface.specs(i, fonts)[0]) }
+    let worn: Option<(u64, f32)> = .None
+    dress(mut r, mut s, mut worn, fonts)
     s.pinned = s.prefs.pinned && s.prefs.restore_pin
     if s.prefs.frame is .Some(f) && live {
         s.w = f[2].to_f32()
@@ -291,7 +304,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
                 break
             }
             settle_in(mut s, host, live, quiet)
-            if live { settle_bridge() }
+            if live { settle_bridge(s) }
             r.invalidate(.Note)
         }
         if r.quit_requested() { ending = true }
@@ -314,7 +327,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
                 _ => {}
             }
         }
-        if live { bridge_events(mut r, mut s, mut jobs) }
+        if live { bridge_events(mut r, mut s, mut store, mut jobs, host) }
         if r.window(.Note) is .Some(w) {
             let (ww, wh) = (w.w / s.zoom, w.h / s.zoom)
             // A zoomed window is a whole number of points, which the note's size needn't be.
@@ -322,19 +335,21 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
             let key = w.focused || !live || (quiet && playing)
             if key != s.focused { tell(mut r, mut s, .Focused(key)) }
         }
-        if playing && !script.play(mut r, mut s, host, live, s.now) {
+        if playing && !script.play(mut r, mut s, mut store, host, live, s.now) {
             ending = true
             if !script.failed.is_empty() {
                 std.sys.Stdio.eprintln("bloodnote: ${script.failed}")
                 code = 1
             } else if flags.render { std.sys.Stdio.eprintln("bloodnote: ${script.frame} pictures in ${script.out}") }
         }
+        dress(mut r, mut s, mut worn, fonts)
         measure(mut s, host)
         while !s.fx.is_empty() {
             let todo = std.mem.take(mut s.fx)
             for f in move todo { do_one(move f, mut r, mut s, mut store, mut jobs, host, dir, flags, live, playing, mut ending, mut rates_again) }
         }
         save(mut s, mut store)
+        load_pictures(mut r, mut s, mut store, mut jobs, host, live)
         outside(mut look, s, host, r.window_handle(.Settings), live)
         let next = ime_at(s)
         if next != ime {
@@ -366,8 +381,6 @@ fn tell(mut r: ui.app.Runner<Win, Msg>, mut s: State, move msg: Msg) needs { ui.
 
 /// First turn with a window: makes it a note card, puts it where it was and builds the menus.
 priv fn settle_in(mut s: State, host: u64, live: bool, quiet: bool) needs { ui.WindowHost, bloodnote.native.Mac } {
-    let one = ui.WindowHost.measure_text(host, "0000000000", 100.0, FACE.to_u64(), "Menlo-Regular")
-    if one > 100.0 { s.advance = one / 1000.0 }
     if !live { return }
     let _ = bloodnote.native.Mac.attach(host)
     if s.prefs.frame is .Some(f) { bloodnote.native.Mac.set_frame(host, f[0], f[1], f[2], f[3], 1) }
@@ -397,17 +410,52 @@ priv fn menus() needs { bloodnote.native.Mac } {
     }
 }
 
+/// Puts the note into the font and size chosen in Settings, once they are other than `worn`.
+priv fn dress(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut worn: Option<(u64, f32)>, dir: str) needs { ui.WindowHost, bloodnote.native.Mac } {
+    let want = (s.prefs.font, s.prefs.points())
+    if worn == .Some(want) { return }
+    worn = .Some(want)
+    let size = want.1 * s.zoom
+    let specs = bloodnote.typeface.specs(want.0, dir)
+    let shape = bloodnote.typeface.shape(specs[0], size)
+    if shape is .None {
+        // The app's own font file is gone. ui would take a font of other proportions.
+        specs = bloodnote.typeface.specs(3, dir)
+        shape = bloodnote.typeface.shape(specs[0], size)
+    }
+    for i in 0..specs.len() { r.font(FACE + i.to_u8(), specs[i]) }
+    s.shape = shape ?? bloodnote.layout.Shape {}
+    s.widths = bloodnote.layout.Widths {}
+    s.rules += 1
+    s.arrange_all()
+    r.invalidate_all()
+}
+
 /// Learns the widths of characters no layout has met before.
 priv fn measure(mut s: State, host: u64) needs { ui.WindowHost } {
-    let new = false
+    let was = s.widths.count
+    if !s.shape.even && s.widths.ascii.is_empty() {
+        // All at once, or each letter would move a little after it was typed for the first time.
+        for key in 0..4u64 { for b in 32..127u8 {
+            let one: [u8; 1] = [b]
+            learn(mut s, host, key, std.text.from_utf8_slice(one) ?? " ")
+        } }
+    }
     for i in std.num.max(s.cur, 1) - 1..std.num.min(s.cur + 2, s.notes.len()) {
-        for ch in move bloodnote.layout.unknown(s.notes[i].doc.text, s.widths) {
-            let w = ui.WindowHost.measure_text(host, ch, 100.0, FACE.to_u64(), "Menlo-Regular") / 100.0
-            s.widths.known.insert(ch, w)
-            new = true
+        // Characters first: a pair's kerning is what the two together lack.
+        for pairs in [false, true] {
+            for (key, ch) in s.notes[i].l.wants.clone() {
+                if bloodnote.layout.is_pair(ch) == pairs && s.widths.get(key, ch) is .None { learn(mut s, host, key, ch) }
+            }
         }
     }
-    if new { s.arrange_all() }
+    if s.widths.count != was { s.arrange_all() }
+}
+
+priv fn learn(mut s: State, host: u64, key: u64, ch: str) needs { ui.WindowHost } {
+    let (scale, face) = bloodnote.layout.look_of(key)
+    let w = ui.WindowHost.measure_text(host, ch, s.prefs.points() * scale * s.zoom, (FACE + face).to_u64(), "")
+    s.widths.learn(key, ch, w / s.zoom)
 }
 
 /// Writes every note whose text changed since the last turn.
@@ -479,14 +527,6 @@ priv fn fetched() -> str needs { bloodnote.native.Mac } {
     std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""
 }
 
-fn read_clipboard(host: u64) -> Option<str> needs { ui.WindowHost } {
-    let buf = Vec.filled<u8>(1 << 20, 0)
-    let n = ui.WindowHost.clipboard_read(host, mut buf.items.slice_mut(0, 1 << 20))
-    if n == 0 { return .None }
-    let used = std.num.min(n, 1 << 20)
-    try { .Some(std.text.from_utf8_slice(buf.view_of()[0..used])?) } catch { std.Malformed { .. } => .None }
-}
-
 priv fn confirm(title: str, body: str, yes: str, quiet: bool) -> u64 needs { bloodnote.native.Mac } {
     bloodnote.native.Mac.confirm(title, body, yes, if quiet { 1 } else { 0 })
 }
@@ -495,12 +535,9 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
     needs { std.sys.Host, ui.WindowHost, Outside } {
     match move f {
         .Open(url) => { if live { let _ = bloodnote.native.Mac.open_url(url) } }
-        .Copy(text) => { if live {
-            let _ = ui.WindowHost.clipboard_write(host, text)
-            // AutoPaste doesn't collect what the note itself copies.
-            let _ = try bloodnote_mac.Host.skip_clipboard()
-        } }
-        .Paste { plain } => { if live && !paste_image(mut s, mut jobs, host) && read_clipboard(host) is .Some(t) { tell(mut r, mut s, .Pasted { text: t, plain }) } }
+        .Copy(text) => { if live { copy(mut s, mut store, mut jobs, text, .None) } }
+        .CopyPictures { text, picture } => { if live { copy(mut s, mut store, mut jobs, text, picture) } }
+        .Paste { plain } => { if live { paste(mut r, mut s, mut jobs, plain) } }
         .Mac(x) => { if live { do_mac(move x, mut r, mut s, mut store, mut jobs, host) } }
         .Show => { if live {
             drop_down(s, host)
@@ -539,7 +576,7 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
                         std.sys.Stdio.eprintln("bloodnote: The Void: ${e.why}")
                         []
                     } }
-                    for n in gone { let _ = try store.destroy(n.id) }
+                    for n in gone { let _ = try store.destroy(n.id, s.spare_pictures()) }
                 }
                 tell(mut r, mut s, .Confirmed { what, quiet: answer & 2 == 2 })
             }
@@ -550,9 +587,13 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
                 match move x {
                     .Add { id, body } => { store.add(id, body, s.wall)? }
                     .SaveCaret { id, caret } => { store.save_caret(id, caret)? }
+                    .Own { id, picture } => {
+                        store.own_picture(id, picture)?
+                        s.arriving.retain({ p => p != picture })
+                    }
                     .Banish { id } => { store.banish(id, s.wall)? }
                     .Restore { id } => { store.banish(id, 0)? }
-                    .Destroy { id } => { store.destroy(id)? }
+                    .Destroy { id } => { store.destroy(id, s.spare_pictures())? }
                     .Order => {
                         let ids = [n.id for n in s.notes]
                         store.reorder(ids.view_of())?

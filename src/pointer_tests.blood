@@ -62,6 +62,29 @@ test "every control in Settings shows the hand, its fields the text pointer, the
     assert s.settings_cursor is .Arrow
 }
 
+test "the Font buttons show the hand, and a click there chooses the font" {
+    let s = app(["a"])
+    s.tab = 1
+    let chosen: Vec<u64> = []
+    let w = opened(.Settings, s, 620.0, 560.0)
+    // The row under Size, with only the two built-in themes above it.
+    let x: f32 = 250.0
+    while x < 594.0 {
+        move_to(.Settings, mut w, mut s, x, 341.0)
+        if s.settings_cursor is .Hand {
+            for up in [false, true] {
+                w.input_with(mut s, if up { ui.Input.Up { x, y: 341.0 } } else { ui.Input.Down { x, y: 341.0 } }, { s, mut v => draw(.Settings, s, mut v) }, { mut s, move m, move cmds =>
+                    on(mut s, move m)
+                    cmds
+                })
+            }
+            if !chosen.contains(s.prefs.font) { chosen.push(s.prefs.font) }
+        }
+        x += 6.0
+    }
+    assert chosen == [0, 1, 2, 3]
+}
+
 test "a switch shows the hand on its whole row" {
     let s = app(["a"])
     s.tab = 0

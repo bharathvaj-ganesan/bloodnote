@@ -44,6 +44,10 @@ pub enum MarkKind { Checkbox, Bullet, Number }
 @derive(Eq, Show)
 pub struct Marker { no: u64, line: u64, lo: u64, hi: u64, stop: u64, end: u64, kind: MarkKind, checked: bool, indent: u64, label: str }
 
+/// The line `lo..hi` shows picture `id`, at most `w` by `h` points large.
+@derive(Eq, Show)
+pub struct Picture { lo: u64, hi: u64, id: str, w: f32, h: f32 }
+
 /// The gutter's clock: short rows of digits over a dotted line, `progress` of it lit.
 @derive(Eq, Show)
 pub struct Timer { rows: Vec<str>, progress: f32, upwards: bool = false, paused: bool = false }
@@ -57,6 +61,8 @@ pub struct Analysis {
     virtuals: Vec<Virtual> = []
     footers: Vec<Footer> = []
     markers: Vec<Marker> = []
+    /// In order. A line that names a picture this note may not show isn't among them: it is text.
+    pictures: Vec<Picture> = []
     /// Dimmed lines under the first line that teach a mode, while there is nothing else.
     hints: Vec<str> = []
 }

@@ -1,7 +1,7 @@
 # Film shot: writing the invitation.
 theme Bloodnote Dark
 window 268 160
-text XL
+text L
 start
 wait 800
 type Party at midnight.\nInvite everyone.

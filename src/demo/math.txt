@@ -1,6 +1,7 @@
 # Film shot: the answer appears as the = is typed.
 theme Bloodnote Dark
 window 326 373
+text S
 notes
 math: Party
 

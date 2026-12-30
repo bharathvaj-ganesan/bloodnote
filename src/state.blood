@@ -5,7 +5,7 @@ namespace bloodnote.app
 
 pub const PAD_LEFT: f32 = 42.0
 pub const PAD_RIGHT: f32 = 36.0
-pub const TOP: f32 = 28.6
+pub const TOP: f32 = 28.5
 pub const TOP_BAR: f32 = 27.0
 pub const BOTTOM_BAR: f32 = 36.0
 /// Room left under the last line when a note is scrolled to its end.
@@ -29,7 +29,7 @@ pub struct Note {
 }
 
 /// What a layout was made from.
-@derive(Copy, Eq)
+@derive(Eq)
 struct Fresh { rev: u64, m: bloodnote.layout.Metrics, rules: u64, caret: u64, open: u64, known: u64 }
 
 /// A swipe between notes. The page of the current note stands `x` points right of its place.
@@ -88,6 +88,9 @@ pub struct Grip { edge: u8, x: f64, y: f64, frame: [f64; 4] }
 
 @derive(Copy, Eq) pub enum Cursor { Arrow, Text, Hand, Wide, Tall, Falling, Rising }
 
+/// A picture as the window can draw it: `raw` names it there. `small` ones are for search cards.
+pub struct Texture { id: str, small: bool, raw: u32, w: u64, h: u64, used: u64 = 0 }
+
 @derive(Copy) pub enum Ask { Delete(i64), DeleteMany, EmptyVoid, Destroy(i64), Sweep }
 
 /// Something for `main` to do outside.
@@ -106,6 +109,11 @@ pub enum Fx {
     LoadVoid
     Open(str)
     Copy(str)
+    /// For other apps: a picture alone goes as an image, anything else as `text`. What Bloodnote itself
+    /// pastes is `State.clip`.
+    CopyPictures { text: str, picture: Option<str> }
+    /// Lets the note show the picture from now on.
+    Own { id: i64, picture: str }
     Paste { plain: bool }
     Show
     Hide
@@ -134,20 +142,29 @@ pub struct State {
     options: bloodnote_engine.Options = bloodnote_engine.Options.default()
     themes: Vec<bloodnote.theme.Theme> = [bloodnote.theme.dark(), bloodnote.theme.light()]
     system_dark: bool = true
-    w: f32 = 326.0
-    h: f32 = 373.0
+    /// Room for 30 characters of the default text.
+    w: f32 = 360.0
+    h: f32 = 412.0
     /// Everything drawn this many times larger, for filming. The note still lays out at `w` by `h`.
     zoom: f32 = 1.0
     /// A film's own time, while one is taken.
     film_now: Option<u64> = .None
-    /// Width of one ASCII character at 1 pt.
-    advance: f32 = 0.60205
+    shape: bloodnote.layout.Shape = bloodnote.layout.Shape {}
     widths: bloodnote.layout.Widths = bloodnote.layout.Widths {}
     slide: Slide = Slide {}
     panel: Panel = .None
     search: Search = Search {}
     find: Find = Find {}
     void: Vec<bloodnote.store.Saved> = []
+    /// Every picture in storage.
+    pictures: Map<str, bloodnote.store.Size> = Map.new()
+    textures: Vec<Texture> = []
+    /// The text last copied with pictures in it.
+    clip: str = ""
+    /// Those of `clip`'s pictures that the note it came from could show. Any other name in it is text.
+    clip_pictures: Vec<str> = []
+    /// Pictures whose `Fx.Own` hasn't reached storage yet, where nobody seems to need them until then.
+    arriving: Vec<str> = []
     settings: bool = false
     tab: u64 = 0
     /// Waiting for the keys of a new global shortcut.
@@ -162,7 +179,9 @@ pub struct State {
     blink_on: bool = true
     blink_at: u64 = 0
     selecting: bool = false
+    /// What was pressed: a place in the text, or a picture from its start to its end.
     drag_from: u64 = 0
+    drag_to: u64 = 0
     grip: Option<Grip> = .None
     /// Where the pointer is in the window.
     over_x: f32 = 0.0
@@ -222,6 +241,8 @@ pub enum Msg {
     Dark(bool)
     Do(bloodnote.command.Command)
     Pasted { text: str, plain: bool }
+    /// `State.clip` is still what the clipboard has.
+    PastedOwn
     Confirmed { what: Ask, quiet: bool }
     VoidLoaded(Vec<bloodnote.store.Saved>)
     ThemesLoaded(Vec<bloodnote.theme.Theme>)
@@ -261,10 +282,10 @@ pub enum Msg {
 
 /// One change made in Settings.
 pub enum Setting {
-    Look(bloodnote.prefs.Look), Theme { name: str, dark: bool }, Size(u64), Double, Paper(u64), Ink(u64), Translucent, Opacity(u64)
+    Look(bloodnote.prefs.Look), Theme { name: str, dark: bool }, Size(u64), Font(u64), Double, Paper(u64), Ink(u64), Translucent, Opacity(u64)
     StartNew, NewAfter(u64), DeleteAfter(u64), EmptyAfter(u64), Count, RestorePin, HideUnfocused, AskDelete, KeywordsOn
     Words { mode: bloodnote_engine.Mode, text: str }, CheckWord(str), OnCheck(u64), ListStyle(u64), Links, Shorten, Checkboxes, Bullets, Numbers, CopyBare
-    PasteSpaces, PasteNumbers, PasteBullets, PasteMarkdown, PasteEmpty, Online, Record, Folder, Reload, Sweep, Mac(MacMsg)
+    PasteSpaces, PasteNumbers, PasteBullets, PasteMarkdown, PasteEmpty, Pictures(bool), Online, Record, Folder, Reload, Sweep, Mac(MacMsg)
 }
 
 pub fn Note.of(s: bloodnote.store.Saved) -> Note {
@@ -272,6 +293,7 @@ pub fn Note.of(s: bloodnote.store.Saved) -> Note {
     let at = std.num.min(std.num.max(s.caret, 0).to_u64(), d.text.len())
     d.place(d.text.floor_char_boundary(at), false)
     d.past = true
+    d.pictures = s.pictures.clone()
     Note {
         id:
         s.id, doc: move d, created:
@@ -314,14 +336,7 @@ pub fn State.colors(s: State) -> bloodnote.theme.Colors {
 }
 
 pub fn State.metrics(s: State) -> bloodnote.layout.Metrics {
-    let size = s.prefs.points()
-    let k = size / 13.0
-    // On lined paper every row stands on a line, so lists give up their own spacing.
-    let lined = s.prefs.paper is .Lines
-    bloodnote.layout.Metrics {
-        size, advance: s.advance * size, row: 20.9 * k, list_row: if lined { 20.9 * k } else { 18.0 * k }, list_gap: if lined { 0.0 } else { 8.2 * k }
-        width: std.num.max(s.w - PAD_LEFT - PAD_RIGHT, 60.0)
-    }
+    bloodnote.layout.Metrics.of(s.shape, s.prefs.points(), std.num.max(s.w - PAD_LEFT - PAD_RIGHT, 60.0), s.prefs.paper is .Lines)
 }
 
 /// Brings note `i`'s analysis and rows up to date.
@@ -336,14 +351,15 @@ pub fn State.arrange(mut s: State, i: u64) {
         rev:
         s.notes[i].doc.rev, m, rules:
         s.rules, caret, open, known:
-        s.widths.known.len()
+        s.widths.count
     }
-    if s.notes[i].fresh == .Some(key) { return }
+    if s.notes[i].fresh is .Some(f) && f == key { return }
     let at: Option<u64> = if caret == std.u64.MAX { .None } else { .Some(caret) }
     let o = s.prefs.options()
     o.rates = s.rates.clone()
     if expand_all { o.shorten_links = false } else { o.expanded_links = s.notes[i].expanded.clone() }
     let a = bloodnote.analysis.analyze(s.notes[i].doc.text, at, o)
+    a.pictures = s.pictures_in(s.notes[i].doc)
     let l = bloodnote.layout.build(s.notes[i].doc.text, a, m, s.widths)
     s.notes[i].a = move a
     s.notes[i].l = move l
@@ -436,7 +452,7 @@ pub fn State.say(mut s: State, what: str) {
     s.toast_until = s.now + 1_600_000_000
 }
 
-priv fn State.solid_caret(mut s: State) {
+fn State.solid_caret(mut s: State) {
     s.blink_on = true
     s.blink_at = s.now + BLINK_NS
 }
@@ -644,7 +660,7 @@ priv fn State.scrolled(mut s: State, bits: u32, dx: f32, dy: f32) {
 }
 
 /// The caret comes in after a swipe: at the start or the end of the note.
-priv fn State.enter(mut s: State, end: bool) {
+fn State.enter(mut s: State, end: bool) {
     s.entered = true
     let i = s.cur
     s.arrange(i)
@@ -767,10 +783,11 @@ priv fn State.pass_value(mut s: State, back: bool) -> bool {
 
 /// Takes away what Backspace or Delete reaches. What isn't shown follows what is: a checked item
 /// stays checked when the next line joins it, and an emptied one leaves no trigger behind.
-priv fn State.erase(mut s: State, right: bool, unit: ui.CaretUnit) {
+fn State.erase(mut s: State, right: bool, unit: ui.CaretUnit) {
     let i = s.cur
     s.arrange(i)
     // What is shown but isn't in the note can't be erased: the caret passes it.
+    if s.stops_at_picture(right) { return }
     let row = s.notes[i].l.caret(s.notes[i].doc.spot()).0
     if (!(unit is .Line) || s.notes[i].l.rows[row].lo >= s.notes[i].doc.caret) && s.notes[i].step_value(right) { return }
     let (lo, hi) = s.notes[i].doc.reach(s.notes[i].l, s.notes[i].a, right, unit)
@@ -910,13 +927,15 @@ priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
             return
         }
         .Space => {
-            if !m.cmd && !m.ctrl { s.typed(" ") }
+            if s.picked_picture() is .Some(p) { s.open_picture(p) } else if !m.cmd && !m.ctrl { s.typed(" ") }
             return
         }
         .Enter => {
             if m.cmd || m.ctrl { return }
             if !s.entered { s.enter(true) }
             s.arrange(i)
+            // Return on a picture goes on below it instead of replacing it.
+            if s.picked_picture() is .Some(_) { s.notes[i].doc.place(s.notes[i].doc.hi(), false) }
             s.newline()
             s.follow()
             return
@@ -977,11 +996,11 @@ priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
         .Cut => {
             let d = s.notes[i].doc
             if d.has_selection() {
-                s.fx.push(.Copy(s.copied()))
+                s.give(s.copied())
                 s.erase(false, .Grapheme)
             } else {
                 let (e, taken) = bloodnote_engine.cut_line(d.text, d.caret, s.options)
-                s.fx.push(.Copy(taken))
+                s.give(taken)
                 s.take(e)
             }
         }
@@ -997,7 +1016,7 @@ priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
 }
 
 /// What Copy puts on the clipboard: the selection, or the whole note without its keyword.
-priv fn State.copied(s: State) -> str {
+fn State.copied(s: State) -> str {
     let d = s.notes[s.cur].doc
     let (lo, hi) = if s.entered { (d.lo(), d.hi()) } else { (0u64, 0u64) }
     bloodnote_engine.copy_text(d.text, lo, hi, s.options, bloodnote_engine.CopyOptions {
@@ -1006,8 +1025,8 @@ priv fn State.copied(s: State) -> str {
     })
 }
 
-priv fn State.copy_out(mut s: State) {
-    s.fx.push(.Copy(s.copied()))
+fn State.copy_out(mut s: State) {
+    s.give(s.copied())
     if !s.entered || !s.notes[s.cur].doc.has_selection() { s.say("Note copied") }
 }
 
@@ -1037,6 +1056,7 @@ pub fn State.command(mut s: State, c: bloodnote.command.Command) {
         .Recover => { s.open_panel(.Void) }
         .EmptyVoid => { s.fx.push(.Confirm(.EmptyVoid)) }
         .PasteAsIs => { s.fx.push(.Paste { plain: true }) }
+        .PictureText => { s.read_picture() }
         .Search => { if s.panel is .Search { s.close_panel() } else { s.open_panel(.Search) } }
         .Find => { if s.panel is .Find { s.close_panel() } else { s.open_panel(.Find) } }
         .Pin => {
@@ -1182,7 +1202,7 @@ fn State.look_up(mut s: State) {
     let i = s.notes.len()
     while i > 0 {
         i -= 1
-        if s.search.query.is_empty() || !bloodnote.text.find_all(s.notes[i].doc.text, s.search.query, true).is_empty() { out.push(s.notes[i].id) }
+        if s.search.query.is_empty() || !bloodnote.text.find_all(listed(s.notes[i].doc.text), s.search.query, true).is_empty() { out.push(s.notes[i].id) }
     }
     s.search.hits = move out
     s.search.at = std.num.min(s.search.at, if s.search.hits.is_empty() { 0 } else { s.search.hits.len() - 1 })
@@ -1268,7 +1288,7 @@ priv fn State.edge(s: State, x: f32, y: f32) -> u8 {
 }
 
 /// Row under the pointer and the pointer's place in the text.
-priv fn State.at(s: State, x: f32, y: f32) -> (u64, f32, f32) {
+fn State.at(s: State, x: f32, y: f32) -> (u64, f32, f32) {
     let n = s.notes[s.cur]
     let ty = y - TOP + n.scroll
     (n.l.row_at(ty), x - PAD_LEFT, ty)
@@ -1329,10 +1349,18 @@ priv fn State.down(mut s: State, x: f32, y: f32, clicks: u32, m: ui.Mods) {
         return
     }
     s.entered = true
+    if !m.shift && s.notes[i].l.picture_at(tx, ty) is .Some(p) {
+        s.pick_picture(p)
+        if clicks >= 2 { s.open_picture(p) } else { s.selecting = true }
+        return
+    }
     let spot = s.notes[i].l.spot_at(row, tx)
+    // Extended to somewhere above it, a selected picture stays in the selection.
+    if m.shift && s.picked_picture() is .Some(_) && spot.at <= s.notes[i].doc.lo() { s.notes[i].doc.anchor = s.notes[i].doc.hi() }
     if m.shift || clicks < 2 { s.notes[i].doc.place_at(spot, m.shift) } else { s.notes[i].doc.pick(spot.at, clicks) }
     s.selecting = true
     s.drag_from = s.notes[i].doc.anchor
+    s.drag_to = s.drag_from
     s.solid_caret()
 }
 
@@ -1343,9 +1371,10 @@ priv fn on_timer(x: f32, y: f32) -> bool { x < 32.0 && y < 60.0 }
 priv fn State.box_under(s: State, tx: f32, ty: f32) -> Option<u64> {
     if tx >= 0.0 { return .None }
     let n = s.notes[s.cur]
+    let (_, out) = s.metrics().checkbox(PAD_LEFT - 4.0)
     for k in n.l.marks {
         let r = n.l.rows[k.row]
-        if ty >= r.y - 3.0 && ty < r.y + r.h + 3.0 && n.a.markers[k.marker].kind is .Checkbox && tx > r.x - 28.0 { return .Some(n.a.markers[k.marker].no) }
+        if ty >= r.y - 3.0 && ty < r.y + r.h + 3.0 && n.a.markers[k.marker].kind is .Checkbox && tx > r.x - out - 6.0 { return .Some(n.a.markers[k.marker].no) }
     }
     .None
 }
@@ -1355,7 +1384,7 @@ priv fn State.clickable(s: State, x: f32, y: f32) -> bool {
     if !(s.panel is .None | .Find) { return false }
     if s.timer is .Some(_) && on_timer(x, y) { return true }
     let (_, tx, ty) = s.at(x, y)
-    s.link_under(x, y).is_some() || s.box_under(tx, ty).is_some() || s.result_under(tx, ty).is_some()
+    s.link_under(x, y).is_some() || s.notes[s.cur].l.picture_at(tx, ty).is_some() || s.box_under(tx, ty).is_some() || s.result_under(tx, ty).is_some()
 }
 
 /// What a click on a shown answer copies.
@@ -1388,9 +1417,15 @@ priv fn State.dragged(mut s: State, x: f32, y: f32) {
     if !s.selecting { return }
     let i = s.cur
     if y < TOP { s.scroll_by(8.0) } else if y > s.h - 14.0 { s.scroll_by(-8.0) }
-    let (row, tx, _) = s.at(x, y)
+    let (row, tx, ty) = s.at(x, y)
+    // A picture that was pressed is in the selection wherever the pointer goes, and alone while it is
+    // over the picture.
+    if s.drag_to > s.drag_from && s.notes[i].l.picture_at(tx, ty) is .Some(p) && s.notes[i].a.pictures[p].lo == s.drag_from {
+        s.notes[i].doc.select(s.drag_from, s.drag_to)
+        return
+    }
     s.notes[i].doc.place_at(s.notes[i].l.spot_at(row, tx), true)
-    s.notes[i].doc.anchor = s.drag_from
+    s.notes[i].doc.anchor = if s.notes[i].doc.caret <= s.drag_from { s.drag_to } else { s.drag_from }
     s.solid_caret()
 }
 
@@ -1449,7 +1484,7 @@ pub fn on(mut s: State, move msg: Msg) {
             s.marked = t
             s.follow()
         }
-        .Down { x, y, clicks, mods, right } => { if !right { s.down(x, y, clicks, mods) } }
+        .Down { x, y, clicks, mods, right } => { if right || mods.ctrl { s.menu_at(x, y) } else { s.down(x, y, clicks, mods) } }
         .Drag { x, y } => { s.dragged(x, y) }
         .Hover { x, y } => { s.hovered(x, y) }
         .Aim(c) => { s.aim = .Some(s.aim ?? c) }
@@ -1515,6 +1550,7 @@ pub fn on(mut s: State, move msg: Msg) {
             s.notes[s.cur].write(t, false)
             s.follow()
         }
+        .PastedOwn => { s.paste_own() }
         .Confirmed { what, quiet } => {
             if quiet {
                 s.prefs.ask_delete = false
@@ -1745,6 +1781,7 @@ priv fn State.set(mut s: State, move x: Setting) {
         .Look(l) => { s.prefs.look = l }
         .Theme { name, dark } => { if dark { s.prefs.theme_dark = name } else { s.prefs.theme_light = name } }
         .Size(n) => { s.prefs.size = n }
+        .Font(n) => { s.prefs.font = n }
         .Double => { s.prefs.double = !s.prefs.double }
         .Paper(n) => { s.prefs.paper = bloodnote.prefs.paper_at(n) }
         .Ink(n) => { s.prefs.ink = n }
@@ -1777,6 +1814,10 @@ priv fn State.set(mut s: State, move x: Setting) {
         .PasteBullets => { s.prefs.paste.strip_bullets = !s.prefs.paste.strip_bullets }
         .PasteMarkdown => { s.prefs.paste.strip_markdown = !s.prefs.paste.strip_markdown }
         .PasteEmpty => { s.prefs.paste.strip_empty_lines = !s.prefs.paste.strip_empty_lines }
+        .Pictures(keep) => {
+            s.prefs.pictures = keep
+            s.fx.push(.Mac(.Drops))
+        }
         .Online => {
             s.prefs.online = !s.prefs.online
             s.rates_tried = 0

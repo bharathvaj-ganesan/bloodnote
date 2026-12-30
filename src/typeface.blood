@@ -1,0 +1,37 @@
+/// The fonts a note can be set in. Three come with macOS and are asked for by name; one is in the
+/// app's `Resources/fonts`. A note uses one at a time, in the faces `FACE` to `FACE_BOTH`.
+namespace bloodnote.typeface
+
+pub const NAMES: [str; 4] = ["JetBrains Mono", "SF Mono", "System", "Classic"]
+/// As the settings file has them.
+pub const KEYS: [str; 4] = ["jetbrains-mono", "sf-mono", "system", "menlo"]
+
+/// What `ui` looks each face of font `n` up by, in the order plain, bold, italic, both: a
+/// PostScript name or a file.
+pub fn specs(n: u64, dir: str) -> Vec<str> needs { bloodnote.native.Mac } {
+    let out: Vec<str> = []
+    match n {
+        0 => for face in ["Regular", "Bold", "Italic", "BoldItalic"] { out.push(std.path.join(dir, "JetBrainsMonoNL-$face.ttf")) }
+        3 => for face in ["Regular", "Bold", "Italic", "BoldItalic"] { out.push("Menlo-$face") }
+        _ => for face in 0..4u64 { out.push(system(n != 2, face)) }
+    }
+    out
+}
+
+/// The name macOS has for its own font.
+priv fn system(mono: bool, face: u64) -> str needs { bloodnote.native.Mac } {
+    let name: [u8; 256] = [0; 256]
+    let n = bloodnote.native.Mac.system_font(if mono { 1 } else { 0 }, face, mut name)
+    std.text.from_utf8_slice(name[0..n]) ?? "Menlo-Regular"
+}
+
+/// The proportions of the font `spec` names at `size` points. `.None` when there is no such font.
+pub fn shape(spec: str, size: f32) -> Option<bloodnote.layout.Shape> needs { bloodnote.native.Mac } {
+    let m: [f64; 7] = [0.0; 7]
+    if bloodnote.native.Mac.font_shape(spec, size.to_f64(), mut m) == 0 { return .None }
+    let em = size.to_f64()
+    .Some(bloodnote.layout.Shape {
+        ascent: (m[0] / em).to_f32(), descent: (m[1] / em).to_f32(), x_height: (m[2] / em).to_f32(), advance: (m[3] / em).to_f32(), even: m[4] == 1.0
+        rise: (m[5] / em).to_f32(), drop: (m[6] / em).to_f32()
+    })
+}

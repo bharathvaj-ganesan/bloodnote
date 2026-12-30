@@ -1,7 +1,7 @@
 # One still in each theme. Run it in the folder for the stills:
 #   bloodnote --headless --scale 12 --themes THEMES --script wall.txt
 window 326 373
-text L
+text M
 notes
 math: Party
 guests: 40

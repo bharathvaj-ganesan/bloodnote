@@ -83,19 +83,25 @@ int32_t bloodnote_demo_policy(void) { return (int32_t)NSApp.activationPolicy; }
 
 @interface DemoDrag : NSObject
 @property(strong) NSPasteboard *draggingPasteboard;
+@property(weak) NSWindow *draggingDestinationWindow;
+@property NSPoint draggingLocation;
 @end
 @implementation DemoDrag
 @end
 
-// Drops the image file at `path` on the first `ui` window, through the calls that AppKit would make.
+// Drops the image files at `path`, one a line, on the first `ui` window, through the calls that AppKit would make.
 int32_t bloodnote_demo_drop(const uint8_t *path, size_t n) {
     NSPasteboard *b = [NSPasteboard pasteboardWithUniqueName];
     [b clearContents];
-    [b writeObjects:@[ [NSURL fileURLWithPath:str(path, n)] ]];
+    NSMutableArray *files = [NSMutableArray array];
+    for (NSString *one in [str(path, n) componentsSeparatedByString:@"\n"]) [files addObject:[NSURL fileURLWithPath:one]];
+    [b writeObjects:files];
     DemoDrag *drag = [DemoDrag new];
     drag.draggingPasteboard = b;
     int32_t done = 0;
     for (NSWindow *w in NSApp.windows) {
+        drag.draggingDestinationWindow = w;
+        drag.draggingLocation = NSMakePoint(40, NSHeight(w.contentView.frame) - 30); // 40, 30 from the top left
         id<NSDraggingDestination> target = (id)w; // the window, to see that it hands the drag to its delegate
         if (![w.delegate respondsToSelector:@selector(performDragOperation:)]) continue;
         done = [target draggingEntered:(id)drag] == NSDragOperationCopy;
@@ -105,6 +111,41 @@ int32_t bloodnote_demo_drop(const uint8_t *path, size_t n) {
     }
     [b releaseGlobally];
     return done;
+}
+
+// A JPEG as a phone writes it: lying on its side, with a place, a camera and a comment in it.
+int32_t bloodnote_demo_photograph(const uint8_t *path, size_t n) {
+    NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:picture(@"A photograph", NSBitmapImageFileTypePNG)];
+    CGImageDestinationRef to = CGImageDestinationCreateWithURL((CFURLRef)[NSURL fileURLWithPath:str(path, n)], (CFStringRef)UTTypeJPEG.identifier, 1, NULL);
+    CGImageDestinationAddImage(to, rep.CGImage, (CFDictionaryRef)@{
+        (id)kCGImagePropertyOrientation : @6,
+        (id)kCGImagePropertyGPSDictionary : @{(id)kCGImagePropertyGPSLatitude : @48.2, (id)kCGImagePropertyGPSLatitudeRef : @"N"},
+        (id)kCGImagePropertyExifDictionary : @{(id)kCGImagePropertyExifUserComment : @"private words"},
+        (id)kCGImagePropertyTIFFDictionary : @{(id)kCGImagePropertyTIFFMake : @"private camera"},
+    });
+    int32_t ok = CGImageDestinationFinalize(to);
+    CFRelease(to);
+    return ok;
+}
+
+// How many private things an image file says: a place, a comment, a camera.
+int32_t bloodnote_demo_private(const uint8_t *bytes, size_t n) {
+    CGImageSourceRef source = CGImageSourceCreateWithData((CFDataRef)[NSData dataWithBytes:bytes length:n], NULL);
+    if (!source) return -1;
+    NSDictionary *info = CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(source, 0, NULL));
+    CFRelease(source);
+    return (info[(id)kCGImagePropertyGPSDictionary] != nil) + (info[(id)kCGImagePropertyExifDictionary][(id)kCGImagePropertyExifUserComment] != nil)
+        + (info[(id)kCGImagePropertyTIFFDictionary][(id)kCGImagePropertyTIFFMake] != nil);
+}
+
+// Whether Quick Look is open with a file that is there. Closes it.
+int32_t bloodnote_demo_preview(void) {
+    if (!QLPreviewPanel.sharedPreviewPanelExists) return 0;
+    QLPreviewPanel *panel = QLPreviewPanel.sharedPreviewPanel;
+    NSURL *file = panel.dataSource ? [panel.dataSource previewPanel:panel previewItemAtIndex:0].previewItemURL : nil;
+    int32_t shown = panel.visible && [NSFileManager.defaultManager fileExistsAtPath:file.path];
+    [panel orderOut:nil];
+    return shown;
 }
 
 int32_t bloodnote_demo_pdf_has(const uint8_t *path, size_t n, const uint8_t *text, size_t tn) {

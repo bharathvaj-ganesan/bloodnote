@@ -13,10 +13,13 @@ priv extern service Helper {
     fn click(right: u32) -> i32 = "bloodnote_demo_click"
     fn policy() -> i32 = "bloodnote_demo_policy"
     fn drop(path: [u8]) -> i32 = "bloodnote_demo_drop"
+    fn photograph(path: [u8]) -> i32 = "bloodnote_demo_photograph"
+    fn private_facts(bytes: [u8]) -> i32 = "bloodnote_demo_private"
+    fn preview() -> i32 = "bloodnote_demo_preview"
     fn pdf_has(path: [u8], text: [u8]) -> i32 = "bloodnote_demo_pdf_has"
 }
 
-bundle Desk = { bloodnote_mac.Host, ui.WindowHost, Helper, std.sys.Stdio }
+bundle Desk = { bloodnote_mac.Host, ui.WindowHost, Helper, std.sys.Stdio, std.sys.Fs }
 
 priv const BOARD: str = "com.bharathvajganesan.bloodnote.demo"
 priv const FD_READY: u32 = 900
@@ -104,13 +107,68 @@ priv fn recognition(window: u64, dir: str, mut s: Score) needs { Desk } fails { 
     let gone = outcome(window, bloodnote_mac.Host.recognize_file("$dir/gone.png")?)
     note(mut s, "a file that isn't there", gone is .Err(.File { .. }), show(gone))
 
-    bloodnote_mac.Host.accept_image_drops()?
+    bloodnote_mac.Host.accept_image_drops(true)?
     let dropped = Helper.drop("$dir/test.png")
     let seen = [wait_text(window), wait_text(window), wait_text(window)]
     let order = seen[0] == "Event.ImageOver" && seen[1] == "Event.ImageLeft" && seen[2] == "Event.ImageOver"
-    let job: Option<bloodnote_mac.Job> = match wait(window) { .Some(.ImageDropped { job }) => .Some(job), _ => .None }
+    let job: Option<bloodnote_mac.Job> = match wait(window) { .Some(.ImageDropped { job, x, y, more }) if x == 40 && y == 30 && !more => .Some(job), _ => .None }
     let got: Result<bloodnote_mac.Output, bloodnote_mac.Error> = match job { .Some(j) => outcome(window, j), .None => .Err(.NoImage) }
     note(mut s, "drop an image on a ui window", dropped == 1 && order && got == .Ok(.Text { text }), show(got))
+}
+
+priv fn pictures(window: u64, dir: str, mut s: Score) needs { Desk } fails { bloodnote_mac.Error } {
+    let photo = "$dir/photo.jpg"
+    let _ = Helper.photograph(photo)
+    let facts = Helper.private_facts(std.sys.Fs.read(photo) ?? [])
+    let got = outcome(window, bloodnote_mac.Host.import_file(photo)?)
+    if got is .Ok(.Picture(p)) {
+        note(mut s, "a photograph comes in upright", p.w == 400 && p.h == 1200 && p.kind == "jpg", "${p.w} x ${p.h} ${p.kind}, ${p.bytes.len()} bytes")
+        note(mut s, "and without what it said about its owner", facts == 3 && Helper.private_facts(p.bytes) == 0, "$facts private facts before, ${Helper.private_facts(p.bytes)} after")
+        let again = bloodnote_mac.Host.import_file_now(photo)?
+        note(mut s, "the same file has the same name", again.id == p.id && p.id.len() == 32, p.id)
+        let rgba = outcome(window, bloodnote_mac.Host.pixels(p.bytes, 100, 300)?)
+        note(mut s, "decoded for its size on screen", rgba is .Ok(.Pixels { rgba: r }) && r.len() == 120000 && r[3] == 255, "100 x 300")
+        bloodnote_mac.Host.show_picture(p.bytes, "Picture.jpg", true)?
+        let _ = turn(window, 500)
+        let _ = turn(window, 500)
+        let open = Helper.preview()
+        note(mut s, "Quick Look shows it", open == 1, "$open")
+        let change = bloodnote_mac.Host.copy_picture(BOARD, p.bytes)?
+        let there = bloodnote_mac.Host.clipboard(BOARD)?
+        note(mut s, "copied, it is an image for other apps", there.image && there.text == "" && there.change == change, "$there")
+        let back = outcome(window, bloodnote_mac.Host.import_clipboard(BOARD, 0)?)
+        note(mut s, "and can be pasted again", back is .Ok(.Picture(b)) && b.w == 400 && b.h == 1200, if back is .Err(e) { "$e" } else { "400 x 1200" })
+    } else { note(mut s, "import a photograph", false, show(got)) }
+    bloodnote_mac.Host.accept_image_drops(false)?
+    let paths: Vec<str> = []
+    let want = ""
+    for i in 0..4u64 {
+        let path = "$dir/drop$i.png"
+        let _ = Helper.picture(path, "File $i", 0)
+        want.push("${bloodnote_mac.Host.import_file_now(path)?.id} ")
+        paths.push(path)
+    }
+    let _ = Helper.drop(std.text.join(paths, "\n"))
+    let (came, firsts, lasts) = ("", 0u64, 0u64)
+    while lasts < 4 {
+        match wait(window) {
+            .Some(.ImageDropped { more, .. }) => { if !more { firsts += 1 } }
+            .Some(.Finished { result: .Ok(.Picture(p)), .. }) => {
+                came.push("${p.id} ")
+                lasts += 1
+            }
+            .Some(_) => ()
+            .None => break
+        }
+    }
+    note(mut s, "four files dropped at once come in order, placed once", came == want && firsts == 1, "$lasts pictures, $firsts first")
+    let bad = outcome(window, bloodnote_mac.Host.import_file("$dir/test.bmp")?)
+    note(mut s, "a kind that isn't read", bad is .Err(.BadImage { .. }), if bad is .Err(e) { "$e" } else { "taken" })
+    let _ = bloodnote_mac.Host.copy_text(BOARD, "words é🩸")?
+    let words = bloodnote_mac.Host.clipboard(BOARD)?
+    note(mut s, "text on the clipboard", words.text == "words é🩸" && !words.image && words.files == 0, "$words")
+    let chosen = bloodnote_mac.Host.popup(["First", "-", "Third"])?
+    note(mut s, "a menu at the pointer; its first entry", chosen == .Some(0), "$chosen")
 }
 
 priv fn autopaste(window: u64, mut s: Score) needs { Desk } fails { bloodnote_mac.Error } {
@@ -179,7 +237,10 @@ priv fn export(window: u64, dir: str, mut s: Score) needs { Desk } fails { blood
     let pages = "Line of text\n".repeat(200)
     pages.push("The very last line")
     let pdf = "$dir/note.pdf"
-    let saved = outcome(window, bloodnote_mac.Host.write_pdf(pdf, .{ title: n.title.clone(), body: "$body\n$pages" })?)
+    let saved = outcome(window, bloodnote_mac.Host.write_pdf(pdf, .{ title: n.title.clone(), body: "$body\n$pages" }, [])?)
+    let figure = bloodnote_mac.Host.import_file_now("$dir/test.png")?
+    let with = outcome(window, bloodnote_mac.Host.write_pdf("$dir/figure.pdf", .{ title: "", body: "above\n\u{fffc}\nbelow" }, [(figure.bytes.clone(), 9000.0f64)])?)
+    note(mut s, "write a .pdf with a picture", with is .Ok(_) && Helper.pdf_has("$dir/figure.pdf", "below") == 1, show(with))
     let count = Helper.pdf_has(pdf, "The very last line")
     let first = Helper.pdf_has(pdf, "Milk & <eggs>")
     note(mut s, "write .pdf", saved is .Ok(_) && count > 1 && first > 1, "${show(saved)}, $count pages, text selectable")
@@ -252,6 +313,8 @@ priv fn run(args: [str], mut s: Score) needs { Desk } fails { bloodnote_mac.Erro
     recognition(window, dir, mut s)?
     autopaste(window, mut s)?
     menu_bar(window, mut s)?
+    // After the menu bar's, whose helper chooses the first entry of any menu.
+    pictures(window, dir, mut s)?
     export(window, dir, mut s)?
     system(window, mut s)?
     if args.len() > 1 && args[1] == "--login" { login_change(window, mut s)? }

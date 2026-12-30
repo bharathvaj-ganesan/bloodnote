@@ -1,0 +1,515 @@
+/// Pictures in notes, without a window: placing, editing, copying, exporting, and text that pretends.
+namespace bloodnote.app
+
+priv const A: str = "abcdefghijklmnopabcdefghijklmnop"
+priv const B: str = "ponmlkjihgfedcbaponmlkjihgfedcba"
+
+priv fn mark(id: str) -> str { bloodnote_engine.picture_marker(id) }
+
+/// A note with the caret behind `before`, given picture A.
+priv fn pictured(before: str, after: str) -> State {
+    let s = app(["$before$after"])
+    s.notes[0].doc.place(before.len(), false)
+    s.pictures.insert(B.clone(), bloodnote.store.Size { w: 100, h: 50, scale: 1 })
+    on(mut s, .Mac(.PictureIn { id: s.notes[0].id, picture: A.clone(), size: bloodnote.store.Size { w: 1200, h: 720, scale: 2 } }))
+    s
+}
+
+/// `click` in the middle of picture `p`.
+priv fn click(mut s: State, p: u64, clicks: u32, right: bool) {
+    for r in s.notes[s.cur].l.rows { if r.picture == .Some(p) {
+        on(mut s, .Down { x: PAD_LEFT + 20.0, y: TOP + r.y - s.notes[s.cur].scroll + 20.0, clicks, mods: ui.Mods {}, right })
+        on(mut s, .Up)
+        return
+    } }
+}
+
+test "a picture gets a line of its own at the caret, the caret the line below, and one undo takes it back" {
+    let a = mark(A)
+    for (before, after, want) in [
+        ("", "", "$a\n|"), ("ab", "", "ab\n$a\n|"), ("ab", "cd", "ab\n$a\n|cd"), ("ab\n", "cd", "ab\n$a\n|cd"), ("", "cd", "$a\n|cd")
+        // The keyword keeps the first line, and an item its own.
+        ("", "list\nmilk", "list\n$a\n|\nmilk"), ("list\nmi", "lk", "list\nmi\n$a\n|lk"), ("- one", "", "- one\n$a\n|")
+    ] {
+        let s = pictured(before, after)
+        let at = want.find("|") ?? 0
+        assert text_of(s) == want.replace("|", "")
+        assert s.notes[0].doc.caret == at
+        assert s.notes[0].a.pictures.len() == 1 && s.entered
+        let owned = false
+        for f in s.fx { if f is .Own { picture, .. } && picture == A { owned = true } }
+        assert owned
+        press(mut s, .Char { ch: 'z' }, CMD)
+        assert text_of(s) == "$before$after"
+        press(mut s, .Char { ch: 'z' }, ui.Mods { cmd: true, shift: true })
+        assert text_of(s) == want.replace("|", "")
+    }
+}
+
+test "a picture is as wide as the text, never larger than itself, and not too tall" {
+    let m = bloodnote.layout.Metrics.of(bloodnote.layout.Shape {}, 15.0, 282.0, false)
+    assert m.fit(600.0, 360.0) == (282.0, 169.0)
+    assert m.fit(50.0, 40.0) == (50.0, 40.0)
+    assert m.fit(400.0, 2400.0) == (47.0, 282.0)
+    assert m.fit(0.0, 0.0) == (1.0, 1.0)
+    assert m.fit(100000.0, 1.0) == (282.0, 1.0)
+    let s = pictured("ab", "cd")
+    let wide = s.notes[0].l.cells[2].w
+    assert wide == s.metrics().width
+    on(mut s, .Resized { w: 500.0, h: 400.0 })
+    assert s.notes[0].l.cells[2].w == 422.0
+    // On lined paper the text below stands on the lines again.
+    on(mut s, .Set(.Paper(1)))
+    let r = s.notes[0].l.rows[2]
+    assert std.f32.abs(r.y / s.metrics().row - std.f32.round(r.y / s.metrics().row)) < 0.001
+}
+
+test "arrows step over a picture, and what is typed beside it gets a line of its own" {
+    let a = mark(A)
+    let s = pictured("ab", "cd")
+    press(mut s, .Left, ui.Mods {})
+    assert s.notes[0].doc.caret == 3 + a.len()
+    press(mut s, .Left, ui.Mods {})
+    assert s.notes[0].doc.caret == 3
+    press(mut s, .Left, ui.Mods {})
+    assert s.notes[0].doc.caret == 2
+    press(mut s, .Right, ui.Mods {})
+    press(mut s, .Right, ui.Mods { opt: true })
+    assert s.notes[0].doc.caret == 3 + a.len()
+    write(mut s, "xy")
+    assert text_of(s) == "ab\n$a\nxy\ncd"
+    press(mut s, .Char { ch: 'z' }, CMD)
+    assert text_of(s) == "ab\n$a\ncd"
+    s.notes[0].doc.place(3, false)
+    write(mut s, "xy")
+    assert text_of(s) == "ab\nxy\n$a\ncd"
+    press(mut s, .Enter, ui.Mods {})
+    assert text_of(s) == "ab\nxy\n\n$a\ncd"
+    press(mut s, .Down, ui.Mods {})
+    press(mut s, .Down, ui.Mods {})
+    assert text_of(s)[s.notes[0].doc.caret..] == "cd"
+}
+
+test "a click selects a picture, Space and a double click open it, Return goes on below" {
+    let a = mark(A)
+    let s = pictured("ab", "cd")
+    s.fx.clear()
+    click(mut s, 0, 1, false)
+    assert s.picked_picture() == .Some(0) && s.notes[0].doc.selected() == a
+    press(mut s, .Space, ui.Mods {})
+    assert text_of(s) == "ab\n$a\ncd"
+    click(mut s, 0, 2, false)
+    let opened: u64 = 0
+    for f in s.fx { if f is .Mac(.ShowPicture(id)) && id == A { opened += 1 } }
+    assert opened == 2
+    press(mut s, .Enter, ui.Mods {})
+    assert text_of(s) == "ab\n$a\n\ncd"
+    // The hand says it can be clicked, beside it is text.
+    let y = TOP + s.notes[0].l.rows[1].y + 30.0
+    on(mut s, .Hover { x: PAD_LEFT + 30.0, y })
+    assert s.cursor is .Hand
+    on(mut s, .Hover { x: PAD_LEFT + 30.0, y: TOP + 5.0 })
+    assert s.cursor is .Text
+}
+
+test "Backspace and Delete take a picture whole and never join it with text" {
+    let a = mark(A)
+    // On the empty line below: first the line goes, then the picture.
+    let s = pictured("ab", "")
+    press(mut s, .Backspace, ui.Mods {})
+    assert text_of(s) == "ab\n$a"
+    press(mut s, .Backspace, ui.Mods {})
+    assert text_of(s) == "ab\n"
+    press(mut s, .Char { ch: 'z' }, CMD)
+    assert text_of(s) == "ab\n$a" && s.notes[0].a.pictures.len() == 1
+    // Before text: the picture is selected, then it goes.
+    let t = pictured("ab", "cd")
+    press(mut t, .Backspace, ui.Mods {})
+    assert text_of(t) == "ab\n$a\ncd" && t.picked_picture() == .Some(0)
+    press(mut t, .Backspace, ui.Mods {})
+    assert text_of(t) == "ab\n\ncd"
+    let u = pictured("ab", "cd")
+    u.notes[0].doc.place(2, false)
+    press(mut u, .Delete, ui.Mods {})
+    assert u.picked_picture() == .Some(0)
+    press(mut u, .Delete, ui.Mods {})
+    assert text_of(u) == "ab\n\ncd"
+    // A selection over text and the picture.
+    let w = pictured("ab", "cd")
+    w.notes[0].doc.select(1, text_of(w).len() - 1)
+    press(mut w, .Backspace, ui.Mods {})
+    assert text_of(w) == "ad"
+}
+
+test "shortcuts, find and lists leave a picture alone" {
+    let a = mark(A)
+    let s = pictured("ab", "cd")
+    press(mut s, .Char { ch: 'a' }, CMD)
+    for c in [bloodnote.command.Command.Bold, .Comment, .Marker, .Check, .Heading, .LineUp, .LineDown] {
+        s.command(c)
+        assert bloodnote_engine.pictures(text_of(s)).len() == 1
+    }
+    let t = pictured("ab", "picture")
+    s.find.any_case = true
+    on(mut t, .Do(.Find))
+    on(mut t, .FindText("picture"))
+    assert t.find.hits.len() == 1
+    on(mut t, .WithText("x"))
+    on(mut t, .Replace { all: true })
+    assert text_of(t) == "ab\n$a\nx"
+    let l = pictured("list\none", "")
+    write(mut l, "two /x")
+    assert text_of(l) == "list\none\n$a\ntwo /x" && l.notes[0].a.markers.len() == 2
+}
+
+/// What the last copy gave to other apps, and whether as an image.
+priv fn given(mut s: State) -> (str, bool) {
+    let out = ("", false)
+    for f in std.mem.take(mut s.fx) {
+        if f is .Copy(t) { out = (t.clone(), false) }
+        if f is .CopyPictures { text, picture } { out = (text.clone(), picture.is_some()) }
+    }
+    out
+}
+
+test "copy and cut keep pictures for Bloodnote and give other apps an image or a word" {
+    let a = mark(A)
+    let s = pictured("ab", "cd")
+    // Storage knows by now.
+    s.arriving.clear()
+    click(mut s, 0, 1, false)
+    press(mut s, .Char { ch: 'c' }, CMD)
+    assert given(mut s) == ("[Picture]", true) && s.clip == a
+    press(mut s, .Char { ch: 'a' }, CMD)
+    press(mut s, .Char { ch: 'x' }, CMD)
+    assert given(mut s) == ("ab\n[Picture]\ncd", false)
+    assert text_of(s) == ""
+    assert s.spare_pictures() == [A.clone()]
+    // It arrives in another note, which owns it from then on.
+    write(mut s, "left")
+    on(mut s, .Do(.New))
+    write(mut s, "new ")
+    on(mut s, .PastedOwn)
+    assert text_of(s) == "new ab\n$a\ncd" && s.notes[s.cur].a.pictures.len() == 1
+    let owned: Vec<i64> = []
+    for f in s.fx { if f is .Own { id, .. } { owned.push(id) } }
+    assert owned == [s.notes[s.cur].id]
+    // Alone it takes a line wherever the caret is.
+    s.clip = a.clone()
+    s.clip_pictures = [A.clone()]
+    s.notes[s.cur].doc.place(1, false)
+    on(mut s, .PastedOwn)
+    assert text_of(s).starts_with("n\n$a\new ab\n$a")
+    // Without a picture nothing changes.
+    let p = app(["plain"])
+    press(mut p, .Char { ch: 'c' }, CMD)
+    assert given(mut p) == ("plain", false) && p.clip == ""
+}
+
+test "a name alone shows nothing: not from a paste, a link, a file or another note" {
+    let a = mark(A)
+    let s = pictured("", "")
+    on(mut s, .Do(.New))
+    on(mut s, .Pasted { text: a.clone(), plain: true })
+    s.fx.clear()
+    assert text_of(s) == a && s.notes[s.cur].a.pictures.is_empty() && s.wanted_pictures(2.0).len() == 1
+    assert s.outgoing_pictures().is_empty() && !s.markdown("f", [(A.clone(), "x.png")]).contains(A)
+    press(mut s, .Char { ch: 'c' }, CMD)
+    assert s.clip == ""
+    on(mut s, .Mac(.Url(bloodnote_mac.parse_url("bloodnote://x-callback-url/appendToCurrent?content=%0A[picture:$A]")?)))
+    on(mut s, .Mac(.Url(bloodnote_mac.parse_url("bloodnote://x-callback-url/createNote?content=[picture:$A]")?)))
+    assert s.notes[s.cur].a.pictures.is_empty() && text_of(s) == a
+    for f in s.fx { assert !(f is .Own { .. }) }
+    // A note's own picture may come back by its name: it shows nothing new.
+    on(mut s, .Do(.Previous))
+    on(mut s, .Do(.Previous))
+    assert s.notes[s.cur].a.pictures.len() == 1
+    // Neither a search from another app nor a note's title gives the name away.
+    assert !s.found_json("").contains(A)
+    assert s.found_json("[Picture]").contains("[Picture]")
+}
+
+test "a paste takes the picture unless there is text that says more" {
+    let c = bloodnote_mac.Clipboard { image: true, change: 7 }
+    assert what_to_paste(c, 0, "") is .Pictures(1)
+    for name in ["Screenshot 2026-12-30 at 10.00.00.png", "https://example.com/a?b=c", "data:image/png;base64,AAAA", "file:///x/y.heic", " \n"] {
+        assert what_to_paste(bloodnote_mac.Clipboard { text: name.clone(), image: true }, 0, "") is .Pictures(1)
+    }
+    for text in ["Total\t5", "see https://example.com", "two\nlines.png"] { assert what_to_paste(bloodnote_mac.Clipboard { text: text.clone(), image: true }, 0, "") is .Text(_) }
+    assert what_to_paste(bloodnote_mac.Clipboard { text: "a.png\nb.png", files: 2 }, 0, "") is .Pictures(2)
+    assert what_to_paste(bloodnote_mac.Clipboard { files: 5000 }, 0, "") is .Pictures(20)
+    assert what_to_paste(bloodnote_mac.Clipboard { text: "https://example.com" }, 0, "") is .Text(_)
+    assert what_to_paste(bloodnote_mac.Clipboard {}, 0, "") is .Nothing
+    // Its own copy, until something else is copied.
+    assert what_to_paste(c, 7, "x") is .Own && what_to_paste(c, 6, "x") is .Pictures(1) && what_to_paste(c, 7, "") is .Pictures(1)
+    assert what_to_paste(bloodnote_mac.Clipboard {}, 0, "x") is .Nothing
+}
+
+test "the menu, and text from a picture goes below it" {
+    let a = mark(A)
+    let s = pictured("ab", "cd")
+    s.fx.clear()
+    click(mut s, 0, 1, true)
+    assert s.picked_picture() == .Some(0)
+    let asked = false
+    for f in s.fx { if f is .Mac(.PictureMenu) { asked = true } }
+    assert asked
+    on(mut s, .Mac(.PictureMenu(2)))
+    let read = false
+    for f in s.fx { if f is .Mac(.ReadPicture { picture, .. }) && picture == A { read = true } }
+    assert read
+    on(mut s, .Mac(.PictureText { id: s.notes[0].id, picture: A.clone(), nth: 0, text: "one\ntwo" }))
+    assert text_of(s) == "ab\n$a\none\ntwo\ncd"
+    press(mut s, .Char { ch: 'z' }, CMD)
+    assert text_of(s) == "ab\n$a\ncd"
+    click(mut s, 0, 1, true)
+    on(mut s, .Mac(.PictureMenu(5)))
+    assert text_of(s) == "ab\n\ncd"
+    // Gone meanwhile, or none at all.
+    on(mut s, .Mac(.PictureText { id: s.notes[0].id, picture: A.clone(), nth: 0, text: "late" }))
+    assert text_of(s) == "ab\n\ncd"
+    s.fx.clear()
+    on(mut s, .Do(.PictureText))
+    on(mut s, .Mac(.PictureMenu(0)))
+    assert s.fx.is_empty()
+}
+
+test "a drop goes where the pointer is, also below the last line" {
+    let a = mark(A)
+    let s = app(["one\ntwo\nthree"])
+    on(mut s, .Mac(.DropAt { x: PAD_LEFT + 500.0, y: TOP + 36.0 }))
+    on(mut s, .Mac(.PictureIn { id: s.notes[0].id, picture: A.clone(), size: bloodnote.store.Size { w: 9, h: 9, scale: 1 } }))
+    assert text_of(s) == "one\ntwo\n$a\n\nthree"
+    on(mut s, .Mac(.DropAt { x: 5.0, y: 400.0 }))
+    assert s.notes[0].doc.caret == text_of(s).len()
+    // The note it was meant for is gone: a new one takes it.
+    on(mut s, .Mac(.PictureIn { id: 999, picture: B.clone(), size: bloodnote.store.Size { w: 9, h: 9, scale: 1 } }))
+    assert s.notes.len() == 2 && s.notes[1].a.pictures.len() == 1
+}
+
+test "exports link, place or name the pictures" {
+    let s = pictured("# Trip\nab", "cd")
+    let files: Vec<(str, str)> = [(A.clone(), "picture-1.png")]
+    assert s.markdown("My trip (1) pictures", files) == "# Trip\nab\n![Picture 1](My%20trip%20%281%29%20pictures/picture-1.png)\ncd"
+    assert s.whole() == "# Trip\nab\n[Picture]\ncd"
+    let (note, order) = s.printed()
+    assert note.title == "Trip" && note.body == "ab\n$FIGURE\ncd" && order == [A.clone()]
+    assert !(s.export_url(.Bear)?).contains(A) && !(s.export_url(.Obsidian)?).contains(A)
+    // A picture first is no title, and a stray object character takes nobody's place.
+    let t = pictured("", "x$FIGURE")
+    let (first, one) = t.printed()
+    assert first.title == "" && first.body == "$FIGURE\nx" && one.len() == 1
+}
+
+test "a search card and the list have the picture or a word for it, never its name" {
+    let s = pictured("Trip", "")
+    assert listed(text_of(s)) == "Trip\nPicture\n"
+    on(mut s, .Do(.Search))
+    on(mut s, .Query("abcdefgh"))
+    assert s.search.hits.is_empty()
+    on(mut s, .Query(""))
+    assert s.wanted_pictures(2.0).is_empty()
+    s.prefs.cards = true
+    let w = s.wanted_pictures(2.0)
+    assert w.len() == 1 && w[0].small && w[0].h == 88
+}
+
+test "every state with pictures draws" {
+    let s = pictured("ab", "cd")
+    on(mut s, .Do(.New))
+    on(mut s, .Mac(.PictureIn { id: s.notes[1].id, picture: B.clone(), size: bloodnote.store.Size { w: 3000, h: 9000, scale: 1 } }))
+    let shown = [false, true]
+    let drawn: u64 = 0
+    for texture in shown {
+        if texture { s.textures.push(Texture { id: B.clone(), small: false, raw: 1, w: 2, h: 2 }) }
+        for cards in shown {
+            s.prefs.cards = cards
+            for panel in [Panel.None, .Search, .Find] {
+                s.panel = panel
+                for x in [0.0f32, 200.0, -200.0] {
+                    s.slide.x = x
+                    if x < 0.0 { s.cur = 0 } else { s.cur = 1 }
+                    s.look_up()
+                    s.arrange_all()
+                    s.notes[s.cur].doc.select(0, s.notes[s.cur].doc.text.len())
+                    s.notes[s.cur].scroll = 30.0
+                    let w = ui.Scene.open<Msg>(512, 360.0, 412.0)
+                    let sh = ui.FakeShell {}
+                    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(.Note, s, mut v) })
+                    drawn += 1
+                }
+            }
+        }
+    }
+    assert drawn == 36
+}
+
+test "whatever is done to a note, its pictures stay whole and undo brings everything back" {
+    verify.property(seed: 2027, trials: 60) { mut t =>
+        let s = pictured("list\nab 5 + 3 =", "cd")
+        let start = text_of(s)
+        s.notes[0].doc.undo.clear()
+        s.clip = "x\n${mark(A)}\ny"
+        s.clip_pictures = [A.clone()]
+        let keys: [ui.KeyIn; 13] = [.Left, .Right, .Up, .Down, .Backspace, .Delete, .Enter, .Tab, .Space, .Home, .End, .Char { ch: 'x' }, .Char { ch: 'a' }]
+        let good = true
+        for _ in 0..t.pick(60) {
+            match t.pick(12) {
+                0 | 1 | 2 | 3 | 4 | 5 => {
+                    let k = t.pick(13)
+                    press(mut s, keys[k], ui.Mods { shift: t.pick(3) == 0, opt: t.pick(5) == 0, cmd: k > 10 || t.pick(9) == 0 })
+                }
+                6 | 7 => write(mut s, ["a", "/x", "- ", "é", "]", "[picture:"][t.pick(6)])
+                8 => on(mut s, .PastedOwn)
+                9 => on(mut s, .Pasted { text: ["[picture:$A]", "a\n[picture:$B]b", "[picture:"][t.pick(3)].clone(), plain: t.pick(2) == 0 })
+                10 => click(mut s, 0, 1 + t.pick(3).to_u32(), t.pick(4) == 0)
+                _ => s.command([bloodnote.command.Command.Bold, .Comment, .Marker, .LineUp, .LineDown, .Check, .Heading][t.pick(7)])
+            }
+            let d = s.notes[s.cur].doc
+            let whole: u64 = 0
+            for p in bloodnote_engine.pictures(d.text) {
+                if p.id == A { whole += 1 }
+                if p.id == A && ((d.caret > p.start && d.caret < p.end) || (d.anchor > p.start && d.anchor < p.end)) { good = false }
+            }
+            if whole != d.text.split(mark(A)).len() - 1 || !d.text.is_char_boundary(d.caret) || s.notes.len() != 1 { good = false }
+            let _ = s.wanted_pictures(2.0)
+        }
+        while s.notes[0].doc.undo_step() {}
+        good && text_of(s) == start
+    }
+}
+
+test "copied along with a picture of its own, a foreign name stays text wherever it is pasted" {
+    let (a, b) = (mark(A), mark(B))
+    // B is in storage and belongs to another note; this one has A, and B's name as text.
+    let s = pictured("ab", "
+$b
+")
+    assert s.pictures.contains(B) && s.notes[0].a.pictures.len() == 1
+    for new in [false, true] {
+        press(mut s, .Char { ch: 'a' }, CMD)
+        press(mut s, .Char { ch: 'c' }, CMD)
+        assert s.clip.contains(b) && s.spare_pictures().contains(A) && !s.spare_pictures().contains(B)
+        s.fx.clear()
+        if new { on(mut s, .Do(.New)) }
+        on(mut s, .PastedOwn)
+        assert text_of(s).contains(a) && text_of(s).contains(b)
+        for p in s.notes[s.cur].a.pictures { assert p.id == A }
+        assert !s.notes[s.cur].a.pictures.is_empty() && s.notes[s.cur].doc.pictures == [A.clone()]
+        for f in s.fx { if f is .Own { picture, .. } { assert picture == A } }
+    }
+    // The foreign name alone is no picture to paste either.
+    s.clip = b.clone()
+    on(mut s, .Do(.New))
+    on(mut s, .PastedOwn)
+    assert !s.notes[s.cur].doc.pictures.contains(B) && s.notes[s.cur].a.pictures.is_empty()
+}
+
+test "of two equal pictures, the text goes below the one that was meant" {
+    let a = mark(A)
+    let s = pictured("ab", "cd")
+    s.notes[0].doc.place(text_of(s).len(), false)
+    on(mut s, .Mac(.PictureIn { id: s.notes[0].id, picture: A.clone(), size: bloodnote.store.Size { w: 90, h: 30, scale: 1 } }))
+    assert text_of(s) == "ab
+$a
+cd
+$a
+"
+    s.fx.clear()
+    click(mut s, 1, 1, false)
+    on(mut s, .Do(.PictureText))
+    let asked: Option<u64> = .None
+    for f in s.fx { if f is .Mac(.ReadPicture { nth, .. }) { asked = .Some(nth) } }
+    assert asked == .Some(1)
+    on(mut s, .Mac(.PictureText { id: s.notes[0].id, picture: A.clone(), nth: 1, text: "two" }))
+    assert text_of(s) == "ab
+$a
+cd
+$a
+two
+"
+    on(mut s, .Mac(.PictureText { id: s.notes[0].id, picture: A.clone(), nth: 0, text: "one" }))
+    assert text_of(s) == "ab
+$a
+one
+cd
+$a
+two
+"
+    // One of them went meanwhile.
+    on(mut s, .Mac(.PictureText { id: s.notes[0].id, picture: A.clone(), nth: 7, text: "x" }))
+    assert text_of(s) == "ab
+$a
+one
+cd
+$a
+x
+two
+"
+}
+
+test "a drag that starts on a picture has it in the selection, up and down" {
+    let a = mark(A)
+    let s = pictured("first
+ab", "cd
+last")
+    let row = s.notes[0].l.rows[2]
+    let (x, y) = (PAD_LEFT + 60.0, TOP + row.y + 30.0)
+    on(mut s, .Down { x, y, clicks: 1, mods: ui.Mods {}, right: false })
+    on(mut s, .Drag { x: x + 5.0, y: y + 5.0 })
+    assert s.notes[0].doc.selected() == a
+    on(mut s, .Drag { x: PAD_LEFT, y: TOP + 5.0 })
+    assert s.notes[0].doc.selected() == "first
+ab
+$a"
+    // Beside the picture, on both sides.
+    on(mut s, .Drag { x: 10.0, y })
+    assert s.notes[0].doc.selected() == a
+    on(mut s, .Drag { x: PAD_LEFT + 400.0, y: TOP + row.y + row.h + 5.0 })
+    assert s.notes[0].doc.selected() == "$a
+cd"
+    on(mut s, .Drag { x, y })
+    assert s.notes[0].doc.selected() == a
+    on(mut s, .Up)
+    on(mut s, .Down { x: PAD_LEFT, y: TOP + 5.0, clicks: 1, mods: ui.Mods { shift: true }, right: false })
+    assert s.notes[0].doc.selected() == "first
+ab
+$a"
+    on(mut s, .Up)
+    // A drag from text is as it was.
+    on(mut s, .Down { x: PAD_LEFT, y: TOP + 5.0, clicks: 1, mods: ui.Mods {}, right: false })
+    on(mut s, .Drag { x, y })
+    assert s.notes[0].doc.selected().starts_with("first
+ab
+")
+}
+
+test "a picture that arrives while its note is destroyed survives in storage" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloodnote")?
+        defer std.r#test.TempDir.close(move t)?
+        let store = bloodnote.store.Store.open(t.path())?
+        defer bloodnote.store.Store.close(move store)
+        let s = app(["old", ""])
+        let gone = s.notes[1].id
+        store.add(gone, "", 1)?
+        let size = bloodnote.store.Size { w: 9, h: 9, scale: 1 }
+        // As `keep_picture` does it: the bytes at once, the right with the turn's effects.
+        store.keep_picture(A, "png", size, "bytes")?
+        on(mut s, .Do(.Previous))
+        on(mut s, .Mac(.PictureIn { id: gone, picture: A.clone(), size }))
+        let order: Vec<str> = []
+        for f in std.mem.take(mut s.fx) {
+            if f is .Destroy { id } {
+                order.push("destroy")
+                store.destroy(id, s.spare_pictures())?
+            }
+            if f is .Own { id, picture } {
+                order.push("own")
+                store.own_picture(id, picture)?
+            }
+        }
+        assert order == ["destroy", "own"]
+        assert store.picture(A)? is .Some(_)
+    }
+}

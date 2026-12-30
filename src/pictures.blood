@@ -1,0 +1,314 @@
+/// Pictures in a note. In the text each is a line of its own that names it (`bloodnote_engine.pictures`);
+/// here are their sizes, and what the caret, the pointer and the clipboard do with them. Which ones a
+/// note may show is in `Doc.pictures`, never decided by its text.
+namespace bloodnote.app
+
+/// The pictures of a note that it may show and that are in storage.
+fn State.pictures_in(s: State, d: bloodnote.editor.Doc) -> Vec<bloodnote.analysis.Picture> {
+    let out: Vec<bloodnote.analysis.Picture> = []
+    if d.pictures.is_empty() { return out }
+    for p in bloodnote_engine.pictures(d.text) {
+        if !d.pictures.contains(p.id) { continue }
+        let .Some(z) = s.pictures.get_view(p.id) else { continue }
+        out.push(bloodnote.analysis.Picture { lo: p.start, hi: p.end, id: p.id.clone(), w: z.w.to_f32() / z.scale.to_f32(), h: z.h.to_f32() / z.scale.to_f32() })
+    }
+    out
+}
+
+/// A note's text for lists and search, with a word for each picture.
+pub fn listed(text: str) -> str { bloodnote_engine.replace_pictures(text, { _, _ => "Picture" }) }
+
+/// A note's text for whoever can't be given its pictures.
+pub fn without_pictures(text: str) -> str { bloodnote_engine.replace_pictures(text, { _, _ => "[Picture]" }) }
+
+/// The picture that is selected, and nothing else is.
+pub fn State.picked_picture(s: State) -> Option<u64> {
+    if !s.entered { return .None }
+    let n = s.notes[s.cur]
+    for i in 0..n.a.pictures.len() { if n.a.pictures[i].lo == n.doc.lo() && n.a.pictures[i].hi == n.doc.hi() { return .Some(i) } }
+    .None
+}
+
+/// The picture a command is about: the selected one, the one the caret stands beside, or the only one.
+priv fn State.picture_here(s: State) -> Option<u64> {
+    if s.picked_picture() is .Some(p) { return .Some(p) }
+    let n = s.notes[s.cur]
+    for i in 0..n.a.pictures.len() { if s.entered && !n.doc.has_selection() && (n.doc.caret == n.a.pictures[i].lo || n.doc.caret == n.a.pictures[i].hi) { return .Some(i) } }
+    if n.a.pictures.len() == 1 { .Some(0) } else { .None }
+}
+
+/// Selects a picture of the current note.
+fn State.pick_picture(mut s: State, p: u64) {
+    let i = s.cur
+    let (lo, hi) = (s.notes[i].a.pictures[p].lo, s.notes[i].a.pictures[p].hi)
+    s.entered = true
+    s.notes[i].doc.select(lo, hi)
+    s.drag_from = lo
+    s.drag_to = hi
+    s.solid_caret()
+}
+
+fn State.open_picture(mut s: State, p: u64) { s.fx.push(.Mac(.ShowPicture(s.notes[s.cur].a.pictures[p].id.clone()))) }
+
+/// A right click: a picture has a menu.
+fn State.menu_at(mut s: State, x: f32, y: f32) {
+    if !(s.panel is .None | .Find) || s.slide.x != 0.0 { return }
+    s.arrange(s.cur)
+    let (_, tx, ty) = s.at(x, y)
+    let .Some(p) = s.notes[s.cur].l.picture_at(tx, ty) else { return }
+    s.pick_picture(p)
+    s.fx.push(.Mac(.PictureMenu))
+}
+
+/// What a picture's menu offers.
+pub const PICTURE_MENU: [str; 6] = ["Open", "Copy", "Get Text from Picture", "-", "Cut", "Delete"]
+
+/// Does entry `n` of the menu to the selected picture.
+fn State.picture_chosen(mut s: State, n: u64) {
+    let .Some(p) = s.picked_picture() else { return }
+    match n {
+        0 => { s.open_picture(p) }
+        1 => { s.copy_out() }
+        2 => { s.read_picture() }
+        4 => {
+            s.give(s.copied())
+            s.erase(false, .Grapheme)
+            s.follow()
+        }
+        5 => {
+            s.erase(false, .Grapheme)
+            s.follow()
+        }
+        _ => {}
+    }
+}
+
+/// Has the text in a picture read, to put it below.
+fn State.read_picture(mut s: State) {
+    s.arrange(s.cur)
+    let .Some(p) = s.picture_here() else {
+        s.say(if s.notes[s.cur].a.pictures.is_empty() { "No picture in this note" } else { "Click a picture first" })
+        return
+    }
+    let picture = s.notes[s.cur].a.pictures[p].id.clone()
+    let nth: u64 = 0
+    for q in 0..p { if s.notes[s.cur].a.pictures[q].id == picture { nth += 1 } }
+    s.fx.push(.Mac(.ReadPicture { id: s.notes[s.cur].id, picture, nth }))
+}
+
+/// Puts the text read from `picture` below it. The note may have it several times: below the one with
+/// `nth` of them before it, or the last if some went meanwhile.
+fn State.put_below(mut s: State, id: i64, picture: str, nth: u64, text: str) {
+    let .Some(i) = s.index_of(id) else { return }
+    let same = [p.end for p in bloodnote_engine.pictures(s.notes[i].doc.text) if p.id == picture]
+    if !same.is_empty() {
+        let end = same[std.num.min(nth, same.len() - 1)]
+        s.notes[i].doc.replace(end, end, "\n$text", false)
+        s.arrange(i)
+        if i == s.cur {
+            s.entered = true
+            s.follow()
+        }
+        s.say("Text read from the picture")
+        return
+    }
+    s.say("That picture is gone")
+}
+
+/// Storage has `picture`: puts it where the caret of note `id` is, on a line of its own, and the caret
+/// on the line below. In a new note if that one is gone.
+fn State.put_picture(mut s: State, id: i64, picture: str, size: bloodnote.store.Size) {
+    s.pictures.insert(picture.clone(), size)
+    let i = s.index_of(id) ?? {
+        s.add_note("")
+        s.cur
+    }
+    s.arrange(i)
+    if i == s.cur && !s.entered { s.enter(true) }
+    s.own(i, picture)
+    // The keyword has the first line to itself.
+    let first = bloodnote.text.line_end(s.notes[i].doc.text, 0)
+    if s.notes[i].doc.hi() <= first && !(s.notes[i].a.mode is .Plain) {
+        s.notes[i].doc.place(first, false)
+        s.arrange(i)
+    }
+    let lo = s.notes[i].doc.lo()
+    let lead = if lo == bloodnote.text.line_start(s.notes[i].doc.text, lo) { "" } else { "\n" }
+    s.notes[i].write("$lead${bloodnote_engine.picture_marker(picture)}\n", false)
+    if i == s.cur { s.follow() } else { s.arrange(i) }
+}
+
+/// Lets note `i` show `picture`.
+priv fn State.own(mut s: State, i: u64, picture: str) {
+    if s.notes[i].doc.pictures.contains(picture) { return }
+    s.notes[i].doc.pictures.push(picture.clone())
+    s.arriving.push(picture.clone())
+    s.rules += 1
+    s.fx.push(.Own { id: s.notes[i].id, picture: picture.clone() })
+}
+
+/// Puts `rich`, the note's own text, on the clipboard: for other apps without the names of pictures.
+fn State.give(mut s: State, rich: str) {
+    let shown: Vec<str> = []
+    for p in bloodnote_engine.pictures(rich) { if s.notes[s.cur].doc.pictures.contains(p.id) { shown.push(p.id.clone()) } }
+    if shown.is_empty() {
+        s.clip = ""
+        s.clip_pictures.clear()
+        s.fx.push(.Copy(rich.clone()))
+        return
+    }
+    s.clip = rich.clone()
+    s.clip_pictures = shown.clone()
+    let alone = rich.trim() == bloodnote_engine.picture_marker(shown[0])
+    s.fx.push(.CopyPictures { text: without_pictures(rich), picture: if alone { .Some(shown[0].clone()) } else { .None } })
+}
+
+/// Pastes what was last copied here, pictures included.
+fn State.paste_own(mut s: State) {
+    let rich = s.clip.clone()
+    if rich.is_empty() { return }
+    if !s.entered { s.enter(true) }
+    let i = s.cur
+    // Only what the first note could show. A name that was mere text there is mere text here.
+    for id in s.clip_pictures.clone() { if s.pictures.contains(id) { s.own(i, id) } }
+    s.arrange(i)
+    let found = bloodnote_engine.pictures(rich)
+    if found.len() == 1 && rich.trim() == bloodnote_engine.picture_marker(found[0].id) && s.clip_pictures.contains(found[0].id) && s.pictures.lookup(found[0].id) is .Some(size) {
+        let note = s.notes[i].id
+        s.put_picture(note, found[0].id, size)
+        return
+    }
+    s.notes[i].write(rich, false)
+    s.follow()
+}
+
+/// The pictures to keep when a note is destroyed, though no note in storage may show them: a paste could
+/// still bring them back, or their note is only now being told.
+pub fn State.spare_pictures(s: State) -> Vec<str> {
+    let out = s.clip_pictures.clone()
+    for id in s.arriving { out.push(id.clone()) }
+    out
+}
+
+/// Backspace at the start of a line below a picture, or Delete at the end of the line above one, would
+/// join the two. An empty line just goes; otherwise the picture is selected, and the next press takes it.
+fn State.stops_at_picture(mut s: State, right: bool) -> bool {
+    let i = s.cur
+    let d = s.notes[i].doc
+    if d.has_selection() { return false }
+    let (lo, hi) = (bloodnote.text.line_start(d.text, d.caret), bloodnote.text.line_end(d.text, d.caret))
+    if lo == hi { return false }
+    for p in 0..s.notes[i].a.pictures.len() {
+        let one = s.notes[i].a.pictures[p]
+        if if right { d.caret == hi && one.lo == hi + 1 && one.hi != hi } else { d.caret == lo && one.hi + 1 == lo } {
+            s.pick_picture(p)
+            return true
+        }
+    }
+    false
+}
+
+// What there is to paste
+
+pub enum Paste {
+    Nothing
+    /// Copied here, and nothing since.
+    Own
+    Text(str)
+    /// This many images, one of them unless they are files.
+    Pictures(u64)
+}
+
+/// The most image files one paste takes.
+const MOST_FILES: u64 = 20
+
+/// What a paste takes from the clipboard. `copied` is the clipboard's number after the note's last copy.
+pub fn what_to_paste(c: bloodnote_mac.Clipboard, copied: u64, clip: str) -> Paste {
+    if copied > 0 && c.change == copied && !clip.is_empty() { return .Own }
+    // Finder puts the names of copied files next to them.
+    if c.files > 0 { return .Pictures(std.num.min(c.files, MOST_FILES)) }
+    if c.image && (c.text.trim().is_empty() || names_picture(c.text)) { return .Pictures(1) }
+    // Text wins over a picture of it, such as a spreadsheet puts next to its cells.
+    if c.text.is_empty() { .Nothing } else { .Text(c.text.clone()) }
+}
+
+/// Whether text next to an image says no more than what the image is called or where it is from.
+pub fn names_picture(text: str) -> bool {
+    let t = text.trim()
+    if t.contains("\n") { return false }
+    let low = std.text.ascii_lower_str(t)
+    if !t.contains(" ") { for start in ["http://", "https://", "file://", "data:image/", "blob:"] { if low.starts_with(start) { return true } } }
+    for end in [".png", ".jpg", ".jpeg", ".heic", ".heif", ".gif", ".tif", ".tiff", ".webp", ".bmp", ".svg", ".avif"] { if low.ends_with(end) { return true } }
+    false
+}
+
+// Drawing
+
+/// A picture somebody will want to see soon, at the size in pixels it is drawn.
+@derive(Eq, Show)
+pub struct Want { id: str, small: bool, w: u64, h: u64 }
+
+/// How many search cards show a picture. `ui` holds 256 at a time.
+const MOST_CARDS: u64 = 80
+pub const CARD_PICTURE: f32 = 44.0
+
+/// The pictures on screen or half a screen away, at `k` pixels to a point: on the note, on its
+/// neighbours, which a swipe shows at once, or on the search cards.
+pub fn State.wanted_pictures(s: State, k: f32) -> Vec<Want> {
+    let out: Vec<Want> = []
+    if s.panel is .Search {
+        if !s.prefs.cards { return out }
+        for id in s.search.hits {
+            if out.len() >= MOST_CARDS { break }
+            let .Some(i) = s.index_of(id) else { continue }
+            if s.first_picture(i) is .Some(p) {
+                let (w, h) = card_size(p.w, p.h, s.card_width() - 18.0)
+                push_want(mut out, Want { id: p.id.clone(), small: true, w: pixels(w, k), h: pixels(h, k) })
+            }
+        }
+        return out
+    }
+    if s.panel is .Void { return out }
+    for i in std.num.max(s.cur, 1) - 1..std.num.min(s.cur + 2, s.notes.len()) {
+        let n = s.notes[i]
+        for r in n.l.rows {
+            let .Some(p) = r.picture else { continue }
+            let y = TOP + r.y - n.scroll
+            if y > s.h * 1.5 || y + r.h < s.h * -0.5 { continue }
+            push_want(mut out, Want { id: n.a.pictures[p].id.clone(), small: false, w: pixels(n.l.cells[r.first].w, k), h: pixels(r.tall, k) })
+        }
+    }
+    out
+}
+
+priv fn push_want(mut out: Vec<Want>, move w: Want) { if !out.contains(w) { out.push(move w) } }
+priv fn pixels(points: f32, k: f32) -> u64 { std.num.clamp(std.f32.round(points * k), 1.0, 4096.0).to_u64() }
+
+/// The first picture of note `i` among the lines a card has room for.
+fn State.first_picture(s: State, i: u64) -> Option<bloodnote.analysis.Picture> {
+    for p in move s.pictures_in(s.notes[i].doc) {
+        let above: u64 = 0
+        for k in 0..p.lo { if s.notes[i].doc.text.byte(k) == '\n' { above += 1 } }
+        return if above < 6 { .Some(p) } else { .None }
+    }
+    .None
+}
+
+/// How large a picture of `w` by `h` points is on a card with `room` points of width.
+pub fn card_size(w: f32, h: f32, room: f32) -> (f32, f32) {
+    let k = std.num.min(1.0, std.num.min(room / std.num.max(w, 1.0), CARD_PICTURE / std.num.max(h, 1.0)))
+    (std.num.max(w * k, 1.0), std.num.max(h * k, 1.0))
+}
+
+pub fn State.card_width(s: State) -> f32 {
+    let cols = std.num.max((s.w / 150.0).to_u64(), 2)
+    (s.w - 24.0 - (cols - 1).to_f32() * 8.0) / cols.to_f32()
+}
+
+/// The window's name for a picture, 0 while it has none.
+pub fn State.texture(s: State, id: str, small: bool) -> u32 {
+    for t in s.textures { if t.small == small && t.id == id { return t.raw } }
+    // Better one of the wrong size than none.
+    for t in s.textures { if t.id == id { return t.raw } }
+    0
+}

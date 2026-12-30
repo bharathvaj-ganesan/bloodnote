@@ -1,7 +1,7 @@
 # Film shot: three changes of theme.
 theme Bloodnote Dark
 window 326 373
-text L
+text M
 notes
 math: Party
 guests: 40

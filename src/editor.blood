@@ -22,6 +22,9 @@ pub struct Doc {
     typing: bool = false
     /// Goes up with every change of the text.
     rev: u64 = 0
+    /// The pictures this note may show. A name that comes in with text, from a link or a paste, isn't
+    /// here and stays text.
+    pictures: Vec<str> = []
 }
 
 const HISTORY: u64 = 400
@@ -57,6 +60,24 @@ pub fn Doc.select(mut d: Doc, anchor: u64, caret: u64) {
 /// Replaces `lo..hi`. `typed` steps right after each other undo together, word by word.
 pub fn Doc.replace(mut d: Doc, lo: u64, hi: u64, with: str, typed: bool) {
     if lo > hi || hi > d.text.len() || (lo == hi && with.is_empty()) { return }
+    if !d.pictures.is_empty() {
+        // Whatever the edit, a picture stays whole and alone on its line.
+        let (from, to) = (bloodnote.text.line_start(d.text, lo), bloodnote.text.line_end(d.text, hi))
+        let line = "${d.text[from..lo]}$with${d.text[hi..to]}"
+        if line.contains(bloodnote_engine.PICTURE_OPEN) {
+            let (parted, at) = bloodnote_engine.part_pictures(line, lo - from + with.len(), d.pictures)
+            if parted == d.text[from..to] {
+                d.place(from + at, false)
+                return
+            }
+            if parted != line {
+                d.typing = false
+                d.replace(from, to, parted, false)
+                d.place(from + at, false)
+                return
+            }
+        }
+    }
     let joined = false
     if typed && d.typing && lo == hi && d.undo.len() > 0 {
         let k = d.undo.len() - 1
@@ -131,6 +152,8 @@ pub fn Doc.take(mut d: Doc, e: bloodnote_engine.Edited) {
         while !d.text.is_char_boundary(d.text.len() - same) || !e.text.is_char_boundary(e.text.len() - same) { same -= 1 }
         let with = e.text[lo..e.text.len() - same].clone()
         d.replace(lo, d.text.len() - same, with, false)
+        // Lines were broken around a picture, so `e` no longer says where the caret is.
+        if d.text != e.text { return }
     }
     d.select(e.from, e.to)
 }

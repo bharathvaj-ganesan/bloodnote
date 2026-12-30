@@ -15,6 +15,8 @@ test "events from the shim are typed" {
     assert event_from(raw(5, 0, 0, 0, 0), "bloodnote://x-callback-url/hotkey") == .Some(.UrlOpened(.Hotkey))
     assert event_from(raw(5, 0, 0, 0, 0), "other://") == .Some(.UrlRefused(.NotOurs))
     assert event_from(raw(5, 0, -7, 0, 0), "") == .Some(.UrlRefused(.TooLong))
+    assert event_from(raw(9, 40, 0, 3, 30), "") == .Some(.ImageDropped { job: Job { id: 3 }, x: 40, y: 30, more: false })
+    assert event_from(raw(9, 40, 1, 4, 30), "") == .Some(.ImageDropped { job: Job { id: 4 }, x: 40, y: 30, more: true })
     assert event_from(raw(99, 0, 0, 0, 0), "") == .None
 }
 

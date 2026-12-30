@@ -128,6 +128,14 @@ priv fn appearance(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     }
     heading(mut v, "Text", c)
     choice(mut v, "size", "Size", bloodnote.prefs.SIZES, p.size, c) { i => .Size(i) }
+    line(mut v, "font", "Font", c) { mut v =>
+        v.row("set", ui.Box { w: .Hug, gap: 3.0, align: .Center }) { mut v =>
+            for i in 0..bloodnote.typeface.NAMES.len() {
+                let own = ui.Font { size_pt: 11.0, face: SAMPLE + i.to_u8(), explicit_face: true }
+                chip_in(mut v, bloodnote.typeface.NAMES[i], bloodnote.typeface.NAMES[i], own, i == p.font, c, .Set(.Font(i)))
+            }
+        }
+    }
     toggle(mut v, "double", "Double text size", p.double, c, .Double)
     heading(mut v, "Paper", c)
     choice(mut v, "paper", "Type", bloodnote.prefs.PAPERS, bloodnote.prefs.paper_index(p.paper), c) { i => .Paper(i) }
@@ -168,6 +176,9 @@ priv fn editor(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     heading(mut v, "Links", c)
     toggle(mut v, "links", "Detect and highlight links", p.links, c, .Links)
     toggle(mut v, "short", "Shorten long links", p.shorten, c, .Shorten)
+    heading(mut v, "Pictures", c)
+    choice(mut v, "pictures", "When you paste a picture", ["Keep the picture", "Turn it into text"], if p.pictures { 0 } else { 1 }, c) { i => .Pictures(i == 0) }
+    note(mut v, "Shift-Command-V does the other one.", c)
     heading(mut v, "List notes", c)
     choice(mut v, "style", "Lines become", bloodnote.prefs.LIST_STYLES, p.list_style, c) { i => .ListStyle(i) }
     choice(mut v, "done", "A checked item", bloodnote.prefs.ON_CHECK, p.on_check, c) { i => .OnCheck(i) }

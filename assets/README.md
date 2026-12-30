@@ -9,6 +9,7 @@
 | `menubar.svg`, `menubarTemplate.png`, `menubarTemplate@2x.png` | Menu bar, one colour, 18 pt. Load as a template image so macOS colours it |
 | `wordmark.svg` / `wordmark-dark.svg` | The name, for light / dark backgrounds |
 | `themes.png` | A sample note in every theme |
+| `fonts/` | JetBrains Mono, the font of notes, cut down by `make_fonts.sh`, with its licence |
 | `icon-sheet.png`, `concepts/` | The icon ideas that were tried |
 
 The mark is a square note card standing on one corner: three corners are soft, the top one is sharp, and that makes a drop. The two bars are its writing.

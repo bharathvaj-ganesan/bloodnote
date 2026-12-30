@@ -13,6 +13,7 @@
 ///   notes               the lines up to `end` are the notes, split by `---`, the one on screen last;
 ///                       the caret is at the end
 ///   window W H          text XS|S|M|L|XL    theme NAME          light | dark
+///   font NAME           as in Settings, such as `font Classic`
 ///   caret TEXT          puts the caret behind the first TEXT in the note; `caret none` hides it
 ///   timer-speed N       timers run N times faster than the clock
 ///   start               the film's first picture; without it, all steps are filmed
@@ -26,6 +27,7 @@
 /// For checks:
 ///   shot PATH           shot settings PATH  tab N               quit
 ///   press X Y           clicks in Settings  export txt|md|pdf PATH, without the save dialog
+///   picture PATH        puts an image file into the note
 ///   ime TEXT            commit TEXT         hotkey              log
 ///
 /// `src/demo/` has examples.
@@ -33,8 +35,8 @@ namespace bloodnote.script
 
 enum Act {
     Wait(u64), Text(str), Paste(str), Key { code: i32, mods: u32 }, Mouse { kind: u32, x: f32, y: f32, mods: u32 }
-    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Press { x: f32, y: f32 }, Export { to: bloodnote.app.Target, path: str }, Ime { text: str, commit: bool }, Hotkey, Log, Do(bloodnote.command.Command)
-    Start, Notes(Vec<str>), TextSize(u64), Theme(str), Caret(str), Speed(f64), Size { w: f32, h: f32 }, Dark(bool), Quit
+    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Press { x: f32, y: f32 }, Picture(str), Export { to: bloodnote.app.Target, path: str }, Ime { text: str, commit: bool }, Hotkey, Log, Do(bloodnote.command.Command)
+    Start, Notes(Vec<str>), TextSize(u64), Font(u64), Theme(str), Caret(str), Speed(f64), Size { w: f32, h: f32 }, Dark(bool), Quit
 }
 
 pub struct Script { steps: Vec<Act> = [], next: u64 = 0, due: u64 = 0
@@ -192,10 +194,17 @@ pub fn parse(text: str) -> Result<Script, str> {
                 let .Some(n) = size else { return .Err("line $no: text XS, S, M, L or XL") }
                 out.push(.TextSize(n))
             }
+            "font" => {
+                let at: Option<u64> = .None
+                for i in 0..bloodnote.typeface.NAMES.len() { if bloodnote.typeface.NAMES[i] == rest { at = .Some(i) } }
+                let .Some(n) = at else { return .Err("line $no: no font is called $rest") }
+                out.push(.Font(n))
+            }
             "do" => {
                 let .Some(c) = command_of(rest) else { return .Err("line $no: unknown command $rest") }
                 out.push(.Do(c))
             }
+            "picture" => out.push(.Picture(rest))
             "press" => out.push(.Press { x: number(a[0]), y: number(a[a.len() - 1]) })
             "export" => {
                 let to: Option<bloodnote.app.Target> = match a[0] { "txt" => .Some(.Text), "md" => .Some(.Markdown), "pdf" => .Some(.Pdf), _ => .None }
@@ -226,8 +235,8 @@ pub fn Script.from_the_start(c: Script) -> Vec<Act> {
 }
 
 /// Plays what is due. False when the script is over.
-pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodnote.app.Msg>, mut s: bloodnote.app.State, host: u64, live: bool, at: u64) -> bool
-    needs { std.sys.Fs, ui.WindowHost, bloodnote.native.Mac } {
+pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodnote.app.Msg>, mut s: bloodnote.app.State, mut store: bloodnote.store.Store, host: u64, live: bool, at: u64) -> bool
+    needs { std.sys.Fs, std.sys.Stdio, ui.WindowHost, bloodnote.app.Outside } {
     let now = at
     if c.filming && (c.next >= c.steps.len() || now < c.due) {
         // Nothing left to do at this moment: once the window shows it all, it is a picture.
@@ -299,6 +308,7 @@ pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodn
                 r.invalidate_all()
             }
             .TextSize(n) => { bloodnote.app.tell(mut r, mut s, .Set(.Size(n))) }
+            .Font(n) => { bloodnote.app.tell(mut r, mut s, .Set(.Font(n))) }
             .Theme(name) => {
                 if !s.show_theme(name) {
                     c.failed = "no theme is called $name"
@@ -321,6 +331,12 @@ pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodn
             .Press { x, y } => {
                 let host = r.window_handle(.Settings)
                 for kind in [3u64, 4, 5] { let _ = ui.WindowHost.post_event(host, kind, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64()) }
+            }
+            .Picture(path) => {
+                try { bloodnote.app.add_file(mut r, mut s, mut store, path)? } catch { e => {
+                    c.failed = "can't add $path: $e"
+                    return false
+                } }
             }
             .Export { to, path } => { s.fx.push(.Mac(.Export { to, path: .Some(path.clone()) })) }
             .Tab(n) => { bloodnote.app.tell(mut r, mut s, .Tab(n)) }
