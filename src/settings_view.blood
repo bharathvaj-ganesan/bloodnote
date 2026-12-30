@@ -27,6 +27,8 @@ fn draw_settings(s: State, mut v: ui.View<Msg>) {
         match move e.kind {
             .Key { key, .. } => if s.recording { .Send(.Recorded { key, mods: e.mods }) } else { .Pass }
             .Text { .. } => if s.recording { .Take } else { .Pass }
+            .Move => .Send(.SettingsHover)
+            .Leave => .Send(.SettingsLeave)
             _ => .Pass
         }
     }
@@ -59,6 +61,7 @@ priv fn toggle(mut v: ui.View<Msg>, key: str, label: str, on: bool, c: bloodnote
     }
     v.on_click(.Set(move x))
     v.describe_switch(on)
+    aim(mut v, .Hand)
 }
 
 priv fn choice(mut v: ui.View<Msg>, key: str, label: str, names: [str], at: u64, c: bloodnote.theme.Colors, pick: |u64| -> Setting) {
@@ -162,6 +165,7 @@ priv fn notes(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
     heading(mut v, "Export", c)
     line(mut v, "vault", "Obsidian vault", c) { mut v =>
         v.field("name", "Last opened", s.mac.vault, ui.FieldSpec { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 26.0 }, style: v.style(small_field(c, s.mac.vault.is_empty())) }) { move t => .Set(.Mac(.Vault(t))) }
+        aim(mut v, .Text)
     }
     heading(mut v, "Storage", c)
     line(mut v, "where", "Notes are kept in one SQLite file on this Mac", c) { mut v => chip(mut v, "open", "Open folder", false, c, .Set(.Folder)) }
@@ -191,10 +195,12 @@ priv fn keywords(mut v: ui.View<Msg>, s: State, c: bloodnote.theme.Colors) {
             v.text("what", bloodnote.analysis.describe(mode), v.style(words(12.5, c.text)))
             v.space()
             v.field("words", bloodnote.analysis.describe(mode), if i < s.drafts.len() { s.drafts[i].clone() } else { std.text.join(p.words[i].words, ", ") }, ui.FieldSpec { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 26.0 }, style: v.style(small_field(c, p.words[i].words.is_empty())) }) { move t => .Set(.Words { mode, text: t }) }
+            aim(mut v, .Text)
         }
     }
     line(mut v, "check", "Check off a list line by typing", c) { mut v =>
         v.field("trigger", "Check trigger", p.check, ui.FieldSpec { w: .Fixed { pt: 200.0 }, h: .Fixed { pt: 26.0 }, style: v.style(small_field(c, p.check.is_empty())) }) { move t => .Set(.CheckWord(t)) }
+        aim(mut v, .Text)
     }
     note(mut v, "Separate words with commas. The first is the one the / menu types.", c)
 }

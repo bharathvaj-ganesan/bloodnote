@@ -26,10 +26,11 @@ pub struct Shrink { lo: u64, hi: u64, host: u64, head: u64, tail: u64, stop: u64
 @derive(Eq, Show)
 pub struct Link { lo: u64, hi: u64, url: str }
 
-/// Text that isn't in the note, shown right after byte `after` (the end of a line). A click copies
-/// `copy`, if it holds anything.
+/// Text that isn't in the note, shown right after byte `after`: the end of a line, or, when `marked`,
+/// the tab that keeps its place in a line that goes on behind it. A click copies `copy`, if it holds
+/// anything.
 @derive(Eq, Show)
-pub struct Virtual { after: u64, text: str, role: Role, copy: str }
+pub struct Virtual { after: u64, marked: bool = false, text: str, role: Role, copy: str }
 
 /// A line that isn't in the note, shown below everything (`Total: 37.25`) after `gap` empty lines.
 @derive(Eq, Show)
@@ -101,7 +102,7 @@ pub fn analyze(s: str, caret: Option<u64>, o: bloodnote_engine.Options) -> Analy
     for v in e.virtuals {
         let role: Role = if v.role is .Result { .Result } else { .Dimmed }
         match v.place {
-            .AfterLine => { a.virtuals.push(Virtual { after: v.at, text: v.text.clone(), role, copy: v.copy.clone() }) }
+            .AfterLine => { a.virtuals.push(Virtual { after: v.at, marked: v.at < e.lines[v.line].end, text: v.text.clone(), role, copy: v.copy.clone() }) }
             .End => { a.footers.push(Footer { text: v.text.clone(), role, gap: if a.footers.is_empty() { 1 } else { 0 }, copy: v.copy.clone() }) }
         }
     }

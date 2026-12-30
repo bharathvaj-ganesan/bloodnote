@@ -1,0 +1,158 @@
+/// The pointer's shape, moved over the real windows without a screen.
+namespace bloodnote.app
+
+priv fn opened(win: Win, s: State, width: f32, height: f32) -> ui.Scene<Msg> {
+    let w = ui.Scene.open<Msg>(512, width, height)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(win, s, mut v) })
+    w
+}
+
+priv fn move_to(win: Win, mut w: ui.Scene<Msg>, mut s: State, x: f32, y: f32) {
+    w.input_with(mut s, .Move { x, y }, { s, mut v => draw(win, s, mut v) }, { mut s, move m, move cmds =>
+        on(mut s, move m)
+        cmds
+    })
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, { s, mut v => draw(win, s, mut v) })
+}
+
+/// Moves over the whole window in small steps. What `ui` calls a control must show the hand, or the
+/// text pointer if it is a field; everything else what `rest` allows. Counts hands and text pointers.
+priv fn sweep(win: Win, mut s: State, width: f32, height: f32, rest: Vec<Cursor>) -> (u64, u64) needs { std.test.Asserts } {
+    let w = opened(win, s, width, height)
+    let (hands, texts) = (0u64, 0u64)
+    let y: f32 = 3.0
+    while y < height {
+        let x: f32 = 7.0
+        while x < width {
+            move_to(win, mut w, mut s, x, y)
+            let c = if win is .Settings { s.settings_cursor } else { s.cursor }
+            let control = w.hovered()
+            if control.is_none() || control == ui.key("root") || control == ui.key("settings") { assert rest.contains(c) } else {
+                assert c is .Hand | .Text
+                if c is .Hand { hands += 1 } else { texts += 1 }
+            }
+            x += 13.0
+        }
+        y += 9.0
+    }
+    (hands, texts)
+}
+
+test "every control in Settings shows the hand, its fields the text pointer, the rest the arrow" {
+    let s = app(["a"])
+    s.settings = true
+    for t in 0..TABS.len() {
+        s.tab = t
+        let (hands, texts) = sweep(.Settings, mut s, 620.0, 560.0, [Cursor.Arrow])
+        assert hands > 20
+        assert (texts > 0) == (TABS[t] == "Notes" || TABS[t] == "Keywords")
+    }
+    let w = opened(.Settings, s, 620.0, 560.0)
+    // The tabs are in the middle of the top row.
+    move_to(.Settings, mut w, mut s, 310.0, 55.0)
+    assert s.settings_cursor is .Hand && s.cursor is .Arrow
+    on(mut s, .SettingsLeave)
+    assert s.settings_cursor is .Arrow
+    on(mut s, .Aim(.Hand))
+    on(mut s, .SettingsHover)
+    assert s.settings_cursor is .Hand
+    on(mut s, .CloseSettings)
+    assert s.settings_cursor is .Arrow
+}
+
+test "the Font buttons show the hand, and a click there chooses the font" {
+    let s = app(["a"])
+    s.tab = 1
+    let chosen: Vec<u64> = []
+    let w = opened(.Settings, s, 620.0, 560.0)
+    // The row under Size, with only the two built-in themes above it.
+    let x: f32 = 250.0
+    while x < 594.0 {
+        move_to(.Settings, mut w, mut s, x, 341.0)
+        if s.settings_cursor is .Hand {
+            for up in [false, true] {
+                w.input_with(mut s, if up { ui.Input.Up { x, y: 341.0 } } else { ui.Input.Down { x, y: 341.0 } }, { s, mut v => draw(.Settings, s, mut v) }, { mut s, move m, move cmds =>
+                    on(mut s, move m)
+                    cmds
+                })
+            }
+            if !chosen.contains(s.prefs.font) { chosen.push(s.prefs.font) }
+        }
+        x += 6.0
+    }
+    assert chosen == [0, 1, 2, 3]
+}
+
+test "a switch shows the hand on its whole row" {
+    let s = app(["a"])
+    s.tab = 0
+    let w = opened(.Settings, s, 620.0, 560.0)
+    // The row under the heading "Notes".
+    for x in [40.0f32, 200.0, 400.0, 580.0] {
+        move_to(.Settings, mut w, mut s, x, 140.0)
+        assert s.settings_cursor is .Hand
+    }
+}
+
+test "buttons, results and menus of the note show the hand" {
+    let s = app(["one", "list\ntwo", "/"])
+    s.notes[2].doc.place(1, false)
+    assert s.slash_open()
+    let (menu, _) = sweep(.Note, mut s, s.w, s.h, [Cursor.Arrow, Cursor.Text, Cursor.Wide, Cursor.Tall, Cursor.Falling, Cursor.Rising])
+    assert menu > 50
+    for p in [Panel.Search, Panel.Find] {
+        s.open_panel(p)
+        let (hands, texts) = sweep(.Note, mut s, s.w, s.h, [Cursor.Arrow, Cursor.Wide, Cursor.Tall, Cursor.Falling, Cursor.Rising])
+        assert hands > 10 && texts > 10
+    }
+    s.open_panel(.Search)
+    s.prefs.cards = true
+    let (cards, _) = sweep(.Note, mut s, s.w, s.h, [Cursor.Arrow, Cursor.Wide, Cursor.Tall, Cursor.Falling, Cursor.Rising])
+    assert cards > 50
+    on(mut s, .Leave)
+    assert s.cursor is .Arrow
+}
+
+test "a field with a pointer of its own still takes clicks and keys" {
+    let s = app(["a"])
+    s.open_panel(.Find)
+    let w = opened(.Note, s, s.w, s.h)
+    let root = ui.key("root").child("ui").child("find").child("line")
+    let field = w.rect_of(root.child("query")) ?? ui.Rect.zero()
+    assert field.w > 100.0
+    for ev in [ui.Input.Move { x: field.x + 20.0, y: field.y + 9.0 }, ui.Input.Down { x: field.x + 20.0, y: field.y + 9.0 }, ui.Input.Up { x: field.x + 20.0, y: field.y + 9.0 }, ui.Input.Commit { text: "a" }] {
+        w.input_with(mut s, ev, { s, mut v => draw(.Note, s, mut v) }, { mut s, move m, move cmds =>
+            on(mut s, move m)
+            cmds
+        })
+    }
+    assert s.find.query == "a" && s.find.hits.len() == 1 && s.cursor is .Text
+}
+
+test "links, checkboxes, answers and the timer in the note show the hand, text the text pointer" {
+    let s = app(["math\n1 + 1 =\n[] see https://a.com/b"])
+    let row = s.notes[0].l.rows[1]
+    let y = TOP + row.y + 9.0
+    on(mut s, .Hover { x: PAD_LEFT + 10.0, y })
+    assert s.cursor is .Text
+    on(mut s, .Hover { x: PAD_LEFT + 80.0, y })
+    assert s.cursor is .Hand
+    on(mut s, .Hover { x: PAD_LEFT + 200.0, y })
+    assert s.cursor is .Text
+    let third = TOP + s.notes[0].l.rows[2].y + 9.0
+    on(mut s, .Hover { x: 26.0, y: third })
+    assert s.cursor is .Hand
+    on(mut s, .Hover { x: PAD_LEFT + 60.0, y: third })
+    assert s.cursor is .Hand
+    on(mut s, .Hover { x: 20.0, y: 200.0 })
+    assert s.cursor is .Arrow
+    on(mut s, .Hover { x: 20.0, y: 45.0 })
+    assert s.cursor is .Arrow
+    s.timer = bloodnote_engine.Timer.start(.Stopwatch, "", 0, 0)
+    on(mut s, .Hover { x: 20.0, y: 45.0 })
+    assert s.cursor is .Hand
+    on(mut s, .Leave)
+    assert s.cursor is .Arrow
+}

@@ -63,7 +63,7 @@ test "spans, runs, lines, links and virtual texts fit any text" {
         }
         if next != text.len() + 1 || a.lines.len() != text.split("\n").len() { good = false }
         for v in a.virtuals {
-            if v.line >= a.lines.len() || v.at != a.lines[v.line].end || v.text.is_empty() { good = false }
+            if v.line >= a.lines.len() || (v.at != a.lines[v.line].end && !(v.place is .AfterLine && v.at > a.lines[v.line].start && v.at < a.lines[v.line].end && text.byte(v.at) == '\t')) || v.text.is_empty() { good = false }
         }
         good
     }
@@ -182,6 +182,7 @@ test "long hostile lines still end" {
         ("a b ", ": 5"), ("a:", " ="), ("*a ", ""), ("**a", ""), ("`", ""), ("/x ", ""), ("a@", ".com"), ("https://", ""), ("sqrt(", "4 ="),
         ("gcd(1,", "1 ="), ("5 x ", "="), ("ans ", "="), ("%", " ="), ("=", ""), ("$$", "5 ="), ("👨‍👩‍👧‍👦", " 5 ="), ("5 ft ", "6 in to cm ="),
         ("1. ", ""), ("[", ""), ("/", ""), (":", ""), ("9", " ="), ("9 * ", "9 ="),
+        ("=\t", "="), ("=\t", "5 =\t5"), ("5 =\t", "6"), ("\t", "5 =\t"),
     ] {
         let line = std.text.with_capacity(n * piece.len())
         for _ in 0..n { line.push(piece) }

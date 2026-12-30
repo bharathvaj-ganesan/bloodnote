@@ -35,11 +35,22 @@ pub struct Row {
 @derive(Copy)
 pub struct Mark { marker: u64, row: u64 }
 
+/// A shown value, `cells[first..last]` on the rows `row..=end_row`: `Analysis.virtuals[from]`. The
+/// caret can stand before it, at byte `at`, and behind it. Behind it is the byte after the tab that
+/// marks its place, or `at` again when there is no such tab; then `Doc.past` tells the two apart.
+@derive(Copy)
+pub struct Value { from: u64, at: u64, marked: bool, first: u64, last: u64, row: u64 = 0, end_row: u64 = 0 }
+
+/// A place for the caret. `up` and `past` are as in `Doc`.
+@derive(Copy, Eq, Show)
+pub struct Spot { at: u64, up: bool = false, past: bool = false }
+
 pub struct Layout {
     shown: str = ""
     cells: Vec<Cell> = []
     rows: Vec<Row> = []
     marks: Vec<Mark> = []
+    values: Vec<Value> = []
     height: f32 = 0.0
     /// Characters whose widths nobody has measured, each with the look it needs them for.
     wants: Vec<(u64, str)> = []
@@ -252,8 +263,15 @@ pub fn build(s: str, a: bloodnote.analysis.Analysis, m: Metrics, widths: Widths)
         // A checked item's trigger is not there as far as rows and carets know.
         let stop = if marked { a.markers[mk].stop } else { end }
         let first = out.cells.len()
+        let (rows, values) = (out.rows.len(), out.values.len())
         let i = from
         while i < stop {
+            if vt < a.virtuals.len() && a.virtuals[vt].marked && a.virtuals[vt].after == i {
+                value(mut out, a, vt, i, m, widths)
+                vt += 1
+                i += 1
+                continue
+            }
             while sh < a.shrinks.len() && a.shrinks[sh].hi <= i { sh += 1 }
             if sh < a.shrinks.len() && a.shrinks[sh].lo == i {
                 let k = a.shrinks[sh]
@@ -266,15 +284,23 @@ pub fn build(s: str, a: bloodnote.analysis.Analysis, m: Metrics, widths: Widths)
                 i = k.hi
             } else {
                 let to = if sh < a.shrinks.len() && a.shrinks[sh].lo < stop { a.shrinks[sh].lo } else { stop }
+                if vt < a.virtuals.len() && a.virtuals[vt].marked && a.virtuals[vt].after > i { to = std.num.min(to, a.virtuals[vt].after) }
                 run(mut out, s, bytes, i, to, looks, m, widths)
                 i = to
             }
         }
         while vt < a.virtuals.len() && a.virtuals[vt].after <= end {
-            if a.virtuals[vt].after >= at { extra(mut out, a.virtuals[vt].text, stop, stop, Look { role: a.virtuals[vt].role }, m, widths) }
+            if a.virtuals[vt].after >= at { value(mut out, a, vt, stop, m, widths) }
             vt += 1
         }
         wrap(mut out, first, from, stop, x0, m, if list { m.list_row } else { m.row }, if list { m.list_gap } else { 0.0 }, true)
+        for v in values..out.values.len() {
+            for r in rows..out.rows.len() {
+                if out.rows[r].last <= out.values[v].first { continue }
+                if out.rows[r].first <= out.values[v].first { out.values[v].row = r }
+                if out.rows[r].first < out.values[v].last { out.values[v].end_row = r }
+            }
+        }
         if at == 0 {
             for h in a.hints {
                 let c = out.cells.len()
@@ -297,6 +323,14 @@ pub fn build(s: str, a: bloodnote.analysis.Analysis, m: Metrics, widths: Widths)
     }
     out.height = y
     out
+}
+
+/// Adds the shown value `a.virtuals[k]` at byte `at`. The tab that marks its place is hidden in it.
+priv fn value(mut out: Layout, a: bloodnote.analysis.Analysis, k: u64, at: u64, m: Metrics, widths: Widths) {
+    let first = out.cells.len()
+    let marked = a.virtuals[k].marked
+    extra(mut out, a.virtuals[k].text, at, if marked { at + 1 } else { at }, Look { role: a.virtuals[k].role }, m, widths)
+    if out.cells.len() > first { out.values.push(Value { from: k, at, marked, first, last: out.cells.len() }) }
 }
 
 /// Adds the note's bytes `lo..hi`, one cell per grapheme.
@@ -400,16 +434,50 @@ pub fn Layout.x_of(l: Layout, row: u64, at: u64) -> f32 {
     r.x + x
 }
 
-/// The byte a click at `x` in `row` puts the caret at, and whether it stands before a wrap.
-pub fn Layout.byte_at(l: Layout, row: u64, x: f32) -> (u64, bool) {
+/// Where a click at `x` in `row` puts the caret.
+pub fn Layout.spot_at(l: Layout, row: u64, x: f32) -> Spot {
     let r = l.rows[row]
     let px = x - r.x
+    for v in l.values {
+        let (first, last) = (std.num.max(v.first, r.first), std.num.min(v.last, r.last))
+        if first >= last { continue }
+        let (from, to) = (l.cells[first].x, l.cells[last - 1].x + l.cells[last - 1].w)
+        if px < from || px >= to { continue }
+        // A value is one piece: the caret goes to its nearer side.
+        return if first == v.first && px < (from + to) * 0.5 { Spot { at: v.at } } else { v.behind() }
+    }
     for i in r.first..r.last {
         let c = l.cells[i]
-        if px < c.x + c.w * 0.5 { return (std.num.max(c.lo, r.lo), false) }
-        if px < c.x + c.w && c.hi > c.lo { return (c.hi, c.hi >= r.hi && !r.ends) }
+        if px < c.x + c.w * 0.5 { return Spot { at: std.num.max(c.lo, r.lo) } }
+        if px < c.x + c.w && c.hi > c.lo { return Spot { at: c.hi, up: c.hi >= r.hi && !r.ends } }
     }
-    (r.hi, !r.ends)
+    Spot { at: r.hi, up: !r.ends, past: r.ends }
+}
+
+/// The caret's place right behind the value, on the value's own row.
+pub fn Value.behind(v: Value) -> Spot { if v.marked { Spot { at: v.at + 1, up: true } } else { Spot { at: v.at, past: true } } }
+
+/// The value the caret stands right before.
+pub fn Layout.value_after(l: Layout, s: Spot) -> Option<Value> {
+    for v in l.values { if v.at == s.at && (v.marked || !s.past) { return .Some(v) } }
+    .None
+}
+
+/// The value the caret stands right behind.
+pub fn Layout.value_before(l: Layout, s: Spot) -> Option<Value> {
+    for v in l.values { if if v.marked { v.at + 1 == s.at } else { v.at == s.at && s.past } { return .Some(v) } }
+    .None
+}
+
+/// The row of the caret, and how far it stands from the note's left margin.
+pub fn Layout.caret(l: Layout, s: Spot) -> (u64, f32) {
+    if l.value_after(s) is .Some(v) { return (v.row, l.rows[v.row].x + l.cells[v.first].x) }
+    if l.value_before(s) is .Some(v) && (s.up || !v.marked) {
+        let c = l.cells[v.last - 1]
+        return (v.end_row, l.rows[v.end_row].x + c.x + c.w)
+    }
+    let row = l.row_of(s.at, s.up)
+    (row, l.x_of(row, s.at))
 }
 
 /// Top and bottom of what belongs to `row`: half of the space on each side of it is its own.

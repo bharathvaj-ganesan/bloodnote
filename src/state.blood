@@ -167,7 +167,11 @@ pub struct State {
     /// Where the pointer is in the window.
     over_x: f32 = 0.0
     over_y: f32 = 0.0
+    /// The pointer over the note, and over Settings.
     cursor: Cursor = .Arrow
+    settings_cursor: Cursor = .Arrow
+    /// What the control under the pointer asked for, until the window around it has heard of the move.
+    aim: Option<Cursor> = .None
     hover_link: Option<(u64, u64)> = .None
     slash_at: u64 = 0
     slash_off: bool = false
@@ -208,6 +212,9 @@ pub enum Msg {
     Drag { x: f32, y: f32 }
     Hover { x: f32, y: f32 }
     Up, Leave
+    /// The pointer moved over a control of either window. The window's own message follows.
+    Aim(Cursor)
+    SettingsHover, SettingsLeave
     Scroll { bits: u32, dx: f32, dy: f32 }
     Resized { w: f32, h: f32 }
     Focused(bool)
@@ -264,6 +271,7 @@ pub fn Note.of(s: bloodnote.store.Saved) -> Note {
     let d = bloodnote.editor.Doc.new(s.body.clone())
     let at = std.num.min(std.num.max(s.caret, 0).to_u64(), d.text.len())
     d.place(d.text.floor_char_boundary(at), false)
+    d.past = true
     Note {
         id:
         s.id, doc: move d, created:
@@ -271,6 +279,12 @@ pub fn Note.of(s: bloodnote.store.Saved) -> Note {
         s.modified
     }
 }
+
+/// Puts `t` where the caret is, over the selection. The note must be arranged.
+fn Note.write(mut n: Note, t: str, typed: bool) { n.doc.put(n.l, n.doc.lo(), n.doc.hi(), t, typed) }
+
+priv fn Note.cut(mut n: Note, lo: u64, hi: u64) { n.doc.put(n.l, lo, hi, "", false) }
+priv fn Note.step_value(mut n: Note, right: bool) -> bool { n.doc.step_value(n.l, right) }
 
 priv fn Note.go(mut n: Note, how: bloodnote.editor.Move, extend: bool, page: u64) { n.doc.go(n.l, how, extend, page) }
 
@@ -372,6 +386,7 @@ pub fn State.load_notes(mut s: State, bodies: [str]) {
     for b in bodies {
         let d = bloodnote.editor.Doc.new(b.clone())
         d.place(d.text.len(), false)
+        d.past = true
         s.notes.push(Note {
             id:
             s.next_id, doc: move d, created:
@@ -424,7 +439,7 @@ fn State.follow(mut s: State) {
     s.arrange(s.cur)
     let i = s.cur
     if s.notes[i].l.rows.is_empty() { return }
-    let r = s.notes[i].l.rows[s.notes[i].l.row_of(s.notes[i].doc.caret, s.notes[i].doc.up)]
+    let r = s.notes[i].l.rows[s.notes[i].l.caret(s.notes[i].doc.spot()).0]
     let y = TOP + r.y - s.notes[i].scroll
     let low = s.h - 24.0
     if y < TOP - 4.0 { s.notes[i].scroll = if r.y <= 1.0 { 0.0 } else { r.y - 4.0 } }
@@ -452,6 +467,7 @@ fn State.add_note(mut s: State, body: str) {
     s.next_id += 1
     let d = bloodnote.editor.Doc.new(body.clone())
     d.place(d.text.len(), false)
+    d.past = true
     s.notes.push(Note {
         id, doc: move d, created:
         s.wall, modified:
@@ -641,7 +657,8 @@ pub fn State.slash_open(s: State) -> bool { !s.slash_items().is_empty() }
 priv fn State.typed(mut s: State, t: str) {
     if !s.entered { s.enter(true) }
     let i = s.cur
-    s.notes[i].doc.insert(t, true)
+    s.arrange(i)
+    s.notes[i].write(t, true)
     if t != "/" { s.slash_off = false }
     s.slash_at = 0
     s.chrome_until = 0
@@ -681,7 +698,9 @@ priv fn State.choose_slash(mut s: State, number: u64) {
 
 /// Takes an engine's edit over and shows it.
 priv fn State.take(mut s: State, e: bloodnote_engine.Edited) {
+    let past = s.notes[s.cur].doc.past
     s.notes[s.cur].doc.take(e)
+    s.notes[s.cur].doc.past = past
     s.arrange(s.cur)
     s.notes[s.cur].settle_caret()
 }
@@ -702,13 +721,51 @@ priv fn State.newline(mut s: State) {
             return
         }
     }
-    s.take(bloodnote_engine.new_line(d.text, d.lo(), d.hi(), s.options))
+    let (lo, hi) = (d.lo(), d.hi())
+    // A value stays on the line of its sign, and the break takes the place of the tab behind it.
+    if lo == hi { for v in s.notes[i].l.values { if v.marked && (lo == v.at || lo == v.at + 1) {
+        lo = v.at
+        hi = v.at + 1
+    } } }
+    s.take(bloodnote_engine.new_line(d.text, lo, hi, s.options))
+}
+
+/// Tab and Shift+Tab next to a shown value: the caret goes behind it or back before it, and the text
+/// stays as it is. False where the key has its other meaning.
+priv fn State.pass_value(mut s: State, back: bool) -> bool {
+    let i = s.cur
+    if !s.entered || s.notes[i].doc.has_selection() { return false }
+    let item = false
+    let nested = false
+    let at = s.notes[i].doc.caret
+    for m in s.notes[i].a.markers { if at >= m.line && at <= m.end {
+        item = true
+        nested = m.indent > 0
+    } }
+    let spot = s.notes[i].doc.spot()
+    if s.notes[i].l.value_before(spot) is .Some(_) {
+        if back { return !nested && s.notes[i].step_value(false) }
+        // The caret is there already.
+        return !item && at == bloodnote.text.line_end(s.notes[i].doc.text, at)
+    }
+    if back { return false }
+    for v in s.notes[i].l.values {
+        let text = s.notes[i].doc.text
+        if at > v.at || at < bloodnote.text.trim_right(text, bloodnote.text.line_start(text, v.at), v.at) { continue }
+        s.notes[i].doc.place_at(v.behind(), false)
+        return true
+    }
+    false
 }
 
 /// Takes away what Backspace or Delete reaches. What isn't shown follows what is: a checked item
 /// stays checked when the next line joins it, and an emptied one leaves no trigger behind.
 priv fn State.erase(mut s: State, right: bool, unit: ui.CaretUnit) {
     let i = s.cur
+    s.arrange(i)
+    // What is shown but isn't in the note can't be erased: the caret passes it.
+    let row = s.notes[i].l.caret(s.notes[i].doc.spot()).0
+    if (!(unit is .Line) || s.notes[i].l.rows[row].lo >= s.notes[i].doc.caret) && s.notes[i].step_value(right) { return }
     let (lo, hi) = s.notes[i].doc.reach(s.notes[i].l, s.notes[i].a, right, unit)
     if lo == hi { return }
     let keep = ""
@@ -721,7 +778,8 @@ priv fn State.erase(mut s: State, right: bool, unit: ui.CaretUnit) {
             if lo > m.hi { keep = s.notes[i].doc.text[m.stop..m.end].clone() }
         } else if lo == m.hi && hi == m.stop { hi = m.end }
     }
-    s.notes[i].doc.replace(lo, hi, "", false)
+    s.notes[i].cut(lo, hi)
+    let past = s.notes[i].doc.past
     let d = s.notes[i].doc
     if !keep.is_empty() {
         let end = bloodnote.text.line_end(d.text, lo)
@@ -735,6 +793,7 @@ priv fn State.erase(mut s: State, right: bool, unit: ui.CaretUnit) {
         let now = s.notes[i].doc
         s.notes[i].doc.take_along(bloodnote_engine.renumber(now.text, now.lo(), now.hi(), s.options))
     }
+    s.notes[i].doc.past = past
     s.arrange(i)
     s.notes[i].settle_caret()
 }
@@ -856,6 +915,10 @@ priv fn State.key(mut s: State, key: ui.KeyIn, m: ui.Mods) {
             return
         }
         .Tab => {
+            if s.pass_value(m.shift) {
+                s.follow()
+                return
+            }
             let d = s.notes[i].doc
             let e = if m.shift { bloodnote_engine.outdent(d.text, d.lo(), d.hi(), s.options) } else { bloodnote_engine.indent(d.text, d.lo(), d.hi(), s.options) }
             s.take(e)
@@ -1243,22 +1306,15 @@ priv fn State.down(mut s: State, x: f32, y: f32, clicks: u32, m: ui.Mods) {
         } else { s.fx.push(.Open(url)) }
         return
     }
-    if s.timer is .Some(t) && x < 32.0 && y < 60.0 {
+    if s.timer is .Some(t) && on_timer(x, y) {
         if clicks == 2 || t.finished { s.timer = .None } else { s.pause_timer() }
         return
     }
     let (row, tx, ty) = s.at(x, y)
-    if tx < 0.0 {
-        let (_, out) = s.metrics().checkbox(PAD_LEFT - 4.0)
-        for k in s.notes[i].l.marks {
-            let r = s.notes[i].l.rows[k.row]
-            if ty >= r.y - 3.0 && ty < r.y + r.h + 3.0 && s.notes[i].a.markers[k.marker].kind is .Checkbox && tx > r.x - out - 6.0 {
-                let no = s.notes[i].a.markers[k.marker].no
-                let d = s.notes[i].doc
-                s.take(bloodnote_engine.toggle_line(d.text, d.lo(), d.hi(), no, s.options))
-                return
-            }
-        }
+    if s.box_under(tx, ty) is .Some(no) {
+        let d = s.notes[i].doc
+        s.take(bloodnote_engine.toggle_line(d.text, d.lo(), d.hi(), no, s.options))
+        return
     }
     if s.result_under(tx, ty) is .Some(text) {
         s.fx.push(.Copy(text))
@@ -1266,12 +1322,34 @@ priv fn State.down(mut s: State, x: f32, y: f32, clicks: u32, m: ui.Mods) {
         return
     }
     s.entered = true
-    let (at, up) = s.notes[i].l.byte_at(row, tx)
-    if m.shift { s.notes[i].doc.place(at, true) } else { s.notes[i].doc.pick(at, clicks) }
-    s.notes[i].doc.up = up && clicks < 2
+    let spot = s.notes[i].l.spot_at(row, tx)
+    if m.shift || clicks < 2 { s.notes[i].doc.place_at(spot, m.shift) } else { s.notes[i].doc.pick(spot.at, clicks) }
     s.selecting = true
     s.drag_from = s.notes[i].doc.anchor
     s.solid_caret()
+}
+
+/// Where the timer's digits take clicks.
+priv fn on_timer(x: f32, y: f32) -> bool { x < 32.0 && y < 60.0 }
+
+/// The line whose checkbox is at a place in the text.
+priv fn State.box_under(s: State, tx: f32, ty: f32) -> Option<u64> {
+    if tx >= 0.0 { return .None }
+    let n = s.notes[s.cur]
+    let (_, out) = s.metrics().checkbox(PAD_LEFT - 4.0)
+    for k in n.l.marks {
+        let r = n.l.rows[k.row]
+        if ty >= r.y - 3.0 && ty < r.y + r.h + 3.0 && n.a.markers[k.marker].kind is .Checkbox && tx > r.x - out - 6.0 { return .Some(n.a.markers[k.marker].no) }
+    }
+    .None
+}
+
+/// Whether a click there does something other than placing the caret.
+priv fn State.clickable(s: State, x: f32, y: f32) -> bool {
+    if !(s.panel is .None | .Find) { return false }
+    if s.timer is .Some(_) && on_timer(x, y) { return true }
+    let (_, tx, ty) = s.at(x, y)
+    s.link_under(x, y).is_some() || s.box_under(tx, ty).is_some() || s.result_under(tx, ty).is_some()
 }
 
 /// What a click on a shown answer copies.
@@ -1281,9 +1359,9 @@ priv fn State.result_under(s: State, tx: f32, ty: f32) -> Option<str> {
         if ty < r.y || ty >= r.y + r.h { continue }
         for i in r.first..r.last {
             let c = n.l.cells[i]
-            if c.hi > c.lo || tx < r.x + c.x || tx >= r.x + c.x + c.w { continue }
+            if tx < r.x + c.x || tx >= r.x + c.x + c.w { continue }
             if r.real {
-                for v in n.a.virtuals { if bloodnote.text.line_start(n.doc.text, v.after) == bloodnote.text.line_start(n.doc.text, c.lo) && !v.copy.is_empty() && c.look.role is .Result { return .Some(v.copy.clone()) } }
+                for v in n.l.values { if i >= v.first && i < v.last && !n.a.virtuals[v.from].copy.is_empty() { return .Some(n.a.virtuals[v.from].copy.clone()) } }
             } else {
                 let text = n.l.shown[n.l.cells[r.first].at..n.l.cells[r.last - 1].at + n.l.cells[r.last - 1].len].clone()
                 for f in n.a.footers { if f.text == text && !f.copy.is_empty() { return .Some(f.copy.clone()) } }
@@ -1294,6 +1372,7 @@ priv fn State.result_under(s: State, tx: f32, ty: f32) -> Option<str> {
 }
 
 priv fn State.dragged(mut s: State, x: f32, y: f32) {
+    s.aim = .None
     s.over_x = x
     s.over_y = y
     if s.grip is .Some(_) {
@@ -1304,10 +1383,8 @@ priv fn State.dragged(mut s: State, x: f32, y: f32) {
     let i = s.cur
     if y < TOP { s.scroll_by(8.0) } else if y > s.h - 14.0 { s.scroll_by(-8.0) }
     let (row, tx, _) = s.at(x, y)
-    let (at, up) = s.notes[i].l.byte_at(row, tx)
-    s.notes[i].doc.place(at, true)
+    s.notes[i].doc.place_at(s.notes[i].l.spot_at(row, tx), true)
     s.notes[i].doc.anchor = s.drag_from
-    s.notes[i].doc.up = up
     s.solid_caret()
 }
 
@@ -1321,8 +1398,10 @@ priv fn State.hovered(mut s: State, x: f32, y: f32) {
         4 | 8 => .Tall
         5 | 10 => .Falling
         6 | 9 => .Rising
-        _ => if y < TOP_BAR || x < PAD_LEFT - 6.0 || !(s.panel is .None) { .Arrow } else { .Text }
+        _ => if y < TOP_BAR { .Arrow } else if s.clickable(x, y) { .Hand } else if x < PAD_LEFT - 6.0 || !(s.panel is .None) || y > s.h - BOTTOM_BAR { .Arrow } else { .Text }
     }
+    // Buttons lie over all of that.
+    if std.mem.replace(mut s.aim, .None) is .Some(c) { s.cursor = c }
 }
 
 /// Messages of buttons in the note window. A press takes the keyboard away from the text, so it is
@@ -1360,13 +1439,19 @@ pub fn on(mut s: State, move msg: Msg) {
         }
         .Marked(t) => {
             if !s.entered { s.enter(true) }
-            if !t.is_empty() && s.notes[s.cur].doc.has_selection() { s.notes[s.cur].doc.insert("", false) }
+            if !t.is_empty() && s.notes[s.cur].doc.has_selection() { s.notes[s.cur].write("", false) }
             s.marked = t
             s.follow()
         }
         .Down { x, y, clicks, mods, right } => { if !right { s.down(x, y, clicks, mods) } }
         .Drag { x, y } => { s.dragged(x, y) }
         .Hover { x, y } => { s.hovered(x, y) }
+        .Aim(c) => { s.aim = .Some(s.aim ?? c) }
+        .SettingsHover => { s.settings_cursor = std.mem.replace(mut s.aim, .None) ?? .Arrow }
+        .SettingsLeave => {
+            s.aim = .None
+            s.settings_cursor = .Arrow
+        }
         .Up => {
             s.selecting = false
             if s.grip is .Some(_) {
@@ -1378,6 +1463,8 @@ pub fn on(mut s: State, move msg: Msg) {
             s.chrome_until = std.num.min(s.chrome_until, s.now + 250_000_000)
             s.over_bar = false
             s.hover_link = .None
+            s.aim = .None
+            s.cursor = .Arrow
         }
         .Scroll { bits, dx, dy } => { s.scrolled(bits, dx, dy) }
         .Resized { w, h } => {
@@ -1418,7 +1505,8 @@ pub fn on(mut s: State, move msg: Msg) {
         .Pasted { text, plain } => {
             if !s.entered { s.enter(true) }
             let t = if plain || s.notes[s.cur].a.mode is .Code { text.replace("\r\n", "\n").replace("\r", "\n") } else { bloodnote_engine.clean_paste(text, s.prefs.paste) }
-            s.notes[s.cur].doc.insert(t, false)
+            s.arrange(s.cur)
+            s.notes[s.cur].write(t, false)
             s.follow()
         }
         .Confirmed { what, quiet } => {
@@ -1516,6 +1604,7 @@ pub fn on(mut s: State, move msg: Msg) {
         .Replace { all } => { s.replace(all) }
         .CloseSettings => {
             s.settings = false
+            s.settings_cursor = .Arrow
             s.recording = false
         }
         .Tab(t) => {

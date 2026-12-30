@@ -24,7 +24,7 @@ let a = bloodnote_engine.analyze("math: Party\n$$4.25 for lychee + $$21 for moon
 |---|---|
 | `mode`, `keyword`, `title` | `Plain`, `List`, `Math`, `Sum`, `Avg`, `Count`, `Code`, `Paste` or `Timer`; the keyword as typed; the text after its colon |
 | `spans` | `{ start, end, role }`, sorted by start, the longer first. Roles: `Keyword Title Variable Operator Result Link Comment Heading Bold Italic Underline Strike Dimmed` |
-| `virtuals` | text to draw that isn't in the note: `{ place, line, at, text, role, copy }`. `AfterLine` goes behind the line, `End` below the note, one row each. `copy` is what a click copies, "" for nothing |
+| `virtuals` | text to draw that isn't in the note: `{ place, line, at, text, role, copy }`. `AfterLine` goes behind the line, or where a tab after `=` marks its place in a line that goes on (see below), `End` below the note, one row each. `copy` is what a click copies, "" for nothing |
 | `lines` | one for each line: `kind` (`Text Keyword Heading Comment Code Fence`), `marker` (`None Checkbox Bullet Number`), `checked`, `indent`, `label` (`3.`, `b.`, `iv.`) and the ranges to hide |
 | `links` | `{ start, end, url, display }`; draw `display` in place of the text unless it's empty |
 | `variables` | name, value and line of each math variable |
@@ -39,6 +39,13 @@ To draw an item, hide `start..content_start` and `content_end..end` of its line 
 bullet or label at `indent`.
 
 `text_with_results(text, analysis)` writes the answers into the text, for exports.
+
+## Text behind an answer
+
+A line that ends in `=` shows its answer at the end. To write on behind the answer, put a tab after
+the `=`: in `a + b =\t for two` the part before the tab is worked out, `at` is the tab's place, and
+the rest is only text, whatever it says. Draw the answer in place of that tab. Without a calculation
+before it the tab means nothing, and `5 + 3 = 8` typed out has no answer of its own, as ever.
 
 ## Settings
 

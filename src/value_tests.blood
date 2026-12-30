@@ -1,0 +1,373 @@
+/// The caret around values that are shown but aren't in the note.
+namespace bloodnote.app
+
+priv const NONE: ui.Mods = ui.Mods {}
+priv const SHIFT: ui.Mods = ui.Mods { shift: true }
+
+/// Note `text` with the caret at the `|`, in front of a value that starts there.
+priv fn at(text: str) -> State {
+    let i = text.find("|") ?? text.len()
+    let s = app([text.replace("|", "")])
+    s.notes[0].doc.place(i, false)
+    s
+}
+
+/// What is on screen: the rows, with `|` where the caret is drawn.
+priv fn seen(s: State) -> str {
+    let n = s.notes[s.cur]
+    let (row, x) = n.l.caret(n.doc.spot())
+    let out: Vec<str> = []
+    for r in 0..n.l.rows.len() {
+        let w = n.l.rows[r]
+        if !w.real { continue }
+        let t = ""
+        let drawn = r != row
+        for i in w.first..w.last {
+            let c = n.l.cells[i]
+            if !drawn && w.x + c.x >= x - 0.01 {
+                t.push("|")
+                drawn = true
+            }
+            t.push(n.l.shown[c.at..c.at + c.len])
+        }
+        if !drawn { t.push("|") }
+        out.push(t)
+    }
+    std.text.join(out, "\n")
+}
+
+priv fn text_of(s: State) -> str { s.notes[s.cur].doc.text.clone() }
+
+const SUM: str = "math: x\n\na: 51\nb: 10\na + b ="
+
+test "Tab takes the caret behind the value and changes no text" {
+    for more in ["", " ", "  "] {
+        let s = at("$SUM|$more")
+        press(mut s, .Tab, NONE)
+        assert seen(s) == "math: x\n\na: 51\nb: 10\na + b =${if more.is_empty() { " " } else { more }}61.00|"
+        assert text_of(s) == "$SUM$more"
+        // There is nowhere further to go.
+        press(mut s, .Tab, NONE)
+        assert text_of(s) == "$SUM$more"
+        press(mut s, .Tab, SHIFT)
+        assert text_of(s) == "$SUM$more" && s.notes[0].doc.caret == SUM.len() + more.len()
+        assert seen(s).ends_with("a + b =$more|${if more.is_empty() { " " } else { "" }}61.00")
+    }
+}
+
+test "typing the sign leaves the caret behind the value it brings" {
+    let s = at("math|")
+    press(mut s, .Enter, NONE)
+    write(mut s, "2 + 3 =")
+    assert seen(s) == "math\n2 + 3 = 5.00|" && text_of(s) == "math\n2 + 3 ="
+    press(mut s, .Enter, NONE)
+    write(mut s, "ok")
+    assert text_of(s) == "math\n2 + 3 =\nok"
+}
+
+test "what is typed behind a value leaves it as it is" {
+    let s = at("$SUM|\na + 1 =")
+    press(mut s, .Tab, NONE)
+    write(mut s, " for 2 = x")
+    assert seen(s).ends_with("a + b = 61.00 for 2 = x|\na + 1 = 52.00")
+    assert text_of(s) == "$SUM\t for 2 = x\na + 1 ="
+    // The mark is where the value is drawn, so nothing else shows.
+    assert !seen(s).contains("\t")
+    for _ in 0..10 { press(mut s, .Left, NONE) }
+    assert seen(s).ends_with("a + b = 61.00| for 2 = x\na + 1 = 52.00")
+    press(mut s, .Left, NONE)
+    assert seen(s).ends_with("a + b =| 61.00 for 2 = x\na + 1 = 52.00")
+    press(mut s, .Tab, NONE)
+    write(mut s, "!")
+    assert seen(s).ends_with("a + b = 61.00!| for 2 = x\na + 1 = 52.00")
+    for _ in 0..10 { press(mut s, .Delete, NONE) }
+    press(mut s, .Backspace, NONE)
+    assert text_of(s) == "$SUM\na + 1 =" && seen(s).contains("61.00|")
+}
+
+test "arrows, words and rows stop on both sides of a value" {
+    let s = at("math\n1 + 1 =|\nnext")
+    press(mut s, .Right, NONE)
+    assert seen(s) == "math\n1 + 1 = 2.00|\nnext"
+    press(mut s, .Right, NONE)
+    assert seen(s) == "math\n1 + 1 = 2.00\n|next"
+    press(mut s, .Left, NONE)
+    assert seen(s) == "math\n1 + 1 = 2.00|\nnext"
+    press(mut s, .Left, ui.Mods { opt: true })
+    assert seen(s) == "math\n1 + 1 =| 2.00\nnext"
+    press(mut s, .Right, ui.Mods { opt: true })
+    assert seen(s) == "math\n1 + 1 = 2.00|\nnext"
+    press(mut s, .Left, ui.Mods { cmd: true })
+    assert seen(s) == "math\n|1 + 1 = 2.00\nnext"
+    press(mut s, .Right, ui.Mods { cmd: true })
+    assert seen(s) == "math\n1 + 1 = 2.00|\nnext"
+    press(mut s, .Down, NONE)
+    assert seen(s) == "math\n1 + 1 = 2.00\nnext|"
+    press(mut s, .Up, NONE)
+    assert seen(s) == "math\n1 + 1 = 2.00|\nnext"
+    assert text_of(s) == "math\n1 + 1 =\nnext"
+}
+
+test "Backspace behind a value and Delete before it only pass it" {
+    let s = at("math\n1 + 1 =|")
+    press(mut s, .Tab, NONE)
+    press(mut s, .Backspace, NONE)
+    assert seen(s) == "math\n1 + 1 =| 2.00" && text_of(s) == "math\n1 + 1 ="
+    press(mut s, .Delete, NONE)
+    assert seen(s) == "math\n1 + 1 = 2.00|" && text_of(s) == "math\n1 + 1 ="
+    press(mut s, .Backspace, NONE)
+    press(mut s, .Backspace, NONE)
+    assert text_of(s) == "math\n1 + 1 "
+    let t = at("math\n1 + 1 =\t|x")
+    press(mut t, .Backspace, NONE)
+    assert text_of(t) == "math\n1 + 1 =\tx" && seen(t) == "math\n1 + 1 =| 2.00x"
+    // The whole row goes with Command.
+    press(mut t, .Tab, NONE)
+    press(mut t, .Backspace, ui.Mods { cmd: true })
+    assert text_of(t) == "math\nx"
+}
+
+test "Return behind a value starts a line, and splits what stands behind it" {
+    let s = at("math\n1 + 1 =|\n3")
+    press(mut s, .Tab, NONE)
+    press(mut s, .Enter, NONE)
+    assert seen(s) == "math\n1 + 1 = 2.00\n|\n3"
+    let t = at("math\n1 + 1 =\t|two")
+    press(mut t, .Enter, NONE)
+    assert text_of(t) == "math\n1 + 1 =\ntwo" && seen(t) == "math\n1 + 1 = 2.00\n|two"
+    // Joined again, the second line can't get into the calculation.
+    press(mut t, .Backspace, NONE)
+    assert seen(t) == "math\n1 + 1 = 2.00|two" && text_of(t) == "math\n1 + 1 =\ttwo"
+    let u = at("math\n1 + 1 =|\n5")
+    press(mut u, .Tab, NONE)
+    press(mut u, .Delete, NONE)
+    assert seen(u) == "math\n1 + 1 = 2.00|5"
+}
+
+test "a click behind a value puts the caret there, on it copies it" {
+    for text in ["math\n1 + 1 =\n3", "math\n1 + 1 =\t\n3"] {
+        let s = app([text.clone()])
+        let y = TOP + s.notes[0].l.rows[1].y + 9.0
+        on(mut s, .Down { x: PAD_LEFT + 180.0, y, clicks: 1, mods: NONE, right: false })
+        on(mut s, .Up)
+        assert seen(s) == "math\n1 + 1 = 2.00|\n3"
+        s.fx.clear()
+        // The space in front of the value belongs to it.
+        for x in [7.3f32, 8.5, 11.7] {
+            on(mut s, .Down { x: PAD_LEFT + x * s.metrics().advance, y, clicks: 1, mods: NONE, right: false })
+            on(mut s, .Up)
+            let got = ""
+            for f in std.mem.take(mut s.fx) { if f is .Copy(t) { got = t.clone() } }
+            assert got == "2.00"
+        }
+        write(mut s, "!")
+        assert seen(s) == "math\n1 + 1 = 2.00!|\n3"
+    }
+}
+
+test "every kind of value can be passed" {
+    for (line, shown) in [
+        ("10 USD to JPY =", "1,500.00 JPY"), ("$$10 to JPY =", "1,500.00 JPY"), ("3 ft to cm =", "91.44 cm"), ("ans * 2 =", "8.00"), ("total =", "4.00")
+        ("x: 58 cm to in =", "22 13/16\""), ("1 / 0 =", "undefined"), ("1 CHF to USD =", "no rate for CHF"), ("50% of 200 =", "100.00"),
+    ] {
+        let s = at("math\n2 * 2 =\n$line|")
+        s.rates = bloodnote_engine.rates.Rates.new("USD", "2026-01-01")
+        s.rates.set("JPY", 150.0)
+        s.rules += 1
+        s.arrange(0)
+        press(mut s, .Tab, NONE)
+        assert seen(s).replace("\n", "").ends_with("= $shown|")
+        write(mut s, " and 7")
+        assert seen(s).replace("\n", "").ends_with("= $shown and 7|")
+        assert text_of(s) == "math\n2 * 2 =\n$line\t and 7"
+    }
+    for mode in ["sum", "avg"] {
+        let s = at("$mode\n4 + 4 =|")
+        press(mut s, .Tab, NONE)
+        write(mut s, " and 7")
+        assert seen(s).ends_with("4 + 4 = 8.00 and 7|") && s.notes[0].a.footers[0].copy == "8.00"
+    }
+}
+
+test "a value that wraps to the next row has the caret on its own row behind it" {
+    let s = at("math\nmilk, eggs and bread 5+5 =|\nx")
+    s.w = 333.0
+    s.arrange(0)
+    let v = s.notes[0].l.values[0]
+    assert v.end_row > 1
+    press(mut s, .Tab, NONE)
+    let (row, x) = s.notes[0].l.caret(s.notes[0].doc.spot())
+    assert row == v.end_row && x > 30.0
+    assert seen(s) == "math\nmilk, eggs and bread 5+5 = \n10.00|\nx"
+    write(mut s, " or so")
+    assert seen(s) == "math\nmilk, eggs and bread 5+5 = \n10.00 or so|\nx"
+    press(mut s, .Tab, SHIFT)
+    for _ in 0..7 { press(mut s, .Left, NONE) }
+    assert s.notes[0].l.caret(s.notes[0].doc.spot()).0 == v.row
+    press(mut s, .Right, NONE)
+    assert seen(s) == "math\nmilk, eggs and bread 5+5 = \n10.00| or so\nx"
+}
+
+test "Tab keeps its other meanings" {
+    // The slash menu.
+    let s = app([""])
+    on(mut s, .Text("/"))
+    press(mut s, .Tab, NONE)
+    assert text_of(s) == "list"
+    // Items go in and out, also with a value in them.
+    let t = at("math\n- 1 + 1 =|")
+    press(mut t, .Tab, NONE)
+    assert text_of(t) == "math\n- 1 + 1 =" && seen(t).ends_with("2.00|")
+    press(mut t, .Tab, NONE)
+    assert text_of(t) == "math\n\t- 1 + 1 =" && seen(t).ends_with("2.00|")
+    press(mut t, .Tab, SHIFT)
+    assert text_of(t) == "math\n- 1 + 1 =" && seen(t).ends_with("2.00|")
+    press(mut t, .Tab, SHIFT)
+    assert seen(t).ends_with("=| 2.00")
+    // Anywhere else in a line it types a tab.
+    let u = at("math\n1 +| 1 =")
+    press(mut u, .Tab, NONE)
+    assert text_of(u) == "math\n1 +\t 1 ="
+    let w = at("math\n1 + 1 =\tx|")
+    press(mut w, .Tab, NONE)
+    assert text_of(w) == "math\n1 + 1 =\tx\t"
+}
+
+test "undo and redo go back and forth around a value" {
+    let s = at("math|")
+    press(mut s, .Enter, NONE)
+    write(mut s, "1 + 1 =")
+    write(mut s, "yes")
+    assert seen(s) == "math\n1 + 1 = 2.00yes|"
+    press(mut s, .Char { ch: 'z' }, CMD)
+    assert seen(s) == "math\n1 + 1 = 2.00|" && text_of(s) == "math\n1 + 1 ="
+    press(mut s, .Char { ch: 'z' }, ui.Mods { cmd: true, shift: true })
+    assert seen(s) == "math\n1 + 1 = 2.00yes|"
+}
+
+test "a selection over a value, pasting, an input method and copying" {
+    let s = at("math\n1 + 1 =|\tabc")
+    press(mut s, .Right, SHIFT)
+    press(mut s, .Right, SHIFT)
+    assert s.notes[0].doc.selected() == "\ta"
+    on(mut s, .Text("X"))
+    assert seen(s) == "math\n1 + 1 = 2.00X|bc"
+    // Over the end of the line and into the next.
+    let t = at("math\n1 + 1 =|\nabc")
+    for _ in 0..3 { press(mut t, .Right, SHIFT) }
+    press(mut t, .Backspace, NONE)
+    assert seen(t) == "math\n1 + 1 = 2.00|c"
+    // The value alone isn't text.
+    let u = at("math\n1 + 1 =|\tabc")
+    press(mut u, .Right, SHIFT)
+    press(mut u, .Backspace, NONE)
+    assert text_of(u) == "math\n1 + 1 =\tabc" && !u.notes[0].doc.has_selection()
+    let p = at("math\n1 + 1 =|")
+    press(mut p, .Tab, NONE)
+    on(mut p, .Marked("に"))
+    assert text_of(p) == "math\n1 + 1 =" && seen(p).ends_with("2.00|")
+    on(mut p, .Text("日"))
+    assert seen(p) == "math\n1 + 1 = 2.00日|"
+    on(mut p, .Pasted { text: " 5\n6", plain: false })
+    assert text_of(p) == "math\n1 + 1 =\t日5\n6"
+    p.fx.clear()
+    press(mut p, .Char { ch: 'c' }, CMD)
+    let got = ""
+    for f in p.fx { if f is .Copy(x) { got = x.clone() } }
+    assert got == "1 + 1 =\t日5\n6"
+    let copy = at("math\n|")
+    on(mut copy, .Pasted { text: got, plain: false })
+    assert text_of(copy) == text_of(p)
+    assert p.whole().contains("1 + 1 = 2.00日5\n6")
+}
+
+test "a note opened again has the caret where it was" {
+    let saved = bloodnote.store.Saved { id: 1, body: "math\n1 + 1 =", created: 1, modified: 1, caret: 12, deleted: 0 }
+    let s = State { now: 1, wall: 1 }
+    s.notes.push(Note.of(saved))
+    s.start()
+    s.focused = true
+    assert seen(s) == "math\n1 + 1 = 2.00|"
+}
+
+/// The values of the lines before the caret's, of its own, and whether its own has one behind which
+/// the caret stands.
+priv fn value_here(s: State) -> Option<str> {
+    let n = s.notes[0]
+    if n.l.value_before(n.doc.spot()) is .Some(v) { .Some(n.a.virtuals[v.from].text.trim()) } else { .None }
+}
+
+priv fn step(mut s: State, mut t: std.Tape) -> bool {
+    let was = text_of(s)
+    let here = value_here(s)
+    let plain = !s.notes[0].doc.has_selection()
+    let line = bloodnote.text.line_start(was, s.notes[0].doc.caret)
+    let ok = true
+    match t.pick(16) {
+        0 | 1 => {
+            let item = false
+            for m in s.notes[0].a.markers { if m.line == line { item = true } }
+            let spot = s.notes[0].doc.spot()
+            let near = s.notes[0].l.value_after(spot).is_some() || (here is .Some(_) && spot.at == bloodnote.text.line_end(was, spot.at) && !item)
+            press(mut s, .Tab, NONE)
+            if plain && near && !s.slash_open() && text_of(s) != was { ok = false }
+        }
+        2 => { press(mut s, .Tab, SHIFT) }
+        3 | 4 | 5 => {
+            let keys: [ui.KeyIn; 6] = [.Left, .Right, .Up, .Down, .Home, .End]
+            let k = t.pick(6)
+            // Option with Up and Down moves lines.
+            press(mut s, keys[k], ui.Mods { shift: t.pick(4) == 0, opt: k < 2 && t.pick(5) == 0, cmd: t.pick(5) == 0 })
+            ok = text_of(s) == was || s.slash_open()
+        }
+        6 => {
+            press(mut s, .Backspace, NONE)
+            if plain && here is .Some(_) { ok = text_of(s) == was }
+        }
+        7 => { press(mut s, .Delete, NONE) }
+        8 => { press(mut s, .Enter, NONE) }
+        9 => {
+            on(mut s, .Down { x: PAD_LEFT + t.pick(260).to_f32(), y: TOP + t.pick(200).to_f32(), clicks: 1 + t.pick(3).to_u32(), mods: NONE, right: false })
+            on(mut s, .Up)
+            ok = text_of(s) == was
+        }
+        10 => { press(mut s, .Char { ch: 'z' }, ui.Mods { cmd: true, shift: t.bool() }) }
+        _ => {
+            let piece = ["5", "=", " ", "x", "+ 3", ": 4", "é", "total =", "👩‍👩‍👧", "=\t"][t.pick(10)]
+            on(mut s, .Text(piece.clone()))
+            // The line still shows what it did, and the text went behind it.
+            if plain && here is .Some(v) {
+                let n = s.notes[0]
+                let kept = false
+                for k in n.l.values { if k.at >= line && k.at < n.doc.caret && n.a.virtuals[k.from].text.trim() == v { kept = true } }
+                ok = kept && text_of(s).len() <= was.len() + piece.len() + 1
+            }
+        }
+    }
+    let d = s.notes[0].doc
+    if !ok { t.show("before", std.text.fmt_quoted(was)) }
+    ok && d.caret <= d.text.len() && d.text.is_char_boundary(d.caret) && d.text.is_char_boundary(d.anchor)
+}
+
+test "keys, clicks and typing around values never fail and never change what they shouldn't" {
+    verify.property(seed: 23, trials: 3000) { mut t =>
+        let text = ["math\n", "math\na: 5\n", "sum\n", "avg\n"][t.pick(4)].clone()
+        for _ in 0..t.pick(5) + 1 {
+            text.push(["a + 1 =", "2 * 3 =", "total =", "- 4 / 2 = ", "ans =\tso 5", "1 / 0 =", "10 USD to JPY =", "words", "3 ft to cm =\t= 6", "123456789 * 123456789 = "][t.pick(10)])
+            text.push("\n")
+        }
+        let s = app([text.clone()])
+        let caret = t.pick(text.len() + 1)
+        s.notes[0].doc.place(caret, false)
+        s.notes[0].doc.past = t.bool()
+        for _ in 0..12 {
+            if !step(mut s, mut t) {
+                t.show("after", std.text.fmt_quoted(text_of(s)))
+                return false
+            }
+        }
+        // Everything can be undone.
+        while s.notes[0].doc.undo_step() {}
+        text_of(s) == text
+    }
+}

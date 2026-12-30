@@ -269,3 +269,42 @@ test "currencies" {
     none.second_currency = ""
     assert answer_with("$$10 =", none) == "10.00"
 }
+
+/// The answers inside the note's text, each in brackets where it is drawn.
+priv fn placed(text: str) -> str {
+    let a = analyze(text, NO_CARET, test_options())
+    let out = ""
+    let at: u64 = 0
+    for v in a.virtuals {
+        if v.place is .End { continue }
+        out.push("${text[at..v.at]}<${v.text}>")
+        at = v.at
+    }
+    out.push(text[at..])
+    out
+}
+
+test "text behind a tab after the sign leaves the answer as it is" {
+    for tail in ["", "x", " for two", " 5 people", "= 7", " + 4 =", ": 3", " a: 9 =\t2", "\t"] {
+        assert placed("math\n5 + 3 =\t$tail") == "math\n5 + 3 =< 8.00>\t$tail"
+        assert placed("math\n5 + 3 =  \t$tail") == "math\n5 + 3 =  <8.00>\t$tail"
+        // Variables, `ans` and totals further down don't see it either.
+        assert answer("a: 5 + 3 =\t$tail\nb: 2\na + b =") == "10.00"
+        assert answer("5 + 3 =\t$tail\nans + 1 =") == "9.00"
+        assert answer("5 + 3 =\t$tail\ntotal =") == "8.00"
+        let sum = analyze("sum\n5 + 3 =\t$tail", NO_CARET, test_options())
+        assert sum.virtuals[1].text == "Total: 8.00"
+    }
+    assert placed("math\n10 USD to JPY =\tcash") == "math\n10 USD to JPY =< 1,492.84 JPY>\tcash"
+    assert placed("math\n10 CUP to USD =\tcash") == "math\n10 CUP to USD =< no rate for CUP>\tcash"
+    assert placed("math\n2 * 2 =\ttotal =\ntotal =\tso far") == "math\n2 * 2 =< 4.00>\ttotal =\ntotal =< 4.00>\tso far"
+}
+
+test "a tab with no calculation before it means nothing, nor does typed text after the sign" {
+    assert placed("math\nprice =\t5") == "math\nprice =\t5"
+    assert answer("x: =\t5\nx =") == "5.00"
+    assert placed("math\nx =\t5 + 3 =") == "math\nx =\t5 + 3 =< 8.00>"
+    assert placed("math\nx =\t5 + 3 =\tfoo") == "math\nx =\t5 + 3 =< 8.00>\tfoo"
+    assert placed("math\n5 + 3 = 8") == "math\n5 + 3 = 8" && answer("x: 5 + 3 = 8\nx =") == "8.00"
+    assert analyze("sum\nmilk =\t5", NO_CARET, test_options()).virtuals[0].text == "Total: 5.00"
+}
