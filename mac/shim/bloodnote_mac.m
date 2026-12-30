@@ -472,6 +472,26 @@ int32_t bloodnote_mac_clipboard_look(const uint8_t *name, size_t len, uint64_t *
     }
 }
 
+// Makes a PNG of a copied JPEG only when an app asks for one: that takes half a second for a large one.
+@interface BnLazyPng : NSObject <NSPasteboardItemDataProvider>
+@property NSData *file;
+@end
+@implementation BnLazyPng
+- (void)pasteboard:(NSPasteboard *)board item:(NSPasteboardItem *)item provideDataForType:(NSPasteboardType)type {
+    (void)board;
+    NSData *png = [[NSBitmapImageRep imageRepWithData:self.file] representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+    if (png) [item setData:png forType:type];
+}
+@end
+static NSPasteboard *g_lazy_board; // has a promised PNG of ours while its change count is `g_lazy_change`
+static NSInteger g_lazy_change;
+
+// Makes the promised PNG before the app that promised it is gone.
+static void keep_promise(void) {
+    if (g_lazy_board && g_lazy_board.changeCount == g_lazy_change) (void)[g_lazy_board dataForType:NSPasteboardTypePNG];
+    g_lazy_board = nil;
+}
+
 int64_t bloodnote_mac_copy(const uint8_t *name, size_t len, const uint8_t *text, size_t text_len, const uint8_t *bytes, size_t bytes_len) {
     @autoreleasepool {
         int32_t ready = ready_on_main();
@@ -480,14 +500,20 @@ int64_t bloodnote_mac_copy(const uint8_t *name, size_t len, const uint8_t *text,
         [board clearContents];
         if (bytes_len) {
             NSData *file = [NSData dataWithBytes:bytes length:bytes_len];
-            NSBitmapImageRep *rep = [NSBitmapImageRep imageRepWithData:file];
-            if (!rep) return BN_ERR_BAD_IMAGE;
             BOOL jpeg = file.length > 2 && ((const uint8_t *)file.bytes)[0] == 0xff;
             NSPasteboardItem *item = [NSPasteboardItem new];
-            if (jpeg) [item setData:file forType:UTTypeJPEG.identifier];
-            // Every app takes PNG or TIFF.
-            [item setData:jpeg ? [rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] : file forType:NSPasteboardTypePNG];
+            // Every app takes PNG or TIFF, not every one JPEG.
+            if (jpeg) {
+                BnLazyPng *lazy = [BnLazyPng new];
+                lazy.file = file;
+                [item setData:file forType:UTTypeJPEG.identifier];
+                [item setDataProvider:lazy forTypes:@[ NSPasteboardTypePNG ]];
+            } else {
+                [item setData:file forType:NSPasteboardTypePNG];
+            }
             [board writeObjects:@[ item ]];
+            g_lazy_board = jpeg ? board : nil;
+            g_lazy_change = board.changeCount;
         } else {
             NSString *s = string(text, text_len);
             if (!s) return BN_ERR_INVALID;
@@ -526,12 +552,12 @@ static void drag_exited(id self, SEL sel, id<NSDraggingInfo> info) {
 #define MAX_DROPPED 20
 static BOOL g_drop_text;
 
-static uint64_t dropped(id<NSDraggingInfo> info) {
+static uint64_t dropped(id<NSDraggingInfo> info, BOOL more) {
     NSView *view = info.draggingDestinationWindow.contentView;
     NSPoint at = [view convertPoint:info.draggingLocation fromView:nil];
     double y = view.isFlipped ? at.y : view.bounds.size.height - at.y;
     uint64_t job = new_job();
-    post((BnEvent){.kind = BN_EVENT_DROPPED, .id = job, .value = (uint64_t)fmax(at.x, 0), .aux = (uint64_t)fmax(y, 0)}, nil);
+    post((BnEvent){.kind = BN_EVENT_DROPPED, .code = more, .id = job, .value = (uint64_t)fmax(at.x, 0), .aux = (uint64_t)fmax(y, 0)}, nil);
     return job;
 }
 
@@ -539,14 +565,17 @@ static BOOL drag_performed(id self, SEL sel, id<NSDraggingInfo> info) {
     (void)self; (void)sel;
     NSPasteboard *board = info.draggingPasteboard;
     BOOL as_text = g_drop_text;
-    uint64_t job = dropped(info);
+    uint64_t job = dropped(info, NO);
     NSUInteger files = image_files(board).count;
-    if (!as_text) for (NSUInteger i = 1; i < files && i < MAX_DROPPED; i++) take_board(dropped(info), board, i, NO);
     NSFilePromiseReceiver *promise = nil;
-    if (!image_files(board).count && !image_data(board)) {
+    if (!files && !image_data(board)) {
         promise = [board readObjectsForClasses:@[ NSFilePromiseReceiver.class ] options:nil].firstObject;
     }
-    if (!promise) { take_board(job, board, 0, as_text); return YES; }
+    if (!promise) {
+        take_board(job, board, 0, as_text);
+        if (!as_text) for (NSUInteger i = 1; i < files && i < MAX_DROPPED; i++) take_board(dropped(info, YES), board, i, NO);
+        return YES;
+    }
     // The floating thumbnail of a new screenshot is a promise: the file is written when asked for.
     NSURL *dir = [[NSURL fileURLWithPath:NSTemporaryDirectory()] URLByAppendingPathComponent:NSUUID.UUID.UUIDString];
     NSError *error = nil;
@@ -857,6 +886,7 @@ void bloodnote_mac_stop(void) {
         (void)bloodnote_mac_watch_clipboard(0, NULL, 0);
         (void)bloodnote_mac_status_hide();
         end_preview();
+        keep_promise();
         [NSApp removeObserver:g_target forKeyPath:@"effectiveAppearance"];
         [NSNotificationCenter.defaultCenter removeObserver:g_target];
         [NSAppleEventManager.sharedAppleEventManager removeEventHandlerForEventClass:kInternetEventClass andEventID:kAEGetURL];

@@ -11,10 +11,10 @@ Until now a pasted picture was read for its text and thrown away. A note is one 
 ## Decision
 
 - **In the text** a picture is a line of its own, `[picture:` and 32 letters from a to p and `]`. The letters come from the SHA-256 of the stored file. There are no digits in it, so 0.1.0 finds nothing to calculate with and shows it as a line of text.
-- **In storage** `pictures` holds each file once, as a blob in the notes' own SQLite file. `note_pictures` says which note may show which picture. Only an import, or a paste of what Bloodnote itself has just copied, adds a row. A name that arrives any other way stays text.
+- **In storage** `pictures` holds each file once, as a blob in the notes' own SQLite file. `note_pictures` says which note may show which picture. Only an import, or a paste of what Bloodnote itself has just copied, adds a row, and such a paste only for pictures that the first note could show. A name that arrives any other way stays text.
 - **On the way in** every picture is decoded, turned upright, brought to sRGB, scaled down to 4096 pixels a side and written afresh, photographs as JPEG and the rest as PNG. Nothing of the original's metadata is left. Files over 100 MB or 100 megapixels are refused.
 - **The bytes are stored first**, then the right to show them, then the note's text. A crash in between leaves at most a picture that nobody names.
-- **Clean-up** runs at the start, when there is nothing to undo or paste yet: rights whose note no longer names the picture go, then pictures without any right. Destroying a note takes its pictures at once, but for those just copied. Notes in The Void keep theirs.
+- **Clean-up** runs at the start, when there is nothing to undo or paste yet: rights whose note no longer names the picture go, then pictures without any right. Destroying a note takes its pictures at once, but for those just copied and those just coming in. Notes in The Void keep theirs.
 - **The editor** treats the line as one character. `Doc.replace` puts a line break wherever an edit would join a picture with text, so no edit needs a rule of its own.
 - **Drawing:** the bridge decodes for the size on screen, beside the event loop. The window keeps what is on screen or half a screen away, and up to 8 MB of what was.
 

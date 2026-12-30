@@ -161,6 +161,10 @@ pub struct State {
     textures: Vec<Texture> = []
     /// The text last copied with pictures in it.
     clip: str = ""
+    /// Those of `clip`'s pictures that the note it came from could show. Any other name in it is text.
+    clip_pictures: Vec<str> = []
+    /// Pictures whose `Fx.Own` hasn't reached storage yet, where nobody seems to need them until then.
+    arriving: Vec<str> = []
     settings: bool = false
     tab: u64 = 0
     /// Waiting for the keys of a new global shortcut.
@@ -175,7 +179,9 @@ pub struct State {
     blink_on: bool = true
     blink_at: u64 = 0
     selecting: bool = false
+    /// What was pressed: a place in the text, or a picture from its start to its end.
     drag_from: u64 = 0
+    drag_to: u64 = 0
     grip: Option<Grip> = .None
     /// Where the pointer is in the window.
     over_x: f32 = 0.0
@@ -1349,9 +1355,12 @@ priv fn State.down(mut s: State, x: f32, y: f32, clicks: u32, m: ui.Mods) {
         return
     }
     let spot = s.notes[i].l.spot_at(row, tx)
+    // Extended to somewhere above it, a selected picture stays in the selection.
+    if m.shift && s.picked_picture() is .Some(_) && spot.at <= s.notes[i].doc.lo() { s.notes[i].doc.anchor = s.notes[i].doc.hi() }
     if m.shift || clicks < 2 { s.notes[i].doc.place_at(spot, m.shift) } else { s.notes[i].doc.pick(spot.at, clicks) }
     s.selecting = true
     s.drag_from = s.notes[i].doc.anchor
+    s.drag_to = s.drag_from
     s.solid_caret()
 }
 
@@ -1409,10 +1418,14 @@ priv fn State.dragged(mut s: State, x: f32, y: f32) {
     let i = s.cur
     if y < TOP { s.scroll_by(8.0) } else if y > s.h - 14.0 { s.scroll_by(-8.0) }
     let (row, tx, ty) = s.at(x, y)
-    // A picture that was pressed stays selected until the pointer leaves it.
-    if s.notes[i].l.picture_at(tx, ty) is .Some(p) && s.notes[i].a.pictures[p].lo == s.drag_from { return }
+    // A picture that was pressed is in the selection wherever the pointer goes, and alone while it is
+    // over the picture.
+    if s.drag_to > s.drag_from && s.notes[i].l.picture_at(tx, ty) is .Some(p) && s.notes[i].a.pictures[p].lo == s.drag_from {
+        s.notes[i].doc.select(s.drag_from, s.drag_to)
+        return
+    }
     s.notes[i].doc.place_at(s.notes[i].l.spot_at(row, tx), true)
-    s.notes[i].doc.anchor = s.drag_from
+    s.notes[i].doc.anchor = if s.notes[i].doc.caret <= s.drag_from { s.drag_to } else { s.drag_from }
     s.solid_caret()
 }
 

@@ -49,7 +49,7 @@ pub enum MacMsg {
     /// A picture for note `id`, which storage has by now.
     PictureIn { id: i64, picture: str, size: bloodnote.store.Size }
     /// Text read from a picture of note `id`.
-    PictureText { id: i64, picture: str, text: str }
+    PictureText { id: i64, picture: str, nth: u64, text: str }
     /// What was chosen in a picture's menu, by its place in `PICTURE_MENU`.
     PictureMenu(u64)
     Url(bloodnote_mac.Action)
@@ -80,7 +80,8 @@ pub enum MacFx {
     /// Shows a picture large.
     ShowPicture(str)
     PictureMenu
-    ReadPicture { id: i64, picture: str }
+    /// The one with `nth` equal ones before it in the note.
+    ReadPicture { id: i64, picture: str, nth: u64 }
 }
 
 pub fn Bridge.encode(b: Bridge) -> str { "place=${b.place}\nvault=${b.vault.replace("\n", " ")}" }
@@ -426,7 +427,7 @@ pub fn State.mac_on(mut s: State, move m: MacMsg) {
             s.put_picture(id, picture, size)
             s.toast_until = s.now
         }
-        .PictureText { id, picture, text } => { s.put_below(id, picture, text) }
+        .PictureText { id, picture, nth, text } => { s.put_below(id, picture, nth, text) }
         .PictureMenu(n) => { s.picture_chosen(n) }
         .Url(a) => { if !s.link_allowed(a) { s.say("Too many links, ignored") } else if a.confirm() is .Some(_) { s.fx.push(.Mac(.Ask(a))) } else { s.do_url(a) } }
         .Agreed(a) => { s.do_url(a) }

@@ -111,7 +111,7 @@ priv fn recognition(window: u64, dir: str, mut s: Score) needs { Desk } fails { 
     let dropped = Helper.drop("$dir/test.png")
     let seen = [wait_text(window), wait_text(window), wait_text(window)]
     let order = seen[0] == "Event.ImageOver" && seen[1] == "Event.ImageLeft" && seen[2] == "Event.ImageOver"
-    let job: Option<bloodnote_mac.Job> = match wait(window) { .Some(.ImageDropped { job, x, y }) if x == 40 && y == 30 => .Some(job), _ => .None }
+    let job: Option<bloodnote_mac.Job> = match wait(window) { .Some(.ImageDropped { job, x, y, more }) if x == 40 && y == 30 && !more => .Some(job), _ => .None }
     let got: Result<bloodnote_mac.Output, bloodnote_mac.Error> = match job { .Some(j) => outcome(window, j), .None => .Err(.NoImage) }
     note(mut s, "drop an image on a ui window", dropped == 1 && order && got == .Ok(.Text { text }), show(got))
 }
@@ -139,6 +139,29 @@ priv fn pictures(window: u64, dir: str, mut s: Score) needs { Desk } fails { blo
         let back = outcome(window, bloodnote_mac.Host.import_clipboard(BOARD, 0)?)
         note(mut s, "and can be pasted again", back is .Ok(.Picture(b)) && b.w == 400 && b.h == 1200, if back is .Err(e) { "$e" } else { "400 x 1200" })
     } else { note(mut s, "import a photograph", false, show(got)) }
+    bloodnote_mac.Host.accept_image_drops(false)?
+    let paths: Vec<str> = []
+    let want = ""
+    for i in 0..4u64 {
+        let path = "$dir/drop$i.png"
+        let _ = Helper.picture(path, "File $i", 0)
+        want.push("${bloodnote_mac.Host.import_file_now(path)?.id} ")
+        paths.push(path)
+    }
+    let _ = Helper.drop(std.text.join(paths, "\n"))
+    let (came, firsts, lasts) = ("", 0u64, 0u64)
+    while lasts < 4 {
+        match wait(window) {
+            .Some(.ImageDropped { more, .. }) => { if !more { firsts += 1 } }
+            .Some(.Finished { result: .Ok(.Picture(p)), .. }) => {
+                came.push("${p.id} ")
+                lasts += 1
+            }
+            .Some(_) => ()
+            .None => break
+        }
+    }
+    note(mut s, "four files dropped at once come in order, placed once", came == want && firsts == 1, "$lasts pictures, $firsts first")
     let bad = outcome(window, bloodnote_mac.Host.import_file("$dir/test.bmp")?)
     note(mut s, "a kind that isn't read", bad is .Err(.BadImage { .. }), if bad is .Err(e) { "$e" } else { "taken" })
     let _ = bloodnote_mac.Host.copy_text(BOARD, "words é🩸")?

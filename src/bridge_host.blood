@@ -6,7 +6,7 @@ pub bundle Outside = { bloodnote.native.Mac, bloodnote_mac.Host, ui.desktop.Host
 /// What a slow call was for.
 enum Purpose {
     /// Read its text, into the note or below one of its pictures.
-    Image { note: i64 }, Below { note: i64, picture: str }
+    Image { note: i64 }, Below { note: i64, picture: str, nth: u64 }
     /// Keep it as a picture.
     Picture { note: i64 }
     /// To draw it.
@@ -142,9 +142,10 @@ fn bridge_events(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodn
             }
             .ImageOver => tell(mut r, mut s, .Mac(.ImageOver))
             .ImageLeft => tell(mut r, mut s, .Mac(.ImageLeft))
-            .ImageDropped { job, x, y } => {
+            .ImageDropped { job, x, y, more } => {
                 let note = s.notes[s.cur].id
-                tell(mut r, mut s, .Mac(.DropAt { x: x.to_f32(), y: y.to_f32() }))
+                // The others of one drop follow the first, which may be in the note already.
+                if !more { tell(mut r, mut s, .Mac(.DropAt { x: x.to_f32(), y: y.to_f32() })) }
                 jobs.waiting.push((job, if s.prefs.pictures { Purpose.Picture { note } } else { Purpose.Image { note } }))
                 tell(mut r, mut s, .Mac(.Say(if s.prefs.pictures { ADDING } else { READING })))
             }
@@ -164,7 +165,7 @@ fn bridge_events(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodn
                     }
                     .Ok(.Text { text }) => {
                         if why is .Image { note } { tell(mut r, mut s, .Mac(.ImageText { id: note, text })) }
-                        else if why is .Below { note, picture } { tell(mut r, mut s, .Mac(.PictureText { id: note, picture: picture.clone(), text })) }
+                        else if why is .Below { note, picture, nth } { tell(mut r, mut s, .Mac(.PictureText { id: note, picture: picture.clone(), nth, text })) }
                     }
                     .Ok(.Picture(p)) => { if why is .Picture { note } { keep_picture(mut r, mut s, mut store, note, p) } }
                     .Ok(.Pixels { rgba }) => { if why is .Pixels(w) { upload(mut r, mut s, host, w, rgba) } }
@@ -376,10 +377,10 @@ fn do_mac(move x: MacFx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store
             } }
             if chosen is .Some(n) { tell(mut r, mut s, .Mac(.PictureMenu(n))) }
         }
-        .ReadPicture { id, picture } => {
+        .ReadPicture { id, picture, nth } => {
             let bytes = stored(mut store, picture) ?? return
             s.say(READING)
-            wait_for(mut s, mut jobs, try bloodnote_mac.Host.recognize_bytes(bytes), .Below { note: id, picture })
+            wait_for(mut s, mut jobs, try bloodnote_mac.Host.recognize_bytes(bytes), .Below { note: id, picture, nth })
         }
         .Save => { try { store.set("mac", s.mac.encode())? } catch { e => std.sys.Stdio.eprintln("bloodnote: ${e.why}") } }
     }

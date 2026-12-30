@@ -122,8 +122,9 @@ pub enum Event {
     ImageOver,
     ImageLeft,
     /// An image was dropped `x`, `y` points from the window's top left; its text, or the picture, comes as
-    /// the outcome of `job`.
-    ImageDropped { job: Job, x: u64, y: u64 },
+    /// the outcome of `job`. Several files dropped at once give one event each, in order, all but the
+    /// first with `more`.
+    ImageDropped { job: Job, x: u64, y: u64, more: bool },
     Finished { job: Job, result: Result<Output, Error> },
 }
 
@@ -333,7 +334,7 @@ priv fn event_from(raw: RawEvent, move text: str) -> Option<Event> {
         6 => .Some(.AppearanceChanged { dark: raw.value == 1 })
         7 => .Some(.ImageOver)
         8 => .Some(.ImageLeft)
-        9 => .Some(.ImageDropped { job, x: raw.value, y: raw.aux })
+        9 => .Some(.ImageDropped { job, x: raw.value, y: raw.aux, more: raw.code == 1 })
         10 => {
             let result: Result<Output, Error> = if raw.code == 0 { .Ok(output_from(raw, text)) } else { .Err(error_from(raw.code, text)) }
             .Some(.Finished { job, result: move result })

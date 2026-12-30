@@ -87,7 +87,7 @@ pub fn main() -> u8 {
 | `Host.recognize_file(path)` | `Output.Text` |
 | `Host.recognize_clipboard(CLIPBOARD)` | the same, for the clipboard's image or a copied image file |
 | `Host.recognize_bytes(bytes)` | the same, for an image in memory |
-| `Host.accept_image_drops(as_text)` | `ImageOver`, `ImageLeft`, `ImageDropped { job, x, y }`, then the job's outcome: the text, or without `as_text` a picture |
+| `Host.accept_image_drops(as_text)` | `ImageOver`, `ImageLeft`, `ImageDropped { job, x, y, more }` for each file, then the job's outcome: the text, or without `as_text` a picture |
 
 Apple Vision reads the image on this Mac. PNG, JPEG, HEIC, TIFF, WebP and still GIF. At most 100 MB and 100 megapixels. An image without text gives `Error.NoText`.
 

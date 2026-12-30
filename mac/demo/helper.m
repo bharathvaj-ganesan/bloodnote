@@ -89,11 +89,13 @@ int32_t bloodnote_demo_policy(void) { return (int32_t)NSApp.activationPolicy; }
 @implementation DemoDrag
 @end
 
-// Drops the image file at `path` on the first `ui` window, through the calls that AppKit would make.
+// Drops the image files at `path`, one a line, on the first `ui` window, through the calls that AppKit would make.
 int32_t bloodnote_demo_drop(const uint8_t *path, size_t n) {
     NSPasteboard *b = [NSPasteboard pasteboardWithUniqueName];
     [b clearContents];
-    [b writeObjects:@[ [NSURL fileURLWithPath:str(path, n)] ]];
+    NSMutableArray *files = [NSMutableArray array];
+    for (NSString *one in [str(path, n) componentsSeparatedByString:@"\n"]) [files addObject:[NSURL fileURLWithPath:one]];
+    [b writeObjects:files];
     DemoDrag *drag = [DemoDrag new];
     drag.draggingPasteboard = b;
     int32_t done = 0;

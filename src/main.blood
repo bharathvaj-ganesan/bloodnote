@@ -587,7 +587,10 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
                 match move x {
                     .Add { id, body } => { store.add(id, body, s.wall)? }
                     .SaveCaret { id, caret } => { store.save_caret(id, caret)? }
-                    .Own { id, picture } => { store.own_picture(id, picture)? }
+                    .Own { id, picture } => {
+                        store.own_picture(id, picture)?
+                        s.arriving.retain({ p => p != picture })
+                    }
                     .Banish { id } => { store.banish(id, s.wall)? }
                     .Restore { id } => { store.banish(id, 0)? }
                     .Destroy { id } => { store.destroy(id, s.spare_pictures())? }

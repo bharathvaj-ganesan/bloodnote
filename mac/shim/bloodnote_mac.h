@@ -34,7 +34,7 @@ enum {
     BN_EVENT_DRAG_OVER = 7,
     BN_EVENT_DRAG_LEFT = 8,
     BN_EVENT_DROPPED = 9,       // id: the job that the drop started, value and aux: where, x and y in points
-                                // from the window's top left
+                                // from the window's top left, code: 1 for further files of the same drop
     BN_EVENT_DONE = 10,         // id: job, code, value: BN_DONE_*, aux, text (result or error message)
 };
 
