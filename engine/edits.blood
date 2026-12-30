@@ -258,11 +258,12 @@ pub fn indent(text: str, from: u64, to: u64, o: Options) -> Edited {
     let l = layout(text, o)
     let (first, last) = selected_lines(l.lines, a, c)
     let patches: Vec<Patch> = []
+    if first == last && l.lines[first].kind is .Picture { return unchanged(text, a, c) }
     let any = first < last
     for at in first..last + 1 {
         let line = l.lines[at]
         if !(line.marker is .None) { any = true }
-        if line.kind is .Keyword || line.start == line.end || line.indent >= MAX_INDENT { continue }
+        if line.kind is .Keyword | .Picture || line.start == line.end || line.indent >= MAX_INDENT { continue }
         patches.push(Patch { from: line.start, to: line.start, with: "\t" })
     }
     if !any { return insert(text, a, c, "\t") }
@@ -316,6 +317,8 @@ priv fn renumber_from(text: str, from: u64, to: u64, lowest: bool, o: Options) -
     let next: Vec<u64> = []
     for at in 0..l.lines.len() {
         let line = l.lines[at]
+        // A picture between two steps doesn't end their list.
+        if line.kind is .Picture { continue }
         if line.marker is .None {
             next.clear()
             continue
@@ -339,8 +342,8 @@ priv fn renumber_from(text: str, from: u64, to: u64, lowest: bool, o: Options) -
 priv fn lowest_number(text: str, lines: Vec<Line>, at: u64) -> u64 {
     let least = std.u64.MAX
     let i = at
-    while i < lines.len() && !(lines[i].marker is .None) && lines[i].indent >= lines[at].indent {
-        if lines[i].indent == lines[at].indent {
+    while i < lines.len() && (lines[i].kind is .Picture || (!(lines[i].marker is .None) && lines[i].indent >= lines[at].indent)) {
+        if !(lines[i].kind is .Picture) && lines[i].indent == lines[at].indent {
             if !(lines[i].marker is .Number) { break }
             least = std.num.min(least, read_mark(text, lines[i].start, lines[i].end).number)
         }
@@ -458,14 +461,14 @@ pub fn toggle_comment(text: str, from: u64, to: u64, o: Options) -> Edited {
     let any = false
     for at in first..last + 1 {
         let line = l.lines[at]
-        if line.kind is .Keyword || trim_end(text, line.start, line.end) == line.start { continue }
+        if line.kind is .Keyword | .Picture || trim_end(text, line.start, line.end) == line.start { continue }
         any = true
         if !starts_comment(text, line.start, line.end) { commented = false }
     }
     let patches: Vec<Patch> = []
     for at in first..last + 1 {
         let line = l.lines[at]
-        if line.kind is .Keyword { continue }
+        if line.kind is .Keyword | .Picture { continue }
         let start = skip_space(text, line.start, line.end)
         if any && start == line.end { continue }
         if any && commented {
@@ -484,7 +487,7 @@ pub fn cycle_heading(text: str, from: u64, to: u64, o: Options) -> Edited {
     let (a, c) = ordered(text, from, to)
     let l = layout(text, o)
     let line = l.lines[line_at(l.lines, a)]
-    if line.kind is .Keyword | .Code | .Fence { return unchanged(text, a, c) }
+    if line.kind is .Keyword | .Code | .Fence | .Picture { return unchanged(text, a, c) }
     let patch = match line.kind {
         .Heading(level) => {
             if level == 3 { Patch { from: line.start, to: line.start + 4, with: "" } } else { Patch { from: line.start, to: line.start, with: "#" } }
@@ -518,6 +521,8 @@ pub fn toggle_mark(text: str, from: u64, to: u64, style: Style, o: Options) -> E
     let (mark, size) = mark_of(style)
     let pieces: Vec<(u64, u64)> = []
     if a == c {
+        let l = layout(text, o)
+        if l.lines[line_at(l.lines, a)].kind is .Picture { return unchanged(text, a, c) }
         let start = a
         let end = a
         while start > 0 && is_name_byte(b[start - 1]) { start -= 1 }
@@ -528,6 +533,7 @@ pub fn toggle_mark(text: str, from: u64, to: u64, style: Style, o: Options) -> E
         let (first, last) = selected_lines(l.lines, a, c)
         for at in first..last + 1 {
             let line = l.lines[at]
+            if line.kind is .Picture { continue }
             let start = std.num.max(a, line.content_start)
             let end = std.num.min(c, line.content_end)
             if start >= end { continue }
@@ -624,7 +630,7 @@ pub fn insert_keyword(text: str, caret: u64, keyword: str, o: Options) -> Edited
     }
     if start == 0 {
         // On the first line itself: what's on it becomes the title.
-        let more = if rest.is_empty() || rest.starts_with("\n") { "" } else { ": " }
+        let more = if rest.is_empty() || rest.starts_with("\n") { "" } else if is_picture(rest, 0, std.bytes.find_byte(rest, 0, rest.len(), '\n')) { "\n" } else { ": " }
         return insert(rest, 0, 0, "$keyword$more")
     }
     patched(rest, place, place, [Patch { from: 0, to: 0, with: "$keyword\n" }])

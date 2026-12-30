@@ -17,7 +17,7 @@ trap cleanup EXIT
 
 "${CC:-clang}" -std=c23 -fobjc-arc -Wall -Wextra mac/shim/notes_request_test.m -o "$out/notes_request_test" \
     -framework AppKit -framework CoreServices -framework CoreText -framework ImageIO \
-    -framework ServiceManagement -framework UniformTypeIdentifiers -framework Vision
+    -framework Quartz -framework ServiceManagement -framework UniformTypeIdentifiers -framework Vision
 "$out/notes_request_test"
 
 mkdir -p "$app/Contents/MacOS" "$out/files"

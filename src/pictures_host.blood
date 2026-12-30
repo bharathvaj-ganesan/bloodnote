@@ -1,0 +1,94 @@
+/// Pictures between storage and the window: keeps what was imported, has what is on screen decoded for
+/// the size it is drawn at, and lets go of the rest. Decoding runs beside the event loop; without a
+/// window it is waited for, so that films and tests come out the same every time.
+namespace bloodnote.app
+
+/// Bytes of decoded pictures that may wait for the person to come back to them.
+priv const SPARE_BYTES: u64 = 8_000_000
+
+/// Tells `s` which pictures there are.
+fn learn_pictures(mut s: State, mut store: bloodnote.store.Store) needs { std.sys.Fs, std.sys.Stdio } {
+    try { for (id, size) in move store.pictures()? { s.pictures.insert(id, size) } } catch { e => std.sys.Stdio.eprintln("bloodnote: can't read the pictures: ${e.why}") }
+}
+
+/// A picture's bytes.
+fn stored(mut store: bloodnote.store.Store, id: str) -> Option<Vec<u8>> needs { std.sys.Fs, std.sys.Stdio } {
+    let found = try { store.picture(id)? } catch { e => {
+        std.sys.Stdio.eprintln("bloodnote: can't read a picture: ${e.why}")
+        .None
+    } }
+    if found is .Some((_, bytes)) { .Some(bytes) } else { .None }
+}
+
+/// Stores an imported picture, and only then shows it in note `note`.
+fn keep_picture(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, note: i64, p: bloodnote_mac.Picture) needs { ui.WindowHost, std.sys.Fs, std.sys.Stdio } {
+    let size = bloodnote.store.Size { w: p.w, h: p.h, scale: p.scale }
+    try { store.keep_picture(p.id, p.kind, size, p.bytes)? } catch { e => {
+        std.sys.Stdio.eprintln("bloodnote: picture not saved: ${e.why}")
+        s.say("Couldn't save the picture")
+        return
+    } }
+    tell(mut r, mut s, .Mac(.PictureIn { id: note, picture: p.id.clone(), size }))
+}
+
+/// Adds the image file `path` to the note on screen, for scripts.
+pub fn add_file(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, path: str) needs { ui.WindowHost, Outside, std.sys.Fs, std.sys.Stdio } fails { bloodnote_mac.Error } {
+    let p = bloodnote_mac.Host.import_file_now(path)?
+    keep_picture(mut r, mut s, mut store, s.notes[s.cur].id, p)
+}
+
+/// Gives the window a decoded picture, in place of the one it had for that use.
+fn upload(mut r: ui.app.Runner<Win, Msg>, mut s: State, host: u64, w: Want, rgba: [u8]) needs { ui.WindowHost } {
+    let raw = ui.WindowHost.image(host, 0, rgba, w.w, w.h)
+    if raw == 0 { return }
+    for t in s.textures { if t.id == w.id && t.small == w.small { let _ = ui.WindowHost.release_image(host, t.raw.to_u64()) } }
+    s.textures.retain { t => t.id != w.id || t.small != w.small }
+    s.textures.push(Texture { id: w.id.clone(), small: w.small, raw: raw.to_u32(), w: w.w, h: w.h, used: s.now })
+    r.invalidate(.Note)
+}
+
+/// Sees to the pictures that are on screen or close to it.
+fn load_pictures(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, mut jobs: Jobs, host: u64, live: bool) needs { ui.WindowHost, Outside, std.sys.Fs, std.sys.Stdio } {
+    // The pages beside the current one, before a swipe shows them.
+    for i in std.num.max(s.cur, 1) - 1..std.num.min(s.cur + 2, s.notes.len()) { if !s.notes[i].doc.pictures.is_empty() { s.arrange(i) } }
+    let wants = if s.visible { s.wanted_pictures(2.0 * s.zoom) } else { [] }
+    for w in wants {
+        let fits = false
+        for t in mut s.textures { if t.id == w.id && t.small == w.small {
+            t.used = s.now
+            fits = t.w == w.w && t.h == w.h
+        } }
+        if fits || jobs.broken.contains(w.id) { continue }
+        // One at a time for each: while the window is being resized the next size follows at once.
+        let busy = false
+        for (_, why) in jobs.waiting { if why is .Pixels(o) && o.id == w.id && o.small == w.small { busy = true } }
+        if busy { continue }
+        let .Some(bytes) = stored(mut store, w.id) else {
+            jobs.broken.push(w.id.clone())
+            continue
+        }
+        if live {
+            match move try bloodnote_mac.Host.pixels(bytes, w.w, w.h) { .Ok(job) => jobs.waiting.push((job, .Pixels(w.clone()))), .Err(_) => jobs.broken.push(w.id.clone()) }
+            continue
+        }
+        match move try bloodnote_mac.Host.pixels_now(bytes, w.w, w.h) { .Ok(rgba) => upload(mut r, mut s, host, w, rgba), .Err(_) => jobs.broken.push(w.id.clone()) }
+    }
+    drop_pictures(mut s, host)
+}
+
+/// Lets go of decoded pictures nobody wanted this turn, the longest unseen first.
+priv fn drop_pictures(mut s: State, host: u64) needs { ui.WindowHost } {
+    while true {
+        let spare: u64 = 0
+        let oldest: Option<u64> = .None
+        for i in 0..s.textures.len() {
+            if s.textures[i].used == s.now { continue }
+            spare += s.textures[i].w * s.textures[i].h * 4
+            if !(oldest is .Some(o) && s.textures[o].used <= s.textures[i].used) { oldest = .Some(i) }
+        }
+        if spare <= SPARE_BYTES { return }
+        let .Some(i) = oldest else { return }
+        let gone = std.Vec.swap_remove(mut s.textures, i) ?? return
+        let _ = ui.WindowHost.release_image(host, gone.raw.to_u64())
+    }
+}

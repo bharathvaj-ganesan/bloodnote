@@ -30,7 +30,21 @@ pub struct Row {
     ends: bool = true
     /// How much taller than usual its text is, for headings.
     tall: f32 = 1.0
+    /// `Analysis.pictures[i]`, alone on the row as one cell as wide as it is drawn.
+    picture: Option<u64> = .None
 }
+
+/// Free above and below a picture.
+pub const PICTURE_GAP: f32 = 5.0
+
+/// How large a picture of `w` by `h` points is drawn: no wider than the text, no taller than that or
+/// than `TALLEST`, whichever is more, and never enlarged.
+pub fn Metrics.fit(m: Metrics, w: f32, h: f32) -> (f32, f32) {
+    let k = std.num.min(1.0, std.num.min(m.width / std.num.max(w, 1.0), std.num.max(m.width, TALLEST) / std.num.max(h, 1.0)))
+    (std.num.max(crisp(w * k), 1.0), std.num.max(crisp(h * k), 1.0))
+}
+
+const TALLEST: f32 = 240.0
 
 @derive(Copy)
 pub struct Mark { marker: u64, row: u64 }
@@ -107,8 +121,10 @@ pub fn Metrics.base(m: Metrics, r: Row) -> f32 {
 /// From the row's top to the middle of an x: there boxes, bullets and strikes are centred.
 pub fn Metrics.middle(m: Metrics, r: Row) -> f32 { m.base(r) - m.shape.x_height * 0.5 * m.size * r.tall }
 
-/// Top and height of the row's caret, a little more than its letters on both sides.
+/// Top and height of the row's caret, a little more than its letters on both sides, or as tall as its
+/// picture.
 pub fn Metrics.caret(m: Metrics, r: Row) -> (f32, f32) {
+    if r.picture is .Some(_) { return (PICTURE_GAP, r.tall) }
     let em = m.size * r.tall
     let top = crisp(m.base(r) - (m.shape.rise + 0.09) * em)
     (top, crisp(m.base(r) + (m.shape.drop + 0.09) * em) - top)
@@ -248,9 +264,22 @@ pub fn build(s: str, a: bloodnote.analysis.Analysis, m: Metrics, widths: Widths)
     let mk: u64 = 0
     let sh: u64 = 0
     let vt: u64 = 0
+    let pt: u64 = 0
     let at: u64 = 0
     while at <= s.len() {
         let end = bloodnote.text.line_end(s, at)
+        if pt < a.pictures.len() && a.pictures[pt].lo == at {
+            let (w, h) = m.fit(a.pictures[pt].w, a.pictures[pt].h)
+            let room = std.num.max(h + PICTURE_GAP * 2.0, m.row)
+            // The text below stays on the paper's lines.
+            if m.lined { room = std.f32.ceil(room / m.row) * m.row }
+            let c = out.cells.len()
+            out.cells.push(Cell { lo: at, hi: end, at: out.shown.len(), len: 0, x: 0.0, w, look: Look {} })
+            out.rows.push(Row { first: c, last: c + 1, lo: at, hi: end, x: 0.0, y: 0.0, h: room, tall: h, picture: .Some(pt) })
+            pt += 1
+            at = end + 1
+            continue
+        }
         let from = at
         let x0: f32 = 0.0
         while mk < a.markers.len() && a.markers[mk].line < at { mk += 1 }
@@ -432,6 +461,14 @@ pub fn Layout.x_of(l: Layout, row: u64, at: u64) -> f32 {
         x = c.x + c.w
     }
     r.x + x
+}
+
+/// The picture at a place in the text.
+pub fn Layout.picture_at(l: Layout, x: f32, y: f32) -> Option<u64> {
+    if l.rows.is_empty() { return .None }
+    let r = l.rows[l.row_at(y)]
+    let .Some(p) = r.picture else { return .None }
+    if x >= 0.0 && x < l.cells[r.first].w && y >= r.y + PICTURE_GAP && y < r.y + PICTURE_GAP + r.tall { .Some(p) } else { .None }
 }
 
 /// Where a click at `x` in `row` puts the caret.

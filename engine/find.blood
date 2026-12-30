@@ -28,7 +28,20 @@ pub struct BadPattern { pub why: str }
 /// Every match, in order and not overlapping; none for an empty term. Upper and lower case are
 /// matched for all alphabets. Regular expressions take time in proportion to the note, whatever
 /// the pattern; `^` and `$` are the ends of a line, and an empty match is left out.
+/// What names a picture isn't text to find.
 pub fn find_all(text: str, term: str, f: FindOptions) -> Vec<Match> fails { BadPattern } {
+    let found = find_anywhere(text, term, f)?
+    let hidden = pictures(text)
+    if !hidden.is_empty() { found.retain { m => !touches(hidden, m.start, m.end) } }
+    found
+}
+
+priv fn touches(hidden: Vec<PictureLine>, start: u64, end: u64) -> bool {
+    for p in hidden { if start < p.end && end > p.start { return true } }
+    false
+}
+
+priv fn find_anywhere(text: str, term: str, f: FindOptions) -> Vec<Match> fails { BadPattern } {
     if term.is_empty() { return [] }
     let found: Vec<Match> = []
     if f.mode is .Regex {
@@ -117,8 +130,9 @@ priv fn match_at(text: str, at: u64, to: u64, term: str, case_sensitive: bool) -
 pub fn replace_all(text: str, term: str, with: str, f: FindOptions) -> Edited fails { BadPattern } {
     let patches: Vec<Patch> = []
     if f.mode is .Regex {
+        let hidden = pictures(text)
         for groups in compiled(term, f)?.captures_all(text) {
-            if groups.group(0) is .Some((from, to)) && to > from {
+            if groups.group(0) is .Some((from, to)) && to > from && !touches(hidden, from, to) {
                 let filled = regex.expand_template(with, text, groups)
                 patches.push(Patch { from, to, with: std.text.from_utf8_lossy(filled) })
             }

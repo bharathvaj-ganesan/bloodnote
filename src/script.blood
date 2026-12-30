@@ -27,6 +27,7 @@
 /// For checks:
 ///   shot PATH           shot settings PATH  tab N               quit
 ///   press X Y           clicks in Settings  export txt|md|pdf PATH, without the save dialog
+///   picture PATH        puts an image file into the note
 ///   ime TEXT            commit TEXT         hotkey              log
 ///
 /// `src/demo/` has examples.
@@ -34,7 +35,7 @@ namespace bloodnote.script
 
 enum Act {
     Wait(u64), Text(str), Paste(str), Key { code: i32, mods: u32 }, Mouse { kind: u32, x: f32, y: f32, mods: u32 }
-    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Press { x: f32, y: f32 }, Export { to: bloodnote.app.Target, path: str }, Ime { text: str, commit: bool }, Hotkey, Log, Do(bloodnote.command.Command)
+    Scroll { bits: u32, dx: f32, dy: f32 }, Shot { path: str, settings: bool }, Tab(u64), Press { x: f32, y: f32 }, Picture(str), Export { to: bloodnote.app.Target, path: str }, Ime { text: str, commit: bool }, Hotkey, Log, Do(bloodnote.command.Command)
     Start, Notes(Vec<str>), TextSize(u64), Font(u64), Theme(str), Caret(str), Speed(f64), Size { w: f32, h: f32 }, Dark(bool), Quit
 }
 
@@ -203,6 +204,7 @@ pub fn parse(text: str) -> Result<Script, str> {
                 let .Some(c) = command_of(rest) else { return .Err("line $no: unknown command $rest") }
                 out.push(.Do(c))
             }
+            "picture" => out.push(.Picture(rest))
             "press" => out.push(.Press { x: number(a[0]), y: number(a[a.len() - 1]) })
             "export" => {
                 let to: Option<bloodnote.app.Target> = match a[0] { "txt" => .Some(.Text), "md" => .Some(.Markdown), "pdf" => .Some(.Pdf), _ => .None }
@@ -233,8 +235,8 @@ pub fn Script.from_the_start(c: Script) -> Vec<Act> {
 }
 
 /// Plays what is due. False when the script is over.
-pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodnote.app.Msg>, mut s: bloodnote.app.State, host: u64, live: bool, at: u64) -> bool
-    needs { std.sys.Fs, ui.WindowHost, bloodnote.native.Mac } {
+pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodnote.app.Msg>, mut s: bloodnote.app.State, mut store: bloodnote.store.Store, host: u64, live: bool, at: u64) -> bool
+    needs { std.sys.Fs, std.sys.Stdio, ui.WindowHost, bloodnote.app.Outside } {
     let now = at
     if c.filming && (c.next >= c.steps.len() || now < c.due) {
         // Nothing left to do at this moment: once the window shows it all, it is a picture.
@@ -329,6 +331,12 @@ pub fn Script.play(mut c: Script, mut r: ui.app.Runner<bloodnote.app.Win, bloodn
             .Press { x, y } => {
                 let host = r.window_handle(.Settings)
                 for kind in [3u64, 4, 5] { let _ = ui.WindowHost.post_event(host, kind, 0, (x * 16.0).to_i64(), (y * 16.0).to_i64()) }
+            }
+            .Picture(path) => {
+                try { bloodnote.app.add_file(mut r, mut s, mut store, path)? } catch { e => {
+                    c.failed = "can't add $path: $e"
+                    return false
+                } }
             }
             .Export { to, path } => { s.fx.push(.Mac(.Export { to, path: .Some(path.clone()) })) }
             .Tab(n) => { bloodnote.app.tell(mut r, mut s, .Tab(n)) }

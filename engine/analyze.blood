@@ -27,7 +27,7 @@ pub fn analyze(text: str, caret: u64, o: Options) -> Analysis {
     for at in 0..lines.len() {
         let line = lines[at]
         match line.kind {
-            .Keyword => {},
+            .Keyword | .Picture => {},
             .Fence => {
                 push_span(mut spans, line.start, line.end, .Dimmed)
                 // Every fence starts afresh; the language is on the one that opens.
@@ -251,7 +251,7 @@ priv fn push_counts(text: str, lines: Vec<Line>, o: Options, mut virtuals: Vec<V
     let sentences: u64 = 0
     for at in 1..lines.len() {
         let line = lines[at]
-        if line.kind is .Comment { continue }
+        if line.kind is .Comment | .Picture { continue }
         count += 1
         let ended = true
         let i = line.start

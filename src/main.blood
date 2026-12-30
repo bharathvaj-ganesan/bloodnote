@@ -10,7 +10,7 @@
 ///   --fonts DIR       has the fonts that come with the app, when it runs outside its bundle
 ///   --headless        draws without opening a window
 ///   --no-focus        opens the window without taking the keyboard from the app in front
-///   --clipboard NAME  reads images and AutoPaste from a clipboard of that name, not the person's
+///   --clipboard NAME  copies to and pastes from a clipboard of that name, not the person's
 namespace bloodnote.app
 
 pub struct Flags {
@@ -206,6 +206,8 @@ priv fn run(flags: Flags, fd: i32) -> u8 needs { std.sys.Host, ui.WindowHost, Ou
         return 1
     } }
     s.themes = bloodnote.theme.all(theme_dirs(dir, flags.themes))
+    try { store.tidy_pictures()? } catch { e => std.sys.Stdio.eprintln("bloodnote: pictures not tidied: ${e.why}") }
+    learn_pictures(mut s, mut store)
     if setting(mut store, "prefs") is .Some(p) { s.prefs = bloodnote.prefs.decode(p) }
     if setting(mut store, "rates") is .Some(reply) { let _ = s.use_rates(reply, std.num.parse_i64(setting(mut store, "rates_at") ?? "") ?? 0) }
     if setting(mut store, "mac") is .Some(p) { s.mac.decode(p) }
@@ -302,7 +304,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
                 break
             }
             settle_in(mut s, host, live, quiet)
-            if live { settle_bridge() }
+            if live { settle_bridge(s) }
             r.invalidate(.Note)
         }
         if r.quit_requested() { ending = true }
@@ -325,7 +327,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
                 _ => {}
             }
         }
-        if live { bridge_events(mut r, mut s, mut jobs) }
+        if live { bridge_events(mut r, mut s, mut store, mut jobs, host) }
         if r.window(.Note) is .Some(w) {
             let (ww, wh) = (w.w / s.zoom, w.h / s.zoom)
             // A zoomed window is a whole number of points, which the note's size needn't be.
@@ -333,7 +335,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
             let key = w.focused || !live || (quiet && playing)
             if key != s.focused { tell(mut r, mut s, .Focused(key)) }
         }
-        if playing && !script.play(mut r, mut s, host, live, s.now) {
+        if playing && !script.play(mut r, mut s, mut store, host, live, s.now) {
             ending = true
             if !script.failed.is_empty() {
                 std.sys.Stdio.eprintln("bloodnote: ${script.failed}")
@@ -347,6 +349,7 @@ priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: 
             for f in move todo { do_one(move f, mut r, mut s, mut store, mut jobs, host, dir, flags, live, playing, mut ending, mut rates_again) }
         }
         save(mut s, mut store)
+        load_pictures(mut r, mut s, mut store, mut jobs, host, live)
         outside(mut look, s, host, r.window_handle(.Settings), live)
         let next = ime_at(s)
         if next != ime {
@@ -524,14 +527,6 @@ priv fn fetched() -> str needs { bloodnote.native.Mac } {
     std.text.from_utf8_slice(buf.view_of()[0..n]) ?? ""
 }
 
-fn read_clipboard(host: u64) -> Option<str> needs { ui.WindowHost } {
-    let buf = Vec.filled<u8>(1 << 20, 0)
-    let n = ui.WindowHost.clipboard_read(host, mut buf.items.slice_mut(0, 1 << 20))
-    if n == 0 { return .None }
-    let used = std.num.min(n, 1 << 20)
-    try { .Some(std.text.from_utf8_slice(buf.view_of()[0..used])?) } catch { std.Malformed { .. } => .None }
-}
-
 priv fn confirm(title: str, body: str, yes: str, quiet: bool) -> u64 needs { bloodnote.native.Mac } {
     bloodnote.native.Mac.confirm(title, body, yes, if quiet { 1 } else { 0 })
 }
@@ -540,12 +535,9 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
     needs { std.sys.Host, ui.WindowHost, Outside } {
     match move f {
         .Open(url) => { if live { let _ = bloodnote.native.Mac.open_url(url) } }
-        .Copy(text) => { if live {
-            let _ = ui.WindowHost.clipboard_write(host, text)
-            // AutoPaste doesn't collect what the note itself copies.
-            let _ = try bloodnote_mac.Host.skip_clipboard()
-        } }
-        .Paste { plain } => { if live && !paste_image(mut s, mut jobs, host) && read_clipboard(host) is .Some(t) { tell(mut r, mut s, .Pasted { text: t, plain }) } }
+        .Copy(text) => { if live { copy(mut s, mut store, mut jobs, text, .None) } }
+        .CopyPictures { text, picture } => { if live { copy(mut s, mut store, mut jobs, text, picture) } }
+        .Paste { plain } => { if live { paste(mut r, mut s, mut jobs, plain) } }
         .Mac(x) => { if live { do_mac(move x, mut r, mut s, mut store, mut jobs, host) } }
         .Show => { if live {
             drop_down(s, host)
@@ -584,7 +576,7 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
                         std.sys.Stdio.eprintln("bloodnote: The Void: ${e.why}")
                         []
                     } }
-                    for n in gone { let _ = try store.destroy(n.id) }
+                    for n in gone { let _ = try store.destroy(n.id, s.spare_pictures()) }
                 }
                 tell(mut r, mut s, .Confirmed { what, quiet: answer & 2 == 2 })
             }
@@ -595,9 +587,10 @@ priv fn do_one(move f: Fx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut sto
                 match move x {
                     .Add { id, body } => { store.add(id, body, s.wall)? }
                     .SaveCaret { id, caret } => { store.save_caret(id, caret)? }
+                    .Own { id, picture } => { store.own_picture(id, picture)? }
                     .Banish { id } => { store.banish(id, s.wall)? }
                     .Restore { id } => { store.banish(id, 0)? }
-                    .Destroy { id } => { store.destroy(id)? }
+                    .Destroy { id } => { store.destroy(id, s.spare_pictures())? }
                     .Order => {
                         let ids = [n.id for n in s.notes]
                         store.reorder(ids.view_of())?

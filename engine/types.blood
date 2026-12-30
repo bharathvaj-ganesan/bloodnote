@@ -83,6 +83,8 @@ pub enum LineKind {
     Code
     /// The ``` line that opens or closes a fenced block.
     Fence
+    /// Names a picture. It says nothing else, whatever the note does.
+    Picture
 }
 
 @derive(Copy, Eq, Show)

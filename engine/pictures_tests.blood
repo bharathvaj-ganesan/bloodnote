@@ -1,0 +1,117 @@
+/// Picture lines: what counts as one, and that no mode and no edit takes one for text.
+namespace bloodnote_engine
+
+priv const A: str = "abcdefghijklmnopabcdefghijklmnop"
+priv const B: str = "ponmlkjihgfedcbaponmlkjihgfedcba"
+
+priv fn mark(id: str) -> str { picture_marker(id) }
+
+test "only a whole line in the exact form names a picture" {
+    let a = mark(A)
+    assert pictures("x\n$a\ny")[0] == PictureLine { start: 2, end: 2 + a.len(), id: A.clone() }
+    assert pictures(a).len() == 1 && pictures("$a\n$a").len() == 2
+    for bad in ["$a ", " $a", "${a}x", "[picture:abc]", "[picture:${A.replace("a", "q")}]", "[picture:${A.replace("a", "0")}]", "[Picture:$A]", "[picture:$A", "[picture:../../etc/passwd]", ""] {
+        assert pictures(bad).is_empty()
+    }
+    assert is_picture_name(A) && !is_picture_name("") && !is_picture_name("$A.")
+}
+
+test "a picture is no number, word, item or variable" {
+    let o = Options.default()
+    let a = mark(A)
+    assert analyze("sum\n5\n$a\n6", NO_CARET, o).virtuals[0].text == "Total: 11.00"
+    assert analyze("avg\n5\n$a\n7", NO_CARET, o).virtuals[0].copy == "6.00"
+    let c = analyze("count\none two\n$a", NO_CARET, o).virtuals
+    assert c[0].copy == "1" && c[1].copy == "1" && c[2].copy == "2" && c[3].copy == "7"
+    let m = analyze("math\nrent: 4\n$a\nrent * 2 =", NO_CARET, o)
+    assert m.virtuals.len() == 1 && m.virtuals[0].copy == "8.00" && m.variables.len() == 1
+    let l = analyze("list\none\n$a\ntwo", NO_CARET, o)
+    assert l.lines[2].kind is .Picture && l.lines[2].marker is .None && l.lines[3].marker is .Checkbox
+    assert analyze("code\n$a", NO_CARET, o).spans.len() == 1
+}
+
+test "edits leave a picture's line as it is" {
+    let o = Options.default()
+    let a = mark(A)
+    let text = "one\n$a\ntwo"
+    let n = text.len()
+    for e in [
+        toggle_comment(text, 0, n, o), cycle_list(text, 0, n, o), indent(text, 0, n, o), outdent(text, 0, n, o), toggle_check(text, 0, n, o)
+        toggle_mark(text, 0, n, .Bold, o), cycle_heading(text, 6, 6, o), move_lines(text, 0, 0, true, o), new_line(text, 4, 4, o), new_line(text, 4 + a.len(), 4 + a.len(), o)
+        toggle_mark(text, 4, 4, .Bold, o), indent(text, 4, 4 + a.len(), o), renumber(text, 0, 0, o)
+    ] { assert pictures(e.text).len() == 1 }
+    assert toggle_comment(text, 0, n, o).text == "// one\n$a\n// two"
+    assert insert_keyword("$a\n/", 0, "list", o).text == "list\n$a\n/"
+    assert renumber("1. a\n$a\n5. b", 0, 0, o).text == "1. a\n$a\n2. b"
+    assert cut_line(text, 5, o).1 == a
+}
+
+test "find and replace pass over what names a picture" {
+    let a = mark(A)
+    let text = "picture\n$a\npicture"
+    assert find_all(text, "picture", FindOptions {})?.len() == 2
+    assert find_all(text, "[a-z]+", FindOptions { mode: .Regex })?.len() == 2
+    assert replace_all(text, "picture", "x", FindOptions {})?.text == "x\n$a\nx"
+    assert replace_all(text, ".", "x", FindOptions { mode: .Regex })?.text == "xxxxxxx\n$a\nxxxxxxx"
+}
+
+test "pictures get lines of their own, and names of their own on the way out" {
+    let (a, b) = (mark(A), mark(B))
+    let owned: Vec<str> = [A.clone(), B.clone()]
+    assert part_pictures("x${a}y", 0, owned).0 == "x\n$a\ny"
+    assert part_pictures("$a$b", 0, owned).0 == "$a\n$b"
+    assert part_pictures("x\n$a\ny", 3, owned) == ("x\n$a\ny", 3)
+    // Typed before it, and behind it.
+    assert part_pictures("x$a", 1, owned) == ("x\n$a", 1)
+    assert part_pictures("${a}x", a.len() + 1, owned) == ("$a\nx", a.len() + 2)
+    assert part_pictures("x$a", 1, [B.clone()]).0 == "x$a"
+    assert replace_pictures("x\n$a\n$b\n", { id, n => "$n${id[0..1]}" }) == "x\n1a\n2p\n"
+}
+
+/// Text made of pieces that come close to a marker.
+priv fn hostile(mut t: std.Tape) -> str {
+    let s = ""
+    for _ in 0..t.pick(14) {
+        match t.pick(12) {
+            0 | 1 => s.push(mark(A))
+            2 => s.push(mark(B))
+            3 => s.push("[picture:")
+            4 => s.push(A)
+            5 => s.push("]")
+            6 | 7 => s.push("\n")
+            8 => s.push("5 + 3 =\t")
+            9 => s.push("- [ ] 1. ")
+            10 => s.push("é日🙂")
+            _ => s.push("list")
+        }
+    }
+    s
+}
+
+test "whatever the text, owned markers end up whole on their own lines and nothing else changes" {
+    verify.property(seed: 27, trials: 400) { mut t =>
+        let s = hostile(mut t)
+        let caret = s.floor_char_boundary(t.pick(s.len() + 1))
+        let owned: Vec<str> = [A.clone()]
+        let (out, at) = part_pictures(s, caret, owned)
+        let (again, _) = part_pictures(out, at, owned)
+        let whole: u64 = 0
+        for p in pictures(out) { if p.id == A { whole += 1 } }
+        again == out && at <= out.len() && out.is_char_boundary(at) && out.replace("\n", "") == s.replace("\n", "") && whole == out.split(mark(A)).len() - 1
+    }
+}
+
+test "every edit survives any mix of markers and text" {
+    verify.property(seed: 28, trials: 300) { mut t =>
+        let s = hostile(mut t)
+        let (x, y) = (t.pick(s.len() + 3), t.pick(s.len() + 3))
+        let o = Options.default()
+        let _ = analyze(s, x, o)
+        let good = true
+        for e in [
+            new_line(s, x, y, o), indent(s, x, y, o), outdent(s, x, y, o), cycle_list(s, x, y, o), toggle_comment(s, x, y, o), toggle_check(s, x, y, o)
+            move_lines(s, x, y, true, o), move_lines(s, x, y, false, o), toggle_mark(s, x, y, .Bold, o), cut_line(s, x, o).0, cycle_heading(s, x, y, o)
+        ] { if e.from > e.to || e.to > e.text.len() || !e.text.is_char_boundary(e.from) { good = false } }
+        good
+    }
+}

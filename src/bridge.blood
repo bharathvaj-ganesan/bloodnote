@@ -44,6 +44,14 @@ pub enum MacMsg {
     ImageText { id: i64, text: str }
     ImageOver
     ImageLeft
+    /// Images were dropped at a place in the window.
+    DropAt { x: f32, y: f32 }
+    /// A picture for note `id`, which storage has by now.
+    PictureIn { id: i64, picture: str, size: bloodnote.store.Size }
+    /// Text read from a picture of note `id`.
+    PictureText { id: i64, picture: str, text: str }
+    /// What was chosen in a picture's menu, by its place in `PICTURE_MENU`.
+    PictureMenu(u64)
     Url(bloodnote_mac.Action)
     /// The same, once the person said yes.
     Agreed(bloodnote_mac.Action)
@@ -67,6 +75,12 @@ pub enum MacFx {
     Reload
     Show
     Save
+    /// Tells the bridge what becomes of dropped images.
+    Drops
+    /// Shows a picture large.
+    ShowPicture(str)
+    PictureMenu
+    ReadPicture { id: i64, picture: str }
 }
 
 pub fn Bridge.encode(b: Bridge) -> str { "place=${b.place}\nvault=${b.vault.replace("\n", " ")}" }
@@ -136,8 +150,11 @@ priv fn State.put(mut s: State, id: i64, text: str) {
 }
 
 /// The current note without its keyword, as text, with its answers written in: another app can't
-/// work them out.
-fn State.whole(s: State) -> str {
+/// work them out. A word stands for each picture.
+fn State.whole(s: State) -> str { without_pictures(s.whole_with_pictures()) }
+
+/// The same with the lines that name pictures.
+fn State.whole_with_pictures(s: State) -> str {
     let d = s.notes[s.cur].doc
     let o = s.prefs.options()
     o.rates = s.rates.clone()
@@ -156,6 +173,7 @@ pub fn split_title(text: str) -> bloodnote_mac.Note {
     if lo >= text.len() { return bloodnote_mac.Note { title: "", body: text.clone() } }
     let end = bloodnote.text.line_end(text, lo)
     let line = text[lo..end].trim()
+    if !bloodnote_engine.pictures(line).is_empty() { return bloodnote_mac.Note { title: "", body: text.clone() } }
     let at: u64 = 0
     while at < line.len() && line.byte(at) == '#' { at += 1 }
     let heading = at > 0 && at < line.len() && line.byte(at) == ' '
@@ -176,6 +194,47 @@ pub fn split_title(text: str) -> bloodnote_mac.Note {
 
 /// The current note on its way to Apple Notes, Bear or a PDF.
 pub fn State.outgoing(s: State) -> bloodnote_mac.Note { split_title(s.whole()) }
+
+/// The pictures of the current note that go along when it is exported, each once.
+pub fn State.outgoing_pictures(s: State) -> Vec<bloodnote.analysis.Picture> {
+    let out: Vec<bloodnote.analysis.Picture> = []
+    for p in s.pictures_in(s.notes[s.cur].doc) {
+        let known = false
+        for q in out { if q.id == p.id { known = true } }
+        if !known { out.push(p.clone()) }
+    }
+    out
+}
+
+/// The current note as Markdown. `files` has the name of each picture's file in `folder`, which stands
+/// beside the note's.
+pub fn State.markdown(s: State, folder: str, files: Vec<(str, str)>) -> str {
+    bloodnote_engine.replace_pictures(s.whole_with_pictures(), { id, _ =>
+        let link = "[Picture]"
+        for i in 0..files.len() {
+            if files[i].0 != id { continue }
+            let to = ""
+            std.url.encode_component(mut to, folder)
+            to.push("/")
+            std.url.encode_component(mut to, files[i].1)
+            // A bracket would end the link.
+            link = "![Picture ${i + 1}](${to.replace("(", "%28").replace(")", "%29")})"
+        }
+        link
+    })
+}
+
+/// In a PDF's text, the place of a picture.
+pub const FIGURE: str = "\u{fffc}"
+
+/// The current note for a PDF, and its pictures in the order they come, one for each `FIGURE`.
+pub fn State.printed(s: State) -> (bloodnote_mac.Note, Vec<str>) {
+    let known = [p.id.clone() for p in s.outgoing_pictures()]
+    let note = split_title(s.whole_with_pictures().replace(FIGURE, ""))
+    let order = [p.id.clone() for p in bloodnote_engine.pictures(note.body) if known.contains(p.id)]
+    let body = bloodnote_engine.replace_pictures(note.body, { id, _ => if known.contains(id) { FIGURE.clone() } else { "[Picture]" } })
+    (bloodnote_mac.Note { title: note.title.clone(), body }, order)
+}
 
 /// The URL that makes the note in `to`. Obsidian names the note by its file, whose name can't hold
 /// everything a title can, so there the text stays whole.
@@ -219,8 +278,8 @@ pub fn State.found_json(s: State, term: str) -> str {
     while i > 0 {
         i -= 1
         let n = s.notes[i]
-        if n.is_empty() || (!term.is_empty() && bloodnote.text.find_all(n.doc.text, term, true).is_empty()) { continue }
-        out.push(std.json.encode(Found { id: "${n.id}", content: n.doc.text.clone(), last_modified: n.modified }))
+        if n.is_empty() || (!term.is_empty() && bloodnote.text.find_all(without_pictures(n.doc.text), term, true).is_empty()) { continue }
+        out.push(std.json.encode(Found { id: "${n.id}", content: without_pictures(n.doc.text), last_modified: n.modified }))
     }
     "[${std.text.join(out, ",")}]"
 }
@@ -351,8 +410,24 @@ pub fn State.mac_on(mut s: State, move m: MacMsg) {
             s.put(id, text)
             s.say("Text read from the image")
         }
-        .ImageOver => { s.say("Drop it to read its text") }
+        .ImageOver => { s.say(if s.prefs.pictures { "Drop it to add the picture" } else { "Drop it to read its text" }) }
         .ImageLeft => { s.toast_until = s.now }
+        .DropAt { x, y } => {
+            if !(s.panel is .None | .Find) || s.slide.x != 0.0 || s.notes[s.cur].l.rows.is_empty() { return }
+            s.arrange(s.cur)
+            let (row, tx, ty) = s.at(x, y)
+            s.entered = true
+            // Below the last line is the end of the note.
+            if ty > s.notes[s.cur].l.height { s.notes[s.cur].doc.place(s.notes[s.cur].doc.text.len(), false) } else {
+                s.notes[s.cur].doc.place_at(s.notes[s.cur].l.spot_at(row, tx), false)
+            }
+        }
+        .PictureIn { id, picture, size } => {
+            s.put_picture(id, picture, size)
+            s.toast_until = s.now
+        }
+        .PictureText { id, picture, text } => { s.put_below(id, picture, text) }
+        .PictureMenu(n) => { s.picture_chosen(n) }
         .Url(a) => { if !s.link_allowed(a) { s.say("Too many links, ignored") } else if a.confirm() is .Some(_) { s.fx.push(.Mac(.Ask(a))) } else { s.do_url(a) } }
         .Agreed(a) => { s.do_url(a) }
         .Reloaded(saved) => { s.reloaded(saved) }

@@ -5,7 +5,7 @@ namespace bloodnote.command
 @derive(Copy, Eq, Show)
 pub enum Command {
     New, Close, Delete, Recover, EmptyVoid
-    PasteAsIs, Search, Find, Comment
+    PasteAsIs, PictureText, Search, Find, Comment
     Pin, Toggle, Bigger, Smaller
     Previous, Next, Front, Promote
     Bold, Italic, Underline, Strike, Heading, Marker, Check, LineUp, LineDown
@@ -36,6 +36,7 @@ pub fn table() -> Vec<Entry> {
         Entry { command: .Recover, menu: "File", title: "Recover Notes from The Void…", key: 0, mods: 0 }
         Entry { command: .EmptyVoid, menu: "File", title: "Empty The Void…", key: 0, mods: 0 }
         Entry { command: .PasteAsIs, menu: "Edit", title: "Paste As Is", key: 'v', mods: 3, line: true }
+        Entry { command: .PictureText, menu: "Edit", title: "Get Text from Picture", key: 0, mods: 0 }
         Entry { command: .Search, menu: "Edit", title: "Search Notes", key: 'f', mods: 1, line: true }
         Entry { command: .Find, menu: "Edit", title: "Find and Replace", key: 'f', mods: 3 }
         Entry { command: .OpenLink, menu: "Edit", title: "Open Link", key: RETURN, mods: 1, line: true }

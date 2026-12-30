@@ -4,7 +4,15 @@ namespace bloodnote.app
 pub bundle Outside = { bloodnote.native.Mac, bloodnote_mac.Host, ui.desktop.Host }
 
 /// What a slow call was for.
-enum Purpose { Image { note: i64 }, File, Sent(str), Login, AskLogin, Reply }
+enum Purpose {
+    /// Read its text, into the note or below one of its pictures.
+    Image { note: i64 }, Below { note: i64, picture: str }
+    /// Keep it as a picture.
+    Picture { note: i64 }
+    /// To draw it.
+    Pixels(Want)
+    File, Sent(str), Login, AskLogin, Reply
+}
 
 /// Calls whose outcome is still to come.
 struct Jobs {
@@ -13,6 +21,10 @@ struct Jobs {
     board: str = bloodnote_mac.CLIPBOARD
     /// `--no-focus`: never takes the keyboard.
     quiet: bool = false
+    /// The clipboard's number after the note's own last copy.
+    copied: u64 = 0
+    /// Pictures that couldn't be read or decoded, not to be tried over and over.
+    broken: Vec<str> = []
 }
 
 priv const QUIT: u32 = 1000
@@ -52,8 +64,8 @@ fn place_app(mut s: State) needs { Outside, std.sys.Fs, std.sys.Stdio } {
 }
 
 /// First turn with a window.
-fn settle_bridge() needs { Outside, std.sys.Stdio } {
-    try { bloodnote_mac.Host.accept_image_drops()? } catch { e => std.sys.Stdio.eprintln("bloodnote: images can't be dropped: $e") }
+fn settle_bridge(s: State) needs { Outside, std.sys.Stdio } {
+    try { bloodnote_mac.Host.accept_image_drops(!s.prefs.pictures)? } catch { e => std.sys.Stdio.eprintln("bloodnote: images can't be dropped: $e") }
 }
 
 /// Hangs the note under the menu bar icon, where that is its place.
@@ -106,7 +118,7 @@ priv fn finished(mut jobs: Jobs, job: bloodnote_mac.Job) -> Option<Purpose> {
 }
 
 /// Takes everything the bridge has.
-fn bridge_events(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut jobs: Jobs) needs { ui.WindowHost, Outside, std.sys.Stdio } {
+fn bridge_events(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store: bloodnote.store.Store, mut jobs: Jobs, host: u64) needs { std.sys.Host, ui.WindowHost, Outside } {
     while bloodnote_mac.Host.next_event() is .Some(event) {
         match move event {
             .StatusClicked(_) => tell(mut r, mut s, .Do(.Toggle))
@@ -130,9 +142,11 @@ fn bridge_events(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut jobs: Jobs) n
             }
             .ImageOver => tell(mut r, mut s, .Mac(.ImageOver))
             .ImageLeft => tell(mut r, mut s, .Mac(.ImageLeft))
-            .ImageDropped { job } => {
-                jobs.waiting.push((job, .Image { note: s.notes[s.cur].id }))
-                tell(mut r, mut s, .Mac(.Say("Reading the image…")))
+            .ImageDropped { job, x, y } => {
+                let note = s.notes[s.cur].id
+                tell(mut r, mut s, .Mac(.DropAt { x: x.to_f32(), y: y.to_f32() }))
+                jobs.waiting.push((job, if s.prefs.pictures { Purpose.Picture { note } } else { Purpose.Image { note } }))
+                tell(mut r, mut s, .Mac(.Say(if s.prefs.pictures { ADDING } else { READING })))
             }
             // The app's own shim reports this too.
             .AppearanceChanged { .. } => {}
@@ -142,9 +156,18 @@ fn bridge_events(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut jobs: Jobs) n
                     .Err(e) => {
                         if !(e is .NoText | .NoBundle) { std.sys.Stdio.eprintln("bloodnote: $e") }
                         if why is .AskLogin { continue }
+                        if why is .Pixels(w) {
+                            jobs.broken.push(w.id.clone())
+                            continue
+                        }
                         tell(mut r, mut s, .Mac(.Say(plainly(e))))
                     }
-                    .Ok(.Text { text }) => { if why is .Image { note } { tell(mut r, mut s, .Mac(.ImageText { id: note, text })) } }
+                    .Ok(.Text { text }) => {
+                        if why is .Image { note } { tell(mut r, mut s, .Mac(.ImageText { id: note, text })) }
+                        else if why is .Below { note, picture } { tell(mut r, mut s, .Mac(.PictureText { id: note, picture: picture.clone(), text })) }
+                    }
+                    .Ok(.Picture(p)) => { if why is .Picture { note } { keep_picture(mut r, mut s, mut store, note, p) } }
+                    .Ok(.Pixels { rgba }) => { if why is .Pixels(w) { upload(mut r, mut s, host, w, rgba) } }
                     .Ok(.LoginItem(l)) => tell(mut r, mut s, .Mac(.LoginIs(l)))
                     .Ok(_) => {
                         let what = match why { .File => "Exported", .Sent(app) => "Sent to $app", .Reply => "Notes shared", _ => "Done" }
@@ -156,30 +179,97 @@ fn bridge_events(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut jobs: Jobs) n
     }
 }
 
-/// Reads the text of an image, or of a copied image file, on the clipboard. False when there is none.
-fn paste_image(mut s: State, mut jobs: Jobs, host: u64) -> bool needs { ui.WindowHost, Outside, std.sys.Stdio } {
-    if jobs.board.is_empty() {
-        let files = ui.desktop.Host.clipboard_read_files() ?? []
-        if files.is_empty() {
-            // Text wins over a picture of it, such as a spreadsheet puts next to its cells.
-            if read_clipboard(host) is .Some(t) && !t.is_empty() { return false }
-            if (ui.desktop.Host.clipboard_read_png() ?? .None) is .None { return false }
-        } else if !is_image(files[0]) { return false }
-    }
+priv const READING: str = "Reading the image…"
+priv const ADDING: str = "Adding the picture…"
+
+/// Pastes what the clipboard has. `plain` leaves text as it is, and does with a picture what Settings
+/// didn't choose.
+fn paste(mut r: ui.app.Runner<Win, Msg>, mut s: State, mut jobs: Jobs, plain: bool) needs { ui.WindowHost, Outside, std.sys.Stdio } {
+    let c = try { bloodnote_mac.Host.clipboard(jobs.board)? } catch { e => {
+        std.sys.Stdio.eprintln("bloodnote: can't read the clipboard: $e")
+        s.say(plainly(e))
+        return
+    } }
     let note = s.notes[s.cur].id
-    s.say("Reading the image…")
-    wait_for(mut s, mut jobs, try bloodnote_mac.Host.recognize_clipboard(jobs.board), .Image { note })
-    true
+    match what_to_paste(c, jobs.copied, s.clip) {
+        .Nothing => {}
+        .Own => tell(mut r, mut s, .PastedOwn)
+        .Text(text) => tell(mut r, mut s, .Pasted { text, plain })
+        .Pictures(n) => {
+            if s.prefs.pictures == plain {
+                s.say(READING)
+                wait_for(mut s, mut jobs, try bloodnote_mac.Host.recognize_clipboard(jobs.board), .Image { note })
+                return
+            }
+            s.say(ADDING)
+            for i in 0..n { wait_for(mut s, mut jobs, try bloodnote_mac.Host.import_clipboard(jobs.board, i), .Picture { note }) }
+        }
+    }
 }
 
-/// By its name, one of the kinds Bloodnote reads.
-pub fn is_image(path: str) -> bool {
-    let p = std.text.ascii_lower_str(path)
-    for end in [".png", ".jpg", ".jpeg", ".gif"] { if p.ends_with(end) { return true } }
-    false
+/// Puts text, or one picture, on the clipboard.
+fn copy(mut s: State, mut store: bloodnote.store.Store, mut jobs: Jobs, text: str, picture: Option<str>) needs { std.sys.Host, Outside } {
+    let file: Option<Vec<u8>> = if picture is .Some(id) { stored(mut store, id) } else { .None }
+    jobs.copied = try { if file is .Some(bytes) { bloodnote_mac.Host.copy_picture(jobs.board, bytes)? } else { bloodnote_mac.Host.copy_text(jobs.board, text)? } } catch { e => {
+        std.sys.Stdio.eprintln("bloodnote: can't copy: $e")
+        s.say(plainly(e))
+        0
+    } }
+    // AutoPaste doesn't collect what the note itself copies.
+    let _ = try bloodnote_mac.Host.skip_clipboard()
 }
 
-priv fn export(to: Target, path: Option<str>, mut s: State, mut jobs: Jobs) needs { Outside, std.sys.Stdio } {
+/// The part of `path` after its last slash, without its ending.
+priv fn stem(path: str) -> str {
+    let from: u64 = 0
+    for i in 0..path.len() { if path.byte(i) == '/' { from = i + 1 } }
+    let to = path.len()
+    for i in from + 1..path.len() { if path.byte(i) == '.' { to = i } }
+    path[from..std.num.max(to, from)].clone()
+}
+
+/// Writes the note's pictures into a folder beside the Markdown file `path`, and gives the note's text
+/// with links to them.
+fn markdown_beside(s: State, mut store: bloodnote.store.Store, path: str) -> str needs { std.sys.Host } fails { std.sys.IoError } {
+    let folder = "${stem(path)} pictures"
+    let files: Vec<(str, str)> = []
+    for p in s.outgoing_pictures() {
+        let found = try { store.picture(p.id)? } catch { e => {
+            std.sys.Stdio.eprintln("bloodnote: ${e.why}")
+            .None
+        } }
+        if found is .Some((kind, bytes)) {
+            let dir = std.path.join(std.path.parent(path) ?? "/", folder)
+            std.sys.Fs.make_dir_all(dir)?
+            let name = "picture-${files.len() + 1}.$kind"
+            write_shared(std.path.join(dir, name), bytes)?
+            files.push((p.id.clone(), name))
+        }
+    }
+    s.markdown(folder, files)
+}
+
+/// Writes a file that others may read, as macOS writes documents; `Fs.write` makes private ones.
+priv fn write_shared(path: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(path, .Truncate)?
+    let written = try std.sys.Fs.write_all(file, bytes)
+    std.sys.Fs.close(move file)?
+    if written is .Err(e) { fail e }
+}
+
+/// The bytes of the pictures in `order`, each with its own width in points.
+priv fn figures(s: State, mut store: bloodnote.store.Store, order: Vec<str>) -> Vec<(Vec<u8>, f64)> needs { std.sys.Host } {
+    let out: Vec<(Vec<u8>, f64)> = []
+    let known = s.outgoing_pictures()
+    for id in order {
+        let wide: f64 = 0.0
+        for p in known { if p.id == id { wide = p.w.to_f64() } }
+        out.push((stored(mut store, id) ?? [], wide))
+    }
+    out
+}
+
+priv fn export(to: Target, path: Option<str>, mut s: State, mut store: bloodnote.store.Store, mut jobs: Jobs) needs { std.sys.Host, Outside } {
     let note = s.outgoing()
     match to {
         .AppleNotes => { wait_for(mut s, mut jobs, try bloodnote_mac.Host.send_to_apple_notes(note), .Sent("Apple Notes")) }
@@ -203,8 +293,18 @@ priv fn export(to: Target, path: Option<str>, mut s: State, mut jobs: Jobs) need
                 s.say("Couldn't open the save dialog")
                 return
             } } ?? return)
-            let job = if to is .Pdf { try bloodnote_mac.Host.write_pdf(picked, note) } else { try bloodnote_mac.Host.write_file(picked, s.whole()) }
-            wait_for(mut s, mut jobs, job, .File)
+            if to is .Pdf {
+                let (printed, order) = s.printed()
+                let all = figures(s, mut store, order)
+                wait_for(mut s, mut jobs, try bloodnote_mac.Host.write_pdf(picked, printed, all), .File)
+                return
+            }
+            let text = if to is .Markdown { try { markdown_beside(s, mut store, picked)? } catch { e => {
+                std.sys.Stdio.eprintln("bloodnote: can't write the pictures: $e")
+                s.say("Couldn't save the pictures")
+                return
+            } } } else { s.whole() }
+            wait_for(mut s, mut jobs, try bloodnote_mac.Host.write_file(picked, text), .File)
         }
     }
 }
@@ -216,7 +316,7 @@ fn do_mac(move x: MacFx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store
             place_app(mut s)
         }
         .Drop => { drop_down(s, host) }
-        .Export { to, path } => { export(to, path, mut s, mut jobs) }
+        .Export { to, path } => { export(to, path, mut s, mut store, mut jobs) }
         .Watch(on) => {
             try { bloodnote_mac.Host.watch_clipboard(on, jobs.board)? } catch { e => {
                 std.sys.Stdio.eprintln("bloodnote: $e")
@@ -246,11 +346,40 @@ fn do_mac(move x: MacFx, mut r: ui.app.Runner<Win, Msg>, mut s: State, mut store
                 s.say("Couldn't reload, see Console")
                 return
             } }
+            learn_pictures(mut s, mut store)
             tell(mut r, mut s, .Mac(.Reloaded(got)))
         }
         .Show => {
             drop_down(s, host)
             if !jobs.quiet { bloodnote.native.Mac.focus(host) }
+        }
+        .Drops => settle_bridge(s)
+        .ShowPicture(id) => {
+            let found = try { store.picture(id)? } catch { e => {
+                std.sys.Stdio.eprintln("bloodnote: ${e.why}")
+                .None
+            } }
+            let .Some((kind, bytes)) = found else {
+                s.say("Can't read that picture")
+                return
+            }
+            try { bloodnote_mac.Host.show_picture(bytes, "Picture.$kind", jobs.quiet)? } catch { e => {
+                std.sys.Stdio.eprintln("bloodnote: can't show the picture: $e")
+                s.say(plainly(e))
+            } }
+        }
+        .PictureMenu => {
+            let titles = [t.clone() for t in PICTURE_MENU]
+            let chosen = try { bloodnote_mac.Host.popup(titles)? } catch { e => {
+                std.sys.Stdio.eprintln("bloodnote: no menu: $e")
+                .None
+            } }
+            if chosen is .Some(n) { tell(mut r, mut s, .Mac(.PictureMenu(n))) }
+        }
+        .ReadPicture { id, picture } => {
+            let bytes = stored(mut store, picture) ?? return
+            s.say(READING)
+            wait_for(mut s, mut jobs, try bloodnote_mac.Host.recognize_bytes(bytes), .Below { note: id, picture })
         }
         .Save => { try { store.set("mac", s.mac.encode())? } catch { e => std.sys.Stdio.eprintln("bloodnote: ${e.why}") } }
     }

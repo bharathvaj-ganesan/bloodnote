@@ -50,6 +50,36 @@ pub enum Output {
     /// macOS handed the URL to an app. What that app did with it isn't known.
     Opened,
     LoginItem(LoginItem),
+    Picture(Picture),
+    /// Rows of 8-bit sRGB, four bytes a pixel, with alpha not multiplied in.
+    Pixels { rgba: Vec<u8> },
+}
+
+/// An image made fit for a note: upright, at most 4096 pixels a side, and written afresh, so nothing of
+/// the original's metadata is left. `id` is 32 letters from a to p, worked out from `bytes`.
+@derive(Eq, Show)
+pub struct Picture {
+    pub id: str
+    /// `png` or `jpg`.
+    pub kind: str
+    /// In pixels.
+    pub w: u64
+    pub h: u64
+    /// How many pixels make a point: 2 for a screenshot of a Retina display.
+    pub scale: u64
+    pub bytes: Vec<u8>
+}
+
+/// What there is to paste.
+@derive(Eq, Show)
+pub struct Clipboard {
+    pub text: str = ""
+    /// An image that isn't a file.
+    pub image: bool = false
+    /// How many image files were copied.
+    pub files: u64 = 0
+    /// Another number whenever something else is copied.
+    pub change: u64 = 0
 }
 
 @derive(Copy, Eq, Show)
@@ -91,8 +121,9 @@ pub enum Event {
     /// An image is being dragged over the window.
     ImageOver,
     ImageLeft,
-    /// An image was dropped; its text comes as the outcome of `job`.
-    ImageDropped { job: Job },
+    /// An image was dropped `x`, `y` points from the window's top left; its text, or the picture, comes as
+    /// the outcome of `job`.
+    ImageDropped { job: Job, x: u64, y: u64 },
     Finished { job: Job, result: Result<Output, Error> },
 }
 
@@ -120,12 +151,34 @@ pub service Host {
     /// The oldest event that waits. Call it until `.None`.
     fn next_event() -> Option<Event>
 
-    /// Reads the text in a JPG, PNG or still GIF file on this Mac. Gives `Output.Text`.
+    /// Reads the text in a PNG, JPEG, HEIC, TIFF, WebP or still GIF file on this Mac. Gives `Output.Text`.
     fn recognize_file(path: str) -> Job fails { Error }
     /// The same for the image, or the copied image file, on the clipboard.
     fn recognize_clipboard(board: str) -> Job fails { Error }
-    /// Lets images be dropped on the open windows. Call it again after opening another one.
-    fn accept_image_drops() fails { Error }
+    /// The same for an image's bytes.
+    fn recognize_bytes(bytes: [u8]) -> Job fails { Error }
+    /// Lets images be dropped on the open windows, for their text or as pictures. Call it again after
+    /// opening another window, or to change what becomes of them.
+    fn accept_image_drops(as_text: bool) fails { Error }
+
+    /// Makes an image file fit for a note. Gives `Output.Picture`.
+    fn import_file(path: str) -> Job fails { Error }
+    /// The same for the image on the clipboard, or image file number `index`.
+    fn import_clipboard(board: str, index: u64) -> Job fails { Error }
+    /// A picture's bytes as `w` by `h` pixels. Gives `Output.Pixels`.
+    fn pixels(bytes: [u8], w: u64, h: u64) -> Job fails { Error }
+    /// `import_file` and `pixels`, waited for: only for running without a window.
+    fn import_file_now(path: str) -> Picture fails { Error }
+    fn pixels_now(bytes: [u8], w: u64, h: u64) -> Vec<u8> fails { Error }
+    /// Shows a picture large, in Quick Look. `quiet` leaves the keyboard where it is.
+    fn show_picture(bytes: [u8], name: str, quiet: bool) fails { Error }
+    /// A menu at the pointer, `-` for a separator. Waits, and gives the place in `titles` that was chosen.
+    fn popup(titles: Vec<str>) -> Option<u64> fails { Error }
+
+    fn clipboard(board: str) -> Clipboard fails { Error }
+    /// Replaces what is on the clipboard. Both give `Clipboard.change` as it is then.
+    fn copy_text(board: str, text: str) -> u64 fails { Error }
+    fn copy_picture(board: str, bytes: [u8]) -> u64 fails { Error }
 
     /// Starts or stops reporting what is copied from now on.
     fn watch_clipboard(on: bool, board: str) fails { Error }
@@ -141,8 +194,9 @@ pub service Host {
 
     /// Writes a file in one step: the old one stays whole if that fails. Gives `Output.Saved`.
     fn write_file(path: str, bytes: [u8]) -> Job fails { Error }
-    /// Writes a paged PDF with selectable text. Gives `Output.Saved`.
-    fn write_pdf(path: str, note: Note) -> Job fails { Error }
+    /// Writes a paged PDF with selectable text. Each U+FFFC in the body stands for the next of `figures`:
+    /// a picture's bytes and its width in points, made smaller where the page is. Gives `Output.Saved`.
+    fn write_pdf(path: str, note: Note, figures: Vec<(Vec<u8>, f64)>) -> Job fails { Error }
     /// Makes a note in Apple Notes. The first time, macOS asks the person. Gives `Output.Sent`.
     fn send_to_apple_notes(note: Note) -> Job fails { Error }
     /// Describes the request that `send_to_apple_notes` would send, without sending it.
@@ -186,7 +240,17 @@ pub extern service Sys {
     fn text(mut out: [u8]) -> u64 = "bloodnote_mac_text"
     fn recognize_file(path: [u8]) -> u64 = "bloodnote_mac_recognize_file"
     fn recognize_clipboard(board: [u8]) -> u64 = "bloodnote_mac_recognize_clipboard"
-    fn accept_drops() -> i32 = "bloodnote_mac_accept_drops"
+    fn recognize_bytes(bytes: [u8]) -> u64 = "bloodnote_mac_recognize_bytes"
+    fn accept_drops(as_text: u32) -> i32 = "bloodnote_mac_accept_drops"
+    fn import_file(path: [u8]) -> u64 = "bloodnote_mac_import_file"
+    fn import_clipboard(board: [u8], index: u64) -> u64 = "bloodnote_mac_import_clipboard"
+    fn pixels(bytes: [u8], w: u32, h: u32) -> u64 = "bloodnote_mac_pixels"
+    fn import_file_now(path: [u8], mut aux: [u64], mut text_len: [u64]) -> i32 = "bloodnote_mac_import_file_now"
+    fn pixels_now(bytes: [u8], w: u32, h: u32) -> i32 = "bloodnote_mac_pixels_now"
+    fn show_picture(bytes: [u8], name: [u8], quiet: u32) -> i32 = "bloodnote_mac_show_picture"
+    fn popup(titles: [u8]) -> i32 = "bloodnote_mac_popup"
+    fn clipboard_look(board: [u8], mut out: [u64]) -> i32 = "bloodnote_mac_clipboard_look"
+    fn copy(board: [u8], text: [u8], bytes: [u8]) -> i64 = "bloodnote_mac_copy"
     fn watch_clipboard(on: u32, board: [u8]) -> i32 = "bloodnote_mac_watch_clipboard"
     fn skip_clipboard() -> i32 = "bloodnote_mac_skip_clipboard"
     fn set_policy(in_dock: u32) -> i32 = "bloodnote_mac_set_policy"
@@ -196,6 +260,7 @@ pub extern service Sys {
     fn status_hide() -> i32 = "bloodnote_mac_status_hide"
     fn status_frame(mut out: [f64]) -> i32 = "bloodnote_mac_status_frame"
     fn write_file(path: [u8], bytes: [u8]) -> u64 = "bloodnote_mac_write_file"
+    fn pdf_picture(bytes: [u8], points_wide: f64) = "bloodnote_mac_pdf_picture"
     fn write_pdf(path: [u8], title: [u8], text: [u8]) -> u64 = "bloodnote_mac_write_pdf"
     fn send_to_notes(title: [u8], html: [u8], describe_only: u32) -> u64 = "bloodnote_mac_send_to_notes"
     fn open_url(url: [u8]) -> u64 = "bloodnote_mac_open_url"
@@ -241,6 +306,15 @@ priv fn output_from(raw: RawEvent, move text: str) -> Output {
     }
 }
 
+/// `all` is the picture's name and then its file; `aux` is packed by `BN_PICTURE_AUX`.
+priv fn picture_from(aux: u64, all: Vec<u8>) -> Result<Picture, Error> {
+    if all.len() < 32 { return .Err(.BadImage { message: "no picture" }) }
+    .Ok(Picture {
+        id: std.text.from_utf8_lossy(all.view_of()[0..32]), kind: if (aux >> 56) & 1 == 1 { "jpg" } else { "png" }
+        w: aux & 0xFFFFFF, h: (aux >> 24) & 0xFFFFFF, scale: std.num.max((aux >> 48) & 255, 1), bytes: all.slice(32, all.len())
+    })
+}
+
 /// `.None` for a kind this version doesn't know.
 priv fn event_from(raw: RawEvent, move text: str) -> Option<Event> {
     let job = Job { id: raw.id }
@@ -259,7 +333,7 @@ priv fn event_from(raw: RawEvent, move text: str) -> Option<Event> {
         6 => .Some(.AppearanceChanged { dark: raw.value == 1 })
         7 => .Some(.ImageOver)
         8 => .Some(.ImageLeft)
-        9 => .Some(.ImageDropped { job })
+        9 => .Some(.ImageDropped { job, x: raw.value, y: raw.aux })
         10 => {
             let result: Result<Output, Error> = if raw.code == 0 { .Ok(output_from(raw, text)) } else { .Err(error_from(raw.code, text)) }
             .Some(.Finished { job, result: move result })
@@ -282,12 +356,59 @@ pub layer Host.Live: Host needs { Sys } {
         if Sys.next(mut raw) == 0 { return .None }
         let bytes: Vec<u8> = Vec.filled(raw.text_len, 0)
         let _ = Sys.text(mut bytes.view_of_mut())
+        if raw.kind == 10 && raw.code == 0 && raw.value >= 6 {
+            let job = Job { id: raw.id }
+            if raw.value == 7 { return .Some(.Finished { job, result: .Ok(.Pixels { rgba: bytes }) }) }
+            return .Some(.Finished { job, result: match move picture_from(raw.aux, bytes) { .Ok(p) => .Ok(.Picture(p)), .Err(e) => .Err(e) } })
+        }
         event_from(raw, std.text.from_utf8_lossy(bytes))
     }
 
     fn recognize_file(path: str) -> Job fails { Error } { Job { id: Sys.recognize_file(path) } }
     fn recognize_clipboard(board: str) -> Job fails { Error } { Job { id: Sys.recognize_clipboard(board) } }
-    fn accept_image_drops() fails { Error } { check(Sys.accept_drops())? }
+    fn recognize_bytes(bytes: [u8]) -> Job fails { Error } { Job { id: Sys.recognize_bytes(bytes) } }
+    fn accept_image_drops(as_text: bool) fails { Error } { check(Sys.accept_drops(if as_text { 1 } else { 0 }))? }
+
+    fn import_file(path: str) -> Job fails { Error } { Job { id: Sys.import_file(path) } }
+    fn import_clipboard(board: str, index: u64) -> Job fails { Error } { Job { id: Sys.import_clipboard(board, index) } }
+    fn pixels(bytes: [u8], w: u64, h: u64) -> Job fails { Error } { Job { id: Sys.pixels(bytes, w.to_u32(), h.to_u32()) } }
+
+    fn import_file_now(path: str) -> Picture fails { Error } {
+        let aux: [u64; 1] = [0]
+        let len: [u64; 1] = [0]
+        let code = Sys.import_file_now(path, mut aux, mut len)
+        if code < 0 { fail error_from(code, "can't take that image") }
+        let all: Vec<u8> = Vec.filled(len[0], 0)
+        let _ = Sys.text(mut all.view_of_mut())
+        match move picture_from(aux[0], all) { .Ok(p) => p, .Err(e) => fail e }
+    }
+
+    fn pixels_now(bytes: [u8], w: u64, h: u64) -> Vec<u8> fails { Error } {
+        check(Sys.pixels_now(bytes, w.to_u32(), h.to_u32()))?
+        let rgba: Vec<u8> = Vec.filled(w * h * 4, 0)
+        let _ = Sys.text(mut rgba.view_of_mut())
+        rgba
+    }
+
+    fn show_picture(bytes: [u8], name: str, quiet: bool) fails { Error } { check(Sys.show_picture(bytes, name, if quiet { 1 } else { 0 }))? }
+
+    fn popup(titles: Vec<str>) -> Option<u64> fails { Error } {
+        let n = Sys.popup(std.text.join(titles, "\n"))
+        if n < -1 { check(n)? }
+        if n < 0 { .None } else { .Some(n.to_u64()) }
+    }
+
+    fn clipboard(board: str) -> Clipboard fails { Error } {
+        let out: [u64; 4] = [0, 0, 0, 0]
+        check(Sys.clipboard_look(board, mut out))?
+        if out[0] & 8 != 0 { fail .NotPermitted { message: "reading the clipboard is off in System Settings" } }
+        let text: Vec<u8> = Vec.filled(out[3], 0)
+        let _ = Sys.text(mut text.view_of_mut())
+        Clipboard { text: std.text.from_utf8_lossy(text), image: out[0] & 2 != 0, files: out[1], change: out[2] }
+    }
+
+    fn copy_text(board: str, text: str) -> u64 fails { Error } { copied(Sys.copy(board, text, ""))? }
+    fn copy_picture(board: str, bytes: [u8]) -> u64 fails { Error } { copied(Sys.copy(board, "", bytes))? }
 
     fn watch_clipboard(on: bool, board: str) fails { Error } { check(Sys.watch_clipboard(if on { 1 } else { 0 }, board))? }
     fn skip_clipboard() fails { Error } { check(Sys.skip_clipboard())? }
@@ -323,7 +444,10 @@ pub layer Host.Live: Host needs { Sys } {
     }
 
     fn write_file(path: str, bytes: [u8]) -> Job fails { Error } { Job { id: Sys.write_file(path, bytes) } }
-    fn write_pdf(path: str, note: Note) -> Job fails { Error } { Job { id: Sys.write_pdf(path, note.title, note.body) } }
+    fn write_pdf(path: str, note: Note, figures: Vec<(Vec<u8>, f64)>) -> Job fails { Error } {
+        for (bytes, wide) in figures { Sys.pdf_picture(bytes, wide) }
+        Job { id: Sys.write_pdf(path, note.title, note.body) }
+    }
     fn send_to_apple_notes(note: Note) -> Job fails { Error } { Job { id: Sys.send_to_notes(note.title, notes_html(note.body), 0) } }
     fn describe_notes_request(note: Note) -> Job fails { Error } { Job { id: Sys.send_to_notes(note.title, notes_html(note.body), 1) } }
     fn open_url(url: str) -> Job fails { Error } { Job { id: Sys.open_url(url) } }
@@ -338,6 +462,11 @@ pub layer Host.Live: Host needs { Sys } {
     }
 }
 
+priv fn copied(change: i64) -> u64 fails { Error } {
+    if change < 0 { fail error_from(change.to_i32(), "can't copy that") }
+    change.to_u64()
+}
+
 /// No Mac behind it: no events, and every call fails `Unsupported`.
 pub layer Host.Off: Host {
     fn start() -> i32 fails { Error } { fail .Unsupported }
@@ -345,7 +474,18 @@ pub layer Host.Off: Host {
     fn next_event() -> Option<Event> { .None }
     fn recognize_file(path: str) -> Job fails { Error } { fail .Unsupported }
     fn recognize_clipboard(board: str) -> Job fails { Error } { fail .Unsupported }
-    fn accept_image_drops() fails { Error } { fail .Unsupported }
+    fn recognize_bytes(bytes: [u8]) -> Job fails { Error } { fail .Unsupported }
+    fn accept_image_drops(as_text: bool) fails { Error } { fail .Unsupported }
+    fn import_file(path: str) -> Job fails { Error } { fail .Unsupported }
+    fn import_clipboard(board: str, index: u64) -> Job fails { Error } { fail .Unsupported }
+    fn pixels(bytes: [u8], w: u64, h: u64) -> Job fails { Error } { fail .Unsupported }
+    fn import_file_now(path: str) -> Picture fails { Error } { fail .Unsupported }
+    fn pixels_now(bytes: [u8], w: u64, h: u64) -> Vec<u8> fails { Error } { fail .Unsupported }
+    fn show_picture(bytes: [u8], name: str, quiet: bool) fails { Error } { fail .Unsupported }
+    fn popup(titles: Vec<str>) -> Option<u64> fails { Error } { fail .Unsupported }
+    fn clipboard(board: str) -> Clipboard fails { Error } { fail .Unsupported }
+    fn copy_text(board: str, text: str) -> u64 fails { Error } { fail .Unsupported }
+    fn copy_picture(board: str, bytes: [u8]) -> u64 fails { Error } { fail .Unsupported }
     fn watch_clipboard(on: bool, board: str) fails { Error } { fail .Unsupported }
     fn skip_clipboard() fails { Error } { fail .Unsupported }
     fn set_in_dock(on: bool) fails { Error } { fail .Unsupported }
@@ -353,7 +493,7 @@ pub layer Host.Off: Host {
     fn hide_status_item() fails { Error } { fail .Unsupported }
     fn status_frame() -> StatusFrame fails { Error } { fail .Unsupported }
     fn write_file(path: str, bytes: [u8]) -> Job fails { Error } { fail .Unsupported }
-    fn write_pdf(path: str, note: Note) -> Job fails { Error } { fail .Unsupported }
+    fn write_pdf(path: str, note: Note, figures: Vec<(Vec<u8>, f64)>) -> Job fails { Error } { fail .Unsupported }
     fn send_to_apple_notes(note: Note) -> Job fails { Error } { fail .Unsupported }
     fn describe_notes_request(note: Note) -> Job fails { Error } { fail .Unsupported }
     fn open_url(url: str) -> Job fails { Error } { fail .Unsupported }

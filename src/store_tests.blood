@@ -44,7 +44,7 @@ test "The Void keeps a note until it is destroyed" {
         s.banish(a, 0)?
         let n = s.notes(false)?
         assert n[1].id == a
-        s.destroy(b)?
+        s.destroy(b, [])?
         assert s.notes(false)?.len() == 1 && s.notes(true)?.len() == 0
     }
 }
@@ -66,5 +66,91 @@ test "saving on every key is quick enough" {
         let each = (std.perf.now_ns() - from) / 200
         dbg(each)
         assert each < 8_000_000
+    }
+}
+
+priv const PIC: str = "abcdefghijklmnopabcdefghijklmnop"
+priv const OTHER: str = "ponmlkjihgfedcbaponmlkjihgfedcba"
+
+/// Bytes that don't repeat much, as a compressed picture's.
+priv fn noise(n: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(n)
+    let x: u64 = 88172645463325252
+    for _ in 0..n {
+        x = x ^ ((x << 13) & std.u64.MAX)
+        x = x ^ (x >> 7)
+        x = x ^ ((x << 17) & std.u64.MAX)
+        out.push((x & 255).to_u8())
+    }
+    out
+}
+
+test "a picture comes back whole after a reopen, is kept once, and is quick to write and read" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloodnote")?
+        defer std.r#test.TempDir.close(move t)?
+        let bytes = noise(6_000_000)
+        let size = bloodnote.store.Size { w: 4000, h: 3000, scale: 2 }
+        keep(t.path(), bytes, size)?
+        let s = bloodnote.store.Store.open(t.path())?
+        defer bloodnote.store.Store.close(move s)
+        let from = std.perf.now_ns()
+        let .Some((kind, back)) = s.picture(PIC)? else { assert false }
+        dbg((std.perf.now_ns() - from) / 1_000_000)
+        assert kind == "jpg" && back == bytes
+        assert s.pictures()? == [(PIC.clone(), size)]
+        assert s.notes(false)?[0].pictures == [PIC.clone()]
+        assert s.picture(OTHER)? is .None
+    }
+}
+
+priv fn keep(dir: str, bytes: [u8], size: bloodnote.store.Size) needs { std.sys.Fs } fails { bloodnote.store.Failed } {
+    let s = bloodnote.store.Store.open(dir)?
+    defer bloodnote.store.Store.close(move s)
+    s.add(1, bloodnote_engine.picture_marker(PIC), 1)?
+    let from = std.perf.now_ns()
+    s.keep_picture(PIC, "jpg", size, bytes)?
+    dbg((std.perf.now_ns() - from) / 1_000_000)
+    s.keep_picture(PIC, "jpg", size, bytes)?
+    s.own_picture(1, PIC)?
+    s.own_picture(1, PIC)?
+}
+
+test "a picture goes when the last note that names it does, and not before" {
+    provide { std.sys.Host } {
+        let t = std.r#test.TempDir.with_prefix("bloodnote")?
+        defer std.r#test.TempDir.close(move t)?
+        let s = bloodnote.store.Store.open(t.path())?
+        defer bloodnote.store.Store.close(move s)
+        let size = bloodnote.store.Size { w: 1, h: 1, scale: 1 }
+        let (a, b) = (bloodnote_engine.picture_marker(PIC), bloodnote_engine.picture_marker(OTHER))
+        for (id, body) in [(1i64, a.clone()), (2i64, "x
+$a
+$b"), (3i64, "")] { s.add(id, body, 1)? }
+        s.keep_picture(PIC, "png", size, noise(10))?
+        s.keep_picture(OTHER, "png", size, noise(20))?
+        for (id, pic) in [(1i64, PIC.clone()), (2i64, PIC.clone()), (2i64, OTHER.clone())] { s.own_picture(id, pic)? }
+        // In The Void it is still there, and comes back with the note.
+        s.banish(1, 50)?
+        s.tidy_pictures()?
+        assert s.notes(true)?[0].pictures == [PIC.clone()] && s.pictures()?.len() == 2
+        s.banish(1, 0)?
+        s.destroy(1, [])?
+        assert s.pictures()?.len() == 2
+        // Taken out of the text it stays until the next start, for undo.
+        s.save(2, "x
+$b", 0, 2)?
+        assert s.pictures()?.len() == 2
+        s.tidy_pictures()?
+        assert s.pictures()? == [(OTHER.clone(), size)] && s.notes(false)?[0].pictures == [OTHER.clone()]
+        // A name in another note's text doesn't make it that note's.
+        s.save(3, b, 0, 2)?
+        s.tidy_pictures()?
+        assert s.notes(false)?[1].pictures.is_empty()
+        // Copied, it outlives its note until the next start.
+        s.destroy(2, [OTHER.clone()])?
+        assert s.picture(OTHER)? is .Some(_)
+        s.tidy_pictures()?
+        assert s.picture(OTHER)? is .None && s.pictures()?.is_empty()
     }
 }

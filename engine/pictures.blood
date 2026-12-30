@@ -1,0 +1,99 @@
+/// A picture in a note is a line of its own that names it: `[picture:abcdefghijklmnopabcdefghijklmnop]`.
+/// The name is made of the letters a to p, so a version that doesn't know pictures finds nothing in
+/// the line to calculate with. What the picture is, and whether the note may show it, the app knows.
+namespace bloodnote_engine
+
+pub const PICTURE_OPEN: str = "[picture:"
+/// Letters in a name.
+pub const PICTURE_NAME: u64 = 32
+
+/// One line that names a picture.
+@derive(Eq, Show)
+pub struct PictureLine { pub start: u64, pub end: u64, pub id: str }
+
+/// The line for picture `id`.
+pub fn picture_marker(id: str) -> str { "$PICTURE_OPEN$id]" }
+
+pub fn is_picture_name(id: str) -> bool {
+    if id.len() != PICTURE_NAME { return false }
+    for i in 0..id.len() { if id.byte(i) < 'a' || id.byte(i) > 'p' { return false } }
+    true
+}
+
+/// Where the marker that starts at `at` ends, if there is one before `to`.
+priv fn marker_end(b: [u8], at: u64, to: u64) -> Option<u64> {
+    if !has_at(b, at, to, PICTURE_OPEN) { return .None }
+    let from = at + PICTURE_OPEN.len()
+    let end = from + PICTURE_NAME
+    if end >= to || b[end] != ']' { return .None }
+    for i in from..end { if b[i] < 'a' || b[i] > 'p' { return .None } }
+    .Some(end + 1)
+}
+
+priv fn is_picture(b: [u8], start: u64, end: u64) -> bool { marker_end(b, start, end) == .Some(end) }
+
+/// Every line that is nothing but a marker, in order.
+pub fn pictures(text: str) -> Vec<PictureLine> {
+    let out: Vec<PictureLine> = []
+    let b: [u8] = text
+    let start: u64 = 0
+    while true {
+        let end = std.bytes.find_byte(b, start, b.len(), '\n')
+        if is_picture(b, start, end) { out.push(PictureLine { start, end, id: text[start + PICTURE_OPEN.len()..end - 1].clone() }) }
+        if end == b.len() { break }
+        start = end + 1
+    }
+    out
+}
+
+/// `text` with `name(id, n)` in place of every picture line; `n` counts them from 1.
+pub fn replace_pictures(text: str, name: |str, u64| -> str) -> str {
+    let found = pictures(text)
+    if found.is_empty() { return text.clone() }
+    let out = std.text.with_capacity(text.len())
+    let at: u64 = 0
+    for i in 0..found.len() {
+        out.push(text[at..found[i].start])
+        out.push(name(found[i].id, i + 1))
+        at = found[i].end
+    }
+    out.push(text[at..])
+    out
+}
+
+/// `text` with every marker of the pictures `owned` on a line of its own, and where `caret` is then.
+/// The caret stays with the character before it, but not on the marker's line if it was behind more.
+pub fn part_pictures(text: str, caret: u64, owned: Vec<str>) -> (str, u64) {
+    let b: [u8] = text
+    let out = std.text.with_capacity(text.len() + 2)
+    let to = caret
+    let done: u64 = 0
+    let at: u64 = 0
+    while at < b.len() {
+        at = std.bytes.find(b, at, b.len(), PICTURE_OPEN)
+        if at >= b.len() { break }
+        let .Some(end) = marker_end(b, at, b.len()) else {
+            at += 1
+            continue
+        }
+        if !owned.contains(text[at + PICTURE_OPEN.len()..end - 1].clone()) {
+            at = end
+            continue
+        }
+        if at > 0 && b[at - 1] != '\n' && !(at == done && out.ends_with("\n")) {
+            out.push(text[done..at])
+            out.push("\n")
+            done = at
+            if caret > at { to += 1 }
+        }
+        if end < b.len() && b[end] != '\n' {
+            out.push(text[done..end])
+            out.push("\n")
+            done = end
+            if caret > end { to += 1 }
+        }
+        at = end
+    }
+    out.push(text[done..])
+    (out, to)
+}

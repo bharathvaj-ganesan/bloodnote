@@ -11,7 +11,6 @@ Checked at v0.0.25. Use these; they aren't repeated here.
 | Need | Use |
 |---|---|
 | Global hotkey | `ui.WindowHost.register_hotkey` |
-| Clipboard text | `ui.WindowHost.clipboard_read`, `clipboard_write` |
 | Save and open dialogs, reveal in Finder, notifications | `ui.desktop.save_file`, `open_files`, `reveal_file`, `notify` |
 | Translucent window | `ui.WindowHost.set_glass`: Liquid Glass on macOS 26, a blurred background before |
 | Window over full-screen apps, on every Space | `ui.app.WindowKind.FloatingPanel` |
@@ -87,11 +86,26 @@ pub fn main() -> u8 {
 |---|---|
 | `Host.recognize_file(path)` | `Output.Text` |
 | `Host.recognize_clipboard(CLIPBOARD)` | the same, for the clipboard's image or a copied image file |
-| `Host.accept_image_drops()` | `ImageOver`, `ImageLeft`, `ImageDropped { job }`, then the job's outcome |
+| `Host.recognize_bytes(bytes)` | the same, for an image in memory |
+| `Host.accept_image_drops(as_text)` | `ImageOver`, `ImageLeft`, `ImageDropped { job, x, y }`, then the job's outcome: the text, or without `as_text` a picture |
 
-Apple Vision reads the image on this Mac. JPG, PNG and still GIF, as in the manual; also TIFF from the clipboard, which is how macOS puts some images there. At most 100 MB and 100 megapixels. An image without text gives `Error.NoText`.
+Apple Vision reads the image on this Mac. PNG, JPEG, HEIC, TIFF, WebP and still GIF. At most 100 MB and 100 megapixels. An image without text gives `Error.NoText`.
 
 Call `accept_image_drops` again after opening another window. A drop of the floating screenshot thumbnail is a promised file, which is handled too.
+
+### Pictures and the clipboard
+
+| Call | Gives |
+|---|---|
+| `Host.import_file(path)`, `import_clipboard(board, index)` | `Output.Picture`: a new PNG or JPEG, upright, in sRGB, at most 4096 pixels a side, without the original's metadata, and a name worked out from its bytes |
+| `Host.pixels(bytes, w, h)` | `Output.Pixels`, for `ui.WindowHost.image` |
+| `Host.import_file_now`, `pixels_now` | the same at once, for running without a window |
+| `Host.show_picture(bytes, name, quiet)` | Quick Look, with a file in a private temporary folder that goes when the panel closes |
+| `Host.popup(titles)` | a menu at the pointer; waits for the choice |
+| `Host.clipboard(board)` | its text, whether it has an image, how many image files, and its change count |
+| `Host.copy_text(board, text)`, `copy_picture(board, bytes)` | the change count, by which the app knows its own copy again |
+
+Imports run one after the other, so that several pictures arrive in order and only one large one is in memory.
 
 ### Dock and menu bar
 
@@ -126,7 +140,7 @@ macOS sends no notice of a change, so the bridge looks five times a second while
 | To | Call |
 |---|---|
 | `.txt`, `.md` | `Host.write_file(path, text)` |
-| `.pdf` | `Host.write_pdf(path, note)`: A4, or Letter in the US and Canada, with selectable text |
+| `.pdf` | `Host.write_pdf(path, note, figures)`: A4, or Letter in the US and Canada, with selectable text, and a picture for each U+FFFC in it |
 | Apple Notes | `Host.send_to_apple_notes(note)` |
 | Obsidian | `Host.open_url(obsidian_url(note, vault)?)` |
 | Bear | `Host.open_url(bear_url(note)?)` |
@@ -189,7 +203,7 @@ Info.plist:
 
 Entitlements: with the hardened runtime, which notarization requires, `com.apple.security.automation.apple-events` set to true. Without the hardened runtime, none. The bridge isn't made for the App Sandbox.
 
-Frameworks: AppKit, CoreServices, CoreText, ImageIO, ServiceManagement, UniformTypeIdentifiers and Vision. `package.blood` links them; the app adds nothing.
+Frameworks: AppKit, CoreServices, CoreText, ImageIO, Quartz, ServiceManagement, UniformTypeIdentifiers and Vision. `package.blood` links them; the app adds nothing.
 
 ## Test
 
@@ -201,4 +215,4 @@ mac/demo/run.sh
 mac/demo/run.sh --login   # also turns opening at login on and off; macOS may show a notice
 ```
 
-The demo builds an app in a temporary folder, tries each bridge for real and removes it. A menu bar item shows for a few seconds and its menu opens once. It uses clipboards of its own, not the person's. It opens nothing in Notes, Obsidian or Bear: their requests are built and printed, and the Apple Notes request is sent to a test program instead. `KEEP=1` keeps the folder.
+The demo builds an app in a temporary folder, tries each bridge for real and removes it. A menu bar item shows for a few seconds and its menu opens once, as do a menu at the pointer and Quick Look. It uses clipboards of its own, not the person's. It opens nothing in Notes, Obsidian or Bear: their requests are built and printed, and the Apple Notes request is sent to a test program instead. `KEEP=1` keeps the folder.

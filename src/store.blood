@@ -2,13 +2,22 @@
 /// read, so quitting or crashing loses nothing that was typed.
 namespace bloodnote.store
 
-pub struct Saved { id: i64, body: str, created: i64, modified: i64, caret: i64, deleted: i64 }
+pub struct Saved {
+    id: i64, body: str, created: i64, modified: i64, caret: i64, deleted: i64
+    /// Names of the pictures it may show.
+    pictures: Vec<str> = []
+}
+
+/// What the store knows of a picture without reading it. `w` and `h` are pixels, `scale` of them to a
+/// point.
+@derive(Copy, Eq, Show)
+pub struct Size { w: u64, h: u64, scale: u64 }
 
 pub struct Store { priv db: bsqlite.Database, path: str }
 
 @derive(Show) pub struct Failed { why: str }
 
-priv const SCHEMA: str = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL, created INTEGER NOT NULL, modified INTEGER NOT NULL, place INTEGER NOT NULL, caret INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;"
+priv const SCHEMA: str = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL, created INTEGER NOT NULL, modified INTEGER NOT NULL, place INTEGER NOT NULL, caret INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0); CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID; CREATE TABLE IF NOT EXISTS pictures (id TEXT PRIMARY KEY, kind TEXT NOT NULL, w INTEGER NOT NULL, h INTEGER NOT NULL, scale INTEGER NOT NULL, bytes BLOB NOT NULL); CREATE TABLE IF NOT EXISTS note_pictures (note INTEGER NOT NULL, picture TEXT NOT NULL, PRIMARY KEY (note, picture)) WITHOUT ROWID;"
 
 /// Opens `dir/notes.sqlite`, making the folder and the tables when they aren't there.
 pub fn Store.open(dir: str) -> Store needs { std.sys.Fs } fails { Failed } {
@@ -69,8 +78,78 @@ pub fn Store.notes(mut s: Store, void: bool) -> Vec<Saved> needs { std.sys.Fs } 
                 modified: int(rows.cell(r, 3)), caret: int(rows.cell(r, 4)), deleted: int(rows.cell(r, 5))
             })
         }
+        let owned = s.db.query("SELECT note, picture FROM note_pictures")?
+        for r in 0..owned.len() {
+            let note = int(owned.cell(r, 0))
+            for n in mut out { if n.id == note { n.pictures.push(text(owned.cell(r, 1))) } }
+        }
     } catch { e => fail Failed { why: "$e" } }
     out
+}
+
+// Pictures. A picture is named by its content, so the same one is kept once. `note_pictures` says
+// which notes may show it: a name in a note's text is not enough (adr/0027).
+
+/// Keeps a picture, unless it is there already.
+pub fn Store.keep_picture(mut s: Store, id: str, kind: str, size: Size, bytes: [u8]) needs { std.sys.Fs } fails { Failed } {
+    s.run("INSERT OR IGNORE INTO pictures (id, kind, w, h, scale, bytes) VALUES (?1, ?2, ?3, ?4, ?5, ?6)", [
+        bsqlite.OwnedVal.text(id), bsqlite.OwnedVal.text(kind), .Int(size.w.to_i64()), .Int(size.h.to_i64()), .Int(size.scale.to_i64()), bsqlite.OwnedVal.blob(bytes)
+    ])?
+}
+
+/// Lets note `note` show picture `id`.
+pub fn Store.own_picture(mut s: Store, note: i64, id: str) needs { std.sys.Fs } fails { Failed } {
+    s.run("INSERT OR IGNORE INTO note_pictures (note, picture) VALUES (?1, ?2)", [.Int(note), bsqlite.OwnedVal.text(id)])?
+}
+
+/// The size of every picture, without their bytes.
+pub fn Store.pictures(mut s: Store) -> Vec<(str, Size)> needs { std.sys.Fs } fails { Failed } {
+    let out: Vec<(str, Size)> = []
+    try {
+        let rows = s.db.query("SELECT id, w, h, scale FROM pictures")?
+        for r in 0..rows.len() {
+            let one = Size { w: std.num.max(int(rows.cell(r, 1)), 1).to_u64(), h: std.num.max(int(rows.cell(r, 2)), 1).to_u64(), scale: std.num.clamp(int(rows.cell(r, 3)), 1, 4).to_u64() }
+            out.push((text(rows.cell(r, 0)), one))
+        }
+    } catch { e => fail Failed { why: "$e" } }
+    out
+}
+
+/// A picture's bytes and their kind, `png` or `jpg`. `.None` when it isn't there.
+pub fn Store.picture(mut s: Store, id: str) -> Option<(str, Vec<u8>)> needs { std.sys.Fs } fails { Failed } {
+    let args: Vec<bsqlite.OwnedVal> = [bsqlite.OwnedVal.text(id)]
+    let rows = try { s.db.query_params("SELECT kind, bytes FROM pictures WHERE id = ?1", args.view_of())? } catch { e => fail Failed { why: "$e" } }
+    if rows.is_empty() { return .None }
+    if rows.cell(0, 1) is .Some(cell) && cell is .Blob(bytes) { return .Some((text(rows.cell(0, 0)), bytes.clone())) }
+    .None
+}
+
+/// Drops the pictures no note may show, but for those in `spare`.
+priv fn Store.sweep_pictures(mut s: Store, spare: Vec<str>) needs { std.sys.Fs } fails { Failed } {
+    let gone: Vec<str> = []
+    try {
+        let rows = s.db.query("SELECT id FROM pictures WHERE id NOT IN (SELECT picture FROM note_pictures)")?
+        for r in 0..rows.len() { gone.push(text(rows.cell(r, 0))) }
+    } catch { e => fail Failed { why: "$e" } }
+    for id in gone { if !spare.contains(id) { s.run("DELETE FROM pictures WHERE id = ?1", [bsqlite.OwnedVal.text(id)])? } }
+}
+
+/// Forgets every picture that a note no longer names, and those of notes that are gone. Only at the
+/// start, when there is nothing to undo yet and nothing copied.
+pub fn Store.tidy_pictures(mut s: Store) needs { std.sys.Fs } fails { Failed } {
+    let named: Vec<(i64, str)> = []
+    let loose: Vec<(i64, str)> = []
+    try {
+        let rows = s.db.query("SELECT id, body FROM notes WHERE id IN (SELECT note FROM note_pictures)")?
+        for r in 0..rows.len() { for p in bloodnote_engine.pictures(text(rows.cell(r, 1))) { named.push((int(rows.cell(r, 0)), p.id.clone())) } }
+        let owned = s.db.query("SELECT note, picture FROM note_pictures")?
+        for r in 0..owned.len() {
+            let one = (int(owned.cell(r, 0)), text(owned.cell(r, 1)))
+            if !named.contains(one) { loose.push(move one) }
+        }
+    } catch { e => fail Failed { why: "$e" } }
+    for (note, id) in loose { s.run("DELETE FROM note_pictures WHERE note = ?1 AND picture = ?2", [.Int(note), bsqlite.OwnedVal.text(id)])? }
+    s.sweep_pictures([])?
 }
 
 /// A place in front of every other note.
@@ -101,9 +180,12 @@ pub fn Store.banish(mut s: Store, id: i64, when: i64) needs { std.sys.Fs } fails
     else { s.run("UPDATE notes SET deleted = 0, place = ?2 WHERE id = ?1", [.Int(id), .Int(s.front()?)])? }
 }
 
-/// Gone for good.
-pub fn Store.destroy(mut s: Store, id: i64) needs { std.sys.Fs } fails { Failed } {
+/// Gone for good, with the pictures only it had. Those in `spare` stay until the next start: they are
+/// copied, and may be pasted elsewhere yet.
+pub fn Store.destroy(mut s: Store, id: i64, spare: Vec<str>) needs { std.sys.Fs } fails { Failed } {
     s.run("DELETE FROM notes WHERE id = ?1", [.Int(id)])?
+    s.run("DELETE FROM note_pictures WHERE note = ?1", [.Int(id)])?
+    s.sweep_pictures(spare)?
 }
 
 /// Writes the whole order at once, oldest place first.

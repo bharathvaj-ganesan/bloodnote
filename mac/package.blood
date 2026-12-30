@@ -11,7 +11,7 @@ Package {
             c_sources: ["shim/bloodnote_mac.m"]
             include_dirs: ["shim"]
             c_flags: ["-std=c23", "-fobjc-arc", "-O2", "-Wall", "-Wextra"]
-            frameworks: ["AppKit", "CoreText", "CoreServices", "ImageIO", "ServiceManagement", "UniformTypeIdentifiers", "Vision"]
+            frameworks: ["AppKit", "CoreText", "CoreServices", "ImageIO", "Quartz", "ServiceManagement", "UniformTypeIdentifiers", "Vision"]
         }
     }
     batches: [
