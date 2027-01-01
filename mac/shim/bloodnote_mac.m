@@ -523,7 +523,7 @@ int64_t bloodnote_mac_copy(const uint8_t *name, size_t len, const uint8_t *text,
     }
 }
 
-// Image drops. `ui` 0.0.25 has no file drops; AppKit asks a window's delegate about them, so these
+// Image drops. `ui` 0.0.30 has no file drops; AppKit asks a window's delegate about them, so these
 // methods are added to the delegate class that `ui` made.
 
 static BOOL has_image(NSPasteboard *board) {
@@ -769,16 +769,15 @@ int32_t bloodnote_mac_skip_clipboard(void) {
 
 static NSStatusItem *g_status;
 static NSMenu *g_menu;
-static NSInteger g_policy = -1; // what the app asked for; `ui` sets Regular when it opens the first window
 
 int32_t bloodnote_mac_set_policy(uint32_t in_dock) {
     @autoreleasepool {
         int32_t ready = ready_on_main();
         if (ready != BN_OK) return ready;
-        g_policy = in_dock ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory;
-        if (NSApp.activationPolicy == g_policy) return BN_OK;
+        NSApplicationActivationPolicy policy = in_dock ? NSApplicationActivationPolicyRegular : NSApplicationActivationPolicyAccessory;
+        if (NSApp.activationPolicy == policy) return BN_OK;
         BOOL active = NSApp.isActive;
-        if (![NSApp setActivationPolicy:g_policy]) return BN_ERR_FAILED;
+        if (![NSApp setActivationPolicy:policy]) return BN_ERR_FAILED;
         // Leaving the Dock takes the focus away from the app's own window.
         if (active) dispatch_async(dispatch_get_main_queue(), ^{ [NSApp activateIgnoringOtherApps:YES]; });
         return BN_OK;
@@ -836,7 +835,6 @@ static int is_dark_now(void) {
 - (void)willFinishLaunching:(NSNotification *)note {
     (void)note;
     [self listenForURLs];
-    if (g_policy >= 0) [NSApp setActivationPolicy:g_policy];
 }
 - (void)listenForURLs {
     [NSAppleEventManager.sharedAppleEventManager setEventHandler:self
@@ -892,7 +890,6 @@ void bloodnote_mac_stop(void) {
         [NSAppleEventManager.sharedAppleEventManager removeEventHandlerForEventClass:kInternetEventClass andEventID:kAEGetURL];
         g_target = nil;
         g_menu = nil;
-        g_policy = -1;
         pthread_mutex_lock(&g_lock);
         g_queue = nil; // a job that ends after this has nobody to tell
         g_text = nil;

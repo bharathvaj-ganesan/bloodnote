@@ -111,16 +111,16 @@ fn shell(s: State, mut sh: ui.app.Shell<Win, Msg>, quiet: bool, script: bool) {
     let theme: ui.tokens.Theme = if s.dark() { .Dark } else { .Light }
     sh.window_with(.Note, "Bloodnote", ui.app.WindowSpec {
         kind: .FloatingPanel {
-            size: ui.app.Size.new(s.w * s.zoom, s.h * s.zoom), min: .Some(ui.app.Size.new(220.0, 160.0))
+            size: ui.Size.new(s.w * s.zoom, s.h * s.zoom), min: .Some(ui.Size.new(220.0, 160.0))
             focus: if quiet { .NoKey } else { .Activating }, visible: s.visible
         }
         theme
     })
-    // The card has no close button, so only quitting the app asks it to close.
+    // The card has no close button. Quitting the app comes in through `quit_requested` instead.
     sh.on_close(.Quit)
     if s.settings {
         sh.window_with(.Settings, "Bloodnote Settings", ui.app.WindowSpec {
-            kind: .Standard { initial_size: ui.app.Size.new(620.0, 560.0), min: .Some(ui.app.Size.new(560.0, 360.0)) }, theme
+            kind: .Standard { initial_size: ui.Size.new(620.0, 560.0), min: .Some(ui.Size.new(560.0, 360.0)) }, theme
         })
         sh.on_close(.CloseSettings)
     }
@@ -262,7 +262,7 @@ priv fn theme_dirs(dir: str, extra: Option<str>) -> Vec<str> needs { bloodnote.n
 priv fn turn(move s: State, move store: bloodnote.store.Store, dir: str, flags: Flags, move script: bloodnote.script.Script) -> u8
     needs { std.sys.Host, ui.WindowHost, Outside } {
     let live = !flags.headless
-    // Before the first window, which would put every app in the Dock.
+    // Before the first window, which puts an app in the Dock that has no place yet.
     if live { place_app(mut s) }
     let jobs = Jobs { board: flags.board.clone(), quiet: flags.quiet }
     let r = if live { ui.app.Runner.open<Win, Msg>() } else { ui.app.Runner.open_headless<Win, Msg>() }

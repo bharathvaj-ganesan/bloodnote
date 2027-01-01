@@ -152,18 +152,9 @@ pub fn Store.tidy_pictures(mut s: Store) needs { std.sys.Fs } fails { Failed } {
     s.sweep_pictures([])?
 }
 
-/// A place in front of every other note.
-priv fn Store.front(mut s: Store) -> i64 needs { std.sys.Fs } fails { Failed } {
-    try {
-        let rows = s.db.query("SELECT coalesce(max(place), 0) + 1 FROM notes")?
-        int(rows.cell(0, 0))
-    } catch { e => fail Failed { why: "$e" } }
-}
-
 /// Adds a note in front of all others, under an id the app chose. Ids only ever grow.
 pub fn Store.add(mut s: Store, id: i64, body: str, now: i64) needs { std.sys.Fs } fails { Failed } {
-    let front = s.front()?
-    s.run("INSERT INTO notes (id, body, created, modified, place) VALUES (?1, ?2, ?3, ?4, ?5)", [.Int(id), bsqlite.OwnedVal.text(body), .Int(now), .Int(now), .Int(front)])?
+    s.run("INSERT INTO notes (id, body, created, modified, place) VALUES (?1, ?2, ?3, ?3, (SELECT coalesce(max(place), 0) + 1 FROM notes))", [.Int(id), bsqlite.OwnedVal.text(body), .Int(now)])?
 }
 
 pub fn Store.save(mut s: Store, id: i64, body: str, caret: u64, now: i64) needs { std.sys.Fs } fails { Failed } {
@@ -177,7 +168,7 @@ pub fn Store.save_caret(mut s: Store, id: i64, caret: u64) needs { std.sys.Fs } 
 /// Into The Void (`when` > 0), or back out of it and in front (`when` 0).
 pub fn Store.banish(mut s: Store, id: i64, when: i64) needs { std.sys.Fs } fails { Failed } {
     if when > 0 { s.run("UPDATE notes SET deleted = ?2 WHERE id = ?1", [.Int(id), .Int(when)])? }
-    else { s.run("UPDATE notes SET deleted = 0, place = ?2 WHERE id = ?1", [.Int(id), .Int(s.front()?)])? }
+    else { s.run("UPDATE notes SET deleted = 0, place = (SELECT coalesce(max(place), 0) + 1 FROM notes) WHERE id = ?1", [.Int(id)])? }
 }
 
 /// Gone for good, with the pictures only it had. Those in `spare` stay until the next start: they are

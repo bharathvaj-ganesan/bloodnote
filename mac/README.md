@@ -2,11 +2,11 @@
 
 The macOS features that Bloodnote needs and Blood's own packages don't have, behind one Blood service, `bloodnote_mac.Host`. One Objective-C file, `shim/bloodnote_mac.m`, does the talking to macOS. What can be pure is plain Blood with tests: reading `bloodnote://` URLs, building export URLs, escaping, and working out where a note drops down.
 
-Written for Blood 0.0.25 on Apple Silicon, macOS 15 or later.
+Written for Blood 0.0.30 on Apple Silicon, macOS 15 or later.
 
 ## What Blood already has
 
-Checked at v0.0.25. Use these; they aren't repeated here.
+Checked at v0.0.30. Use these; they aren't repeated here.
 
 | Need | Use |
 |---|---|
@@ -123,7 +123,7 @@ Imports run one after the other, so that several pictures arrive in order and on
 - A left click gives `Event.StatusClicked(.Left)`. A right click or Control-click opens the menu, and a choice gives `Event.MenuChosen { id }`.
 - `Host.status_frame()` gives the item's place and its screen's usable space. `frame.drop_origin(w, h)` is where a `w` by `h` note belongs, ready for `set_panel_origin`. It fails with `NoWindow` when macOS found no room for the item.
 - Unlike Antinote, a change needs no restart.
-- Call `place` before the first window opens: `ui` puts every app in the Dock at that moment, and the bridge takes it out again at once.
+- Call `place` before the first window opens: `ui` leaves an app where it is by then, and puts any other in the Dock.
 
 ### AutoPaste
 

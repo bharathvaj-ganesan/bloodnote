@@ -28,8 +28,8 @@ jobs:
           persist-credentials: false
       - name: Install Blood
         env:
-          VERSION: 0.0.25
-          SHA256: d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566
+          VERSION: 0.0.30
+          SHA256: 302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed
         run: |
           archive="$RUNNER_TEMP/blood.tar.gz"
           curl -fsSL --retry 3 -o "$archive" \

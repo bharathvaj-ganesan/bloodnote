@@ -5,6 +5,7 @@ This file lists what changes in each version of Bloodnote. The version numbers m
 ## 0.1.2 (not released yet)
 
 - You can install and update Bloodnote with one line in Terminal: `curl -fsSL https://bharathvaj-ganesan.github.io/bloodnote/install.sh | sh`. The [script](https://github.com/bharathvaj-ganesan/bloodnote/blob/main/docs/install.sh) is short, so read it first.
+- Bloodnote is built with Blood 0.0.30. The app is 0.8 MB smaller and takes less memory while it starts, and letters keep more even distances.
 
 ## 0.1.1 (2026-12-30)
 

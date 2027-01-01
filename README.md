@@ -189,7 +189,9 @@ Bloodnote comes with 14 themes, seven dark and seven light. Bloodnote Dark and B
 
 ## Build it yourself
 
-You need a Mac with Apple silicon, macOS 15 or later, Xcode 16.3 or later, and [Blood 0.0.25](https://github.com/anomalyco/blood/releases/tag/v0.0.25). Older versions of Xcode have a compiler that [Blood can't link with](https://github.com/anomalyco/blood/issues/1926).
+You need a Mac with Apple silicon, macOS 15 or later, Xcode 16.3 or later, and [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30). Older versions of Xcode have a compiler that [Blood can't link with](https://github.com/anomalyco/blood/issues/1926).
+
+If you have another version of Blood, it switches to 0.0.30 by itself in this folder, and asks before it downloads it. `tools/bundle.sh` downloads it without asking, unless you set `BLOOD_TOOLCHAIN_AUTO=0`. Your default version stays as it is.
 
 ```sh
 git clone https://github.com/bharathvaj-ganesan/bloodnote

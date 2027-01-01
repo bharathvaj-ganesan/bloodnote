@@ -248,7 +248,7 @@ pub fn names_picture(text: str) -> bool {
 @derive(Eq, Show)
 pub struct Want { id: str, small: bool, w: u64, h: u64 }
 
-/// How many search cards show a picture. `ui` holds 256 at a time.
+/// How many search cards show a picture. `ui` holds 1024 at a time.
 const MOST_CARDS: u64 = 80
 pub const CARD_PICTURE: f32 = 44.0
 
