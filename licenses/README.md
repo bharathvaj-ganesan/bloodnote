@@ -4,9 +4,9 @@ Bloodnote itself is under the MIT License, in [`../LICENSE`](../LICENSE). This f
 
 | File | What it covers | Where Bloodnote uses it | License |
 |---|---|---|---|
-| [`Blood-LICENSE.txt`](Blood-LICENSE.txt) | [Blood 0.0.25](https://github.com/anomalyco/blood/blob/v0.0.25/LICENSE), its standard library and packages | App | MIT |
-| [`Blood-THIRD-PARTY-NOTICES.md`](Blood-THIRD-PARTY-NOTICES.md) | [Work inside Blood](https://github.com/anomalyco/blood/blob/v0.0.25/THIRD-PARTY-NOTICES.md). It lists all of Blood, and the app contains only a part of that | App | Several |
-| [`Blood-UNICODE-LICENSE.txt`](Blood-UNICODE-LICENSE.txt) | [Unicode data in Blood](https://github.com/anomalyco/blood/blob/v0.0.25/UNICODE-LICENSE.txt) | App | Unicode License V3 |
+| [`Blood-LICENSE.txt`](Blood-LICENSE.txt) | [Blood 0.0.30](https://github.com/anomalyco/blood/blob/v0.0.30/LICENSE), its standard library and packages | App | MIT |
+| [`Blood-THIRD-PARTY-NOTICES.md`](Blood-THIRD-PARTY-NOTICES.md) | [Work inside Blood](https://github.com/anomalyco/blood/blob/v0.0.30/THIRD-PARTY-NOTICES.md). It lists all of Blood, and the app contains only a part of that | App | Several |
+| [`Blood-UNICODE-LICENSE.txt`](Blood-UNICODE-LICENSE.txt) | [Unicode data in Blood](https://github.com/anomalyco/blood/blob/v0.0.30/UNICODE-LICENSE.txt) | App | Unicode License V3 |
 | [`Zmij-LICENSE.txt`](Zmij-LICENSE.txt) | [Żmij](https://github.com/vitaut/zmij/blob/4287ea92df0a8b205f51011b545573d718aca304/LICENSE) | App, through Blood | MIT |
 | [`Dragonbox-LICENSE-Apache2-LLVM.txt`](Dragonbox-LICENSE-Apache2-LLVM.txt) | [Dragonbox](https://github.com/jk-jeon/dragonbox/blob/beeeef91cf6fef89a4d4ba5e95d47ca64ccb3a44/LICENSE-Apache2-LLVM) | App, through Blood | Apache 2.0 with LLVM exceptions |
 | [`FDLIBM-LICENSE.txt`](FDLIBM-LICENSE.txt) | [FDLIBM](https://www.netlib.org/fdlibm/), the notices from its source files | App, through Blood | FDLIBM notice |

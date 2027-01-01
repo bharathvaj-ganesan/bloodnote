@@ -32,3 +32,7 @@ Moving to another version is a change of its own, with the tests run again.
 - The same policy says that the ownership checker still accepts some unsafe programs, and that Blood's TLS is unaudited. The app shouldn't rely on that TLS without a decision of its own.
 - Few people know Blood, so fewer can contribute.
 - The pin isn't on `main` yet. It arrives with the root workspace file in [#8](https://github.com/bharathvaj-ganesan/bloodnote/pull/8), and the build scripts in [#2](https://github.com/bharathvaj-ganesan/bloodnote/pull/2) check it as well.
+
+## Later
+
+- **1 January 2027:** the pin moved from 0.0.25 to 0.0.30. The owner asked for the newest version. Little had to change: `ui.app.Size` is `ui.Size` now, and `bsqlite` has to be allowed random numbers, which Bloodnote doesn't use. `tools/toolchain.sh` asks for the pinned version by name and downloads it when it isn't installed, because a newer Blood no longer follows an older pin in `workspace.blood` on its own. A next move has to change `workspace.blood`, `package.lock`, `tools/toolchain.sh`, the GitHub workflow with its checksum, and the three Blood files in `licenses/`.
